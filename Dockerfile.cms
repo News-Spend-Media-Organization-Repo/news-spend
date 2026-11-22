@@ -93,6 +93,15 @@ RUN apt-get update && apt-get -yqq --no-install-recommends install \
 # path so the same line works on amd64 and arm64.
 ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 
+# jemalloc's defaults still left the production CMS ~220 MB heavier after
+# every upload batch (520 -> 740 MB, held for days). It sizes arenas at 4 per
+# CPU (192 on Railway's 48), and without a background thread it only purges
+# freed pages while the process keeps allocating, so an idle CMS keeps
+# whatever the last burst took. In the upload replay (40 uploads, 30 s idle
+# between bursts, narenas forced to 192) idle RSS went 169 -> 234 MB and kept
+# rising on defaults, and 59 -> 91 MB with this setting, with lower peaks.
+ENV MALLOC_CONF=narenas:4,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
+
 # sharp caps libvips at one thread under glibc but lifts the cap when it sees
 # jemalloc, falling back to one thread per CPU — and Railway exposes 48. Payload
 # resizes every imageSize concurrently, so an upload ran ~5 pipelines × 48
