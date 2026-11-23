@@ -40,9 +40,6 @@ const ORDER_REFRESH_MS = 30 * 1000;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
 const CURRENCY = "NGN";
-/** Shows requires a registered origin and return URL; these are ours. */
-const CHECKOUT_ORIGIN = "https://link.newsspend.com";
-const CHECKOUT_RETURN_URL = "https://link.newsspend.com/events/return";
 const NAME_PARTS = /\s+/;
 
 const NOT_FOUND_MESSAGE = "Event not found";
@@ -297,12 +294,14 @@ function checkoutRequest(order: {
   sessionRevision: string | null | undefined;
   items: TicketLine[];
   buyer: Buyer;
+  origin: string;
+  returnUrl: string;
 }): ShowsCheckoutRequest {
   const [firstName = "", ...rest] = order.buyer.name.trim().split(NAME_PARTS);
 
   return {
-    origin: CHECKOUT_ORIGIN,
-    return_url: CHECKOUT_RETURN_URL,
+    origin: order.origin,
+    return_url: order.returnUrl,
     customer: {
       reference: order.userId,
       first_name: firstName,
@@ -342,6 +341,8 @@ async function requestCheckout(
     sessionRevision: order.sessionRevision,
     items: readItems(order.items),
     buyer: buyerFor(order.buyer ?? {}),
+    origin: config.origin,
+    returnUrl: config.returnUrl,
   });
 
   try {
@@ -369,6 +370,11 @@ function storedCheckout(order: TicketOrder, now: number): ShowsCheckout | null {
     checkoutUrl: order.checkoutUrl,
     expiresAt: order.checkoutExpiresAt,
   };
+}
+
+/** The app-facing checkout: the stored fields plus the URL the app watches. */
+function checkoutOutput(config: ShowsConfig, checkout: ShowsCheckout) {
+  return { ...checkout, returnUrl: config.returnUrl };
 }
 
 /** Whether a pending row is past the hold window or its checkout expiry. */
@@ -695,7 +701,7 @@ const checkout = protectedNoGuestProcedure
       Date.now()
     );
     if (early) {
-      return early;
+      return checkoutOutput(config, early);
     }
 
     const [available, event, sessions] = await withShowsErrors(
@@ -782,7 +788,7 @@ const checkout = protectedNoGuestProcedure
         // hosted link.
         const stored = storedCheckout(order, now);
         if (stored) {
-          return stored;
+          return checkoutOutput(config, stored);
         }
 
         let shown: ShowsCheckout;
@@ -821,7 +827,7 @@ const checkout = protectedNoGuestProcedure
           },
         });
 
-        return shown;
+        return checkoutOutput(config, shown);
       }
     );
   });

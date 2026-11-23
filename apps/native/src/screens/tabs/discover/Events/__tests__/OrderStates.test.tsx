@@ -28,6 +28,9 @@ let mockOrderDropped = false;
 let mockEventError: Error | null = null;
 let mockEventDropped = false;
 
+/** Not the live default: the screen must use whatever the server returns. */
+const CHECKOUT_RETURN_URL = "https://cms.staging.test/events/return";
+
 type OrderState =
   | "pending"
   | "paid"
@@ -225,6 +228,7 @@ beforeEach(() => {
     reference: "ref-1",
     checkoutUrl: "https://shows.test/checkout/1",
     expiresAt: "2026-11-17T10:15:00.000Z",
+    returnUrl: CHECKOUT_RETURN_URL,
   });
   mockOpenAuth.mockResolvedValue({ type: "success" });
 });
@@ -405,7 +409,7 @@ describe("EventDetail checkout", () => {
     expect(mockNavigate).toHaveBeenCalledWith("SignIn", { redirect: true });
   });
 
-  it("opens checkout with the registered return link and shows the order", async () => {
+  it("opens checkout with the return URL the server returned and shows the order", async () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
@@ -418,7 +422,7 @@ describe("EventDetail checkout", () => {
     );
     expect(mockOpenAuth).toHaveBeenCalledWith(
       "https://shows.test/checkout/1",
-      "https://link.newsspend.com/events/return",
+      CHECKOUT_RETURN_URL,
       { preferUniversalLinks: true }
     );
   });
@@ -428,6 +432,7 @@ describe("EventDetail checkout", () => {
       reference: "ref/1?x",
       checkoutUrl: "https://shows.test/checkout/1",
       expiresAt: "2026-11-17T10:15:00.000Z",
+      returnUrl: CHECKOUT_RETURN_URL,
     });
 
     await render(<EventDetailScreen />);
@@ -467,6 +472,7 @@ describe("EventDetail checkout", () => {
       reference: "",
       checkoutUrl: "https://shows.test/checkout/1",
       expiresAt: "2026-11-17T10:15:00.000Z",
+      returnUrl: CHECKOUT_RETURN_URL,
     });
 
     await render(<EventDetailScreen />);

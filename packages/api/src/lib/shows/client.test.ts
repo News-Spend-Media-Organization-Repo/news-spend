@@ -10,7 +10,7 @@ import {
   ShowsApiError,
   showsRequest,
 } from "./client";
-import { showsConfigFromEnv } from "./config";
+import { type ShowsConfig, showsConfigFromEnv } from "./config";
 
 type Reply = {
   status?: number;
@@ -20,6 +20,19 @@ type Reply = {
 };
 
 type Call = { url: string; init: RequestInit };
+
+const ORIGIN = "https://cms.newsspend.com";
+const RETURN_URL = `${ORIGIN}/events/return`;
+
+/** The fields every call needs; tests override only what they exercise. */
+function cfg(overrides: Partial<ShowsConfig> = {}): ShowsConfig {
+  return {
+    credential: "c",
+    origin: ORIGIN,
+    returnUrl: RETURN_URL,
+    ...overrides,
+  };
+}
 
 /**
  * Bun's `fetch` carries a `preconnect` member, so a bare function is not
@@ -79,7 +92,7 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([{ body: { data: [] } }]);
 
     await showsRequest(
-      { credential: "secret-cred", fetchImpl },
+      cfg({ credential: "secret-cred", fetchImpl }),
       "/products/ticketing/events"
     );
 
@@ -93,11 +106,7 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([{ body: {} }]);
 
     await showsRequest(
-      {
-        credential: "c",
-        baseUrl: "https://sandbox.example/v1/",
-        fetchImpl,
-      },
+      cfg({ baseUrl: "https://sandbox.example/v1/", fetchImpl }),
       "products/ticketing/events"
     );
 
@@ -110,7 +119,7 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([{ body: { data: [] } }]);
 
     await showsRequest(
-      { credential: "c", fetchImpl },
+      cfg({ credential: "c", fetchImpl }),
       "/products/ticketing/events",
       {
         query: {
@@ -130,7 +139,7 @@ describe("showsRequest", () => {
   it("sends the idempotency key it was given", async () => {
     const { calls, fetchImpl } = fakeFetch([{ body: { reference: "p-1" } }]);
 
-    await showsRequest({ credential: "c", fetchImpl }, "/checkouts", {
+    await showsRequest(cfg({ credential: "c", fetchImpl }), "/checkouts", {
       method: "POST",
       body: { eventId: "e-1" },
       idempotencyKey: "uuid-1",
@@ -154,7 +163,7 @@ describe("showsRequest", () => {
 
     const error = await rejects(
       showsRequest(
-        { credential: "secret-cred", fetchImpl },
+        cfg({ credential: "secret-cred", fetchImpl }),
         "/products/ticketing/events"
       )
     );
@@ -172,7 +181,10 @@ describe("showsRequest", () => {
     const { fetchImpl } = fakeFetch([{ status: 502, text: "bad gateway" }]);
 
     const error = await rejects(
-      showsRequest({ credential: "c", fetchImpl }, "/products/ticketing/events")
+      showsRequest(
+        cfg({ credential: "c", fetchImpl }),
+        "/products/ticketing/events"
+      )
     );
 
     expect(error).toMatchObject({ status: 502, code: "http_502" });
@@ -186,7 +198,7 @@ describe("showsRequest", () => {
     ]);
 
     const result = await showsRequest(
-      { credential: "c", fetchImpl },
+      cfg({ credential: "c", fetchImpl }),
       "/products/ticketing/events"
     );
 
@@ -199,7 +211,10 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([reply, reply, reply]);
 
     const error = await rejects(
-      showsRequest({ credential: "c", fetchImpl }, "/products/ticketing/events")
+      showsRequest(
+        cfg({ credential: "c", fetchImpl }),
+        "/products/ticketing/events"
+      )
     );
 
     expect(error).toMatchObject({ status: 503, code: "http_503" });
@@ -211,7 +226,10 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([reply, reply, reply]);
 
     const error = await rejects(
-      showsRequest({ credential: "c", fetchImpl }, "/products/ticketing/events")
+      showsRequest(
+        cfg({ credential: "c", fetchImpl }),
+        "/products/ticketing/events"
+      )
     );
 
     expect(error).toMatchObject({ status: 429, code: "http_429" });
@@ -222,7 +240,7 @@ describe("showsRequest", () => {
     const { calls, fetchImpl } = fakeFetch([{ status: 503 }]);
 
     const error = await rejects(
-      showsRequest({ credential: "c", fetchImpl }, "/checkouts", {
+      showsRequest(cfg({ credential: "c", fetchImpl }), "/checkouts", {
         method: "POST",
         body: { eventId: "e-1" },
         idempotencyKey: "uuid-1",
@@ -239,7 +257,10 @@ describe("showsRequest", () => {
     );
 
     const error = await rejects(
-      showsRequest({ credential: "c", fetchImpl }, "/products/ticketing/events")
+      showsRequest(
+        cfg({ credential: "c", fetchImpl }),
+        "/products/ticketing/events"
+      )
     );
 
     expect(error).toMatchObject({ status: 0, code: "network_error" });
@@ -249,7 +270,7 @@ describe("showsRequest", () => {
     const { fetchImpl } = fakeFetch([{ status: 204 }]);
 
     const result = await showsRequest(
-      { credential: "c", fetchImpl },
+      cfg({ credential: "c", fetchImpl }),
       "/checkouts/abc"
     );
 
@@ -276,7 +297,7 @@ describe("typed calls", () => {
       },
       { body: { reference: "p-1" } },
     ]);
-    const config = { credential: "c", fetchImpl };
+    const config = cfg({ credential: "c", fetchImpl });
 
     const page = await listEvents(config, {
       q: "jazz",
@@ -364,6 +385,8 @@ describe("showsConfigFromEnv", () => {
     credential: process.env.SHOWS_API_CREDENTIAL,
     environment: process.env.SHOWS_ENV,
     baseUrl: process.env.SHOWS_BASE_URL,
+    origin: process.env.SHOWS_ORIGIN,
+    returnUrl: process.env.SHOWS_RETURN_URL,
   };
 
   afterEach(() => {
@@ -377,6 +400,8 @@ describe("showsConfigFromEnv", () => {
     restore("SHOWS_API_CREDENTIAL", saved.credential);
     restore("SHOWS_ENV", saved.environment);
     restore("SHOWS_BASE_URL", saved.baseUrl);
+    restore("SHOWS_ORIGIN", saved.origin);
+    restore("SHOWS_RETURN_URL", saved.returnUrl);
   });
 
   it("returns null when the credential is missing", () => {
@@ -390,26 +415,55 @@ describe("showsConfigFromEnv", () => {
     process.env.SHOWS_API_CREDENTIAL = "secret-cred";
     process.env.SHOWS_ENV = "live";
     delete process.env.SHOWS_BASE_URL;
+    delete process.env.SHOWS_ORIGIN;
+    delete process.env.SHOWS_RETURN_URL;
 
-    expect(showsConfigFromEnv()).toEqual({ credential: "secret-cred" });
+    expect(showsConfigFromEnv()).toEqual({
+      credential: "secret-cred",
+      origin: ORIGIN,
+      returnUrl: RETURN_URL,
+    });
   });
 
   it("uses the default host in sandbox, because the credential picks the environment", () => {
     process.env.SHOWS_API_CREDENTIAL = "secret-cred";
     process.env.SHOWS_ENV = "sandbox";
     delete process.env.SHOWS_BASE_URL;
+    delete process.env.SHOWS_ORIGIN;
+    delete process.env.SHOWS_RETURN_URL;
 
-    expect(showsConfigFromEnv()).toEqual({ credential: "secret-cred" });
+    expect(showsConfigFromEnv()).toEqual({
+      credential: "secret-cred",
+      origin: ORIGIN,
+      returnUrl: RETURN_URL,
+    });
   });
 
   it("uses SHOWS_BASE_URL when one is configured", () => {
     process.env.SHOWS_API_CREDENTIAL = "secret-cred";
     process.env.SHOWS_ENV = "sandbox";
     process.env.SHOWS_BASE_URL = "https://sandbox.shows.test/v1";
+    delete process.env.SHOWS_ORIGIN;
+    delete process.env.SHOWS_RETURN_URL;
 
     expect(showsConfigFromEnv()).toEqual({
       credential: "secret-cred",
+      origin: ORIGIN,
+      returnUrl: RETURN_URL,
       baseUrl: "https://sandbox.shows.test/v1",
+    });
+  });
+
+  it("uses the configured origin and return URL", () => {
+    process.env.SHOWS_API_CREDENTIAL = "secret-cred";
+    process.env.SHOWS_ORIGIN = "https://staging-cms.newsspend.com";
+    process.env.SHOWS_RETURN_URL =
+      "https://staging-cms.newsspend.com/events/return";
+
+    expect(showsConfigFromEnv()).toEqual({
+      credential: "secret-cred",
+      origin: "https://staging-cms.newsspend.com",
+      returnUrl: "https://staging-cms.newsspend.com/events/return",
     });
   });
 });

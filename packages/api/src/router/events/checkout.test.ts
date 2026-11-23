@@ -68,6 +68,11 @@ const CHECKOUT: ShowsCheckout = {
   expiresAt: "2026-11-17T10:15:00.000Z",
 };
 
+/** Deliberately not the live defaults: the body and output must follow config. */
+const ORIGIN = "https://cms.staging.test";
+const RETURN_URL = `${ORIGIN}/events/return`;
+const CHECKOUT_OUTPUT = { ...CHECKOUT, returnUrl: RETURN_URL };
+
 const CHECKOUT_RESPONSE = {
   data: {
     purchase: CHECKOUT.reference,
@@ -175,6 +180,8 @@ function setup({
       shows === undefined
         ? {
             credential: "test-credential",
+            origin: ORIGIN,
+            returnUrl: RETURN_URL,
             baseUrl: "https://shows.test",
             fetchImpl,
           }
@@ -310,7 +317,7 @@ describe("eventsRouter.checkout", () => {
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT);
+    expect(result).toEqual(CHECKOUT_OUTPUT);
     expect(atPost).toEqual([
       { rows: 1, state: "pending", reference: undefined },
     ]);
@@ -343,8 +350,8 @@ describe("eventsRouter.checkout", () => {
     expect(post?.key).toBe(row?.idempotencyKey);
     expect(post?.body).toBe(
       JSON.stringify({
-        origin: "https://link.newsspend.com",
-        return_url: "https://link.newsspend.com/events/return",
+        origin: ORIGIN,
+        return_url: RETURN_URL,
         customer: {
           reference: "user-1",
           first_name: "Ada",
@@ -451,6 +458,7 @@ describe("eventsRouter.checkout", () => {
       reference: "ref-9",
       checkoutUrl: "https://pay.test/ref-9",
       expiresAt: "2026-11-17T10:15:00.000Z",
+      returnUrl: RETURN_URL,
     });
     expect(calls).toHaveLength(0);
   });
@@ -473,7 +481,7 @@ describe("eventsRouter.checkout", () => {
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT);
+    expect(result).toEqual(CHECKOUT_OUTPUT);
     const rows = payload.docs("ticket-orders");
     expect(rows).toHaveLength(2);
     expect(rows.find((row) => row.reference === "ref-old")?.state).toBe(
@@ -500,7 +508,7 @@ describe("eventsRouter.checkout", () => {
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT);
+    expect(result).toEqual(CHECKOUT_OUTPUT);
     const posts = calls.filter((entry) => entry.method === "POST");
     expect(posts).toHaveLength(1);
     expect(posts[0]?.key).toBe("key-old");
@@ -591,8 +599,8 @@ describe("eventsRouter.checkout", () => {
       call(eventsRouter.checkout, INPUT, { context: ctx }),
     ]);
 
-    expect(left).toEqual(CHECKOUT);
-    expect(right).toEqual(CHECKOUT);
+    expect(left).toEqual(CHECKOUT_OUTPUT);
+    expect(right).toEqual(CHECKOUT_OUTPUT);
     expect(payload.docs("ticket-orders")).toHaveLength(1);
     expect(calls.filter((entry) => entry.method === "POST")).toHaveLength(1);
   });

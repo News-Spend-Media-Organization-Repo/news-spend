@@ -7,9 +7,6 @@ export const EVENTS_PATHS = {
   return: "events/return",
 } as const;
 
-/** The one URL registered with Shows as the order return. */
-export const EVENTS_RETURN_URL = `https://link.newsspend.com/${EVENTS_PATHS.return}`;
-
 /**
  * The order path for a reference, encoded once as a URL segment. The router
  * decodes it back, so the screen itself receives the raw reference.

@@ -7,8 +7,17 @@
  * only disables checkout in environments that have a valid sandbox key.
  * `SHOWS_BASE_URL` exists for a proxy or a future sandbox host.
  */
+
+/** The live CMS host is the origin and return route registered with Shows. */
+const DEFAULT_ORIGIN = "https://cms.newsspend.com";
+const DEFAULT_RETURN_URL = "https://cms.newsspend.com/events/return";
+
 export type ShowsConfig = {
   credential: string;
+  /** The registered origin Shows trusts for a hosted checkout. */
+  origin: string;
+  /** Where Shows sends the buyer back; the app opens its browser session on it. */
+  returnUrl: string;
   /** Absent means the live host; set for a proxy or a sandbox host. */
   baseUrl?: string;
   /** Injectable for tests; defaults to global fetch. */
@@ -24,5 +33,10 @@ export function showsConfigFromEnv(): ShowsConfig | null {
 
   const baseUrl = process.env.SHOWS_BASE_URL?.trim();
 
-  return { credential, ...(baseUrl ? { baseUrl } : {}) };
+  return {
+    credential,
+    origin: process.env.SHOWS_ORIGIN?.trim() || DEFAULT_ORIGIN,
+    returnUrl: process.env.SHOWS_RETURN_URL?.trim() || DEFAULT_RETURN_URL,
+    ...(baseUrl ? { baseUrl } : {}),
+  };
 }

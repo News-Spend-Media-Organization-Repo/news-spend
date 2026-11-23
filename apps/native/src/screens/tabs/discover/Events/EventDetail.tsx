@@ -12,7 +12,6 @@ import { Image } from "#/components/heroui/image";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { orpc } from "#/lib/orpc";
-import { EVENTS_RETURN_URL } from "#/navigation/events-paths";
 import { authState } from "#/state/auth";
 import { toInstant } from "#/utils/toInstant";
 import { formatNaira } from "./EventRow";
@@ -96,9 +95,9 @@ function useEventCheckout({
       });
       await WebBrowser.openAuthSessionAsync(
         checkout.checkoutUrl,
-        EVENTS_RETURN_URL,
+        checkout.returnUrl,
         // Without this Expo treats the https callback as a custom scheme,
-        // which can never match the link.newsspend.com universal link.
+        // which can never match the server's universal link.
         { preferUniversalLinks: true }
       );
       // Shows returns to the static return link, so the session's own outcome

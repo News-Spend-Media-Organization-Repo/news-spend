@@ -63,6 +63,8 @@ function setup(replies: Reply[]) {
   const { calls, fetchImpl } = fakeShows(replies);
   const shows: ShowsConfig = {
     credential: "test-credential",
+    origin: "https://cms.newsspend.com",
+    returnUrl: "https://cms.newsspend.com/events/return",
     baseUrl: "https://shows.test",
     fetchImpl,
   };

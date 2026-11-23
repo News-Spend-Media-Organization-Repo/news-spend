@@ -41,6 +41,8 @@ const PAID_PURCHASE = {
 function shows(purchases: Record<string, unknown>): ShowsConfig {
   return {
     credential: "test-credential",
+    origin: "https://cms.newsspend.com",
+    returnUrl: "https://cms.newsspend.com/events/return",
     fetchImpl: ((input: Parameters<typeof fetch>[0]) => {
       const url = new URL(String(input));
       const reference = decodeURIComponent(url.pathname.split("/").pop() ?? "");
