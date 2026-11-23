@@ -8,9 +8,9 @@
  * `SHOWS_BASE_URL` exists for a proxy or a future sandbox host.
  */
 
-/** The live CMS host is the origin and return route registered with Shows. */
-const DEFAULT_ORIGIN = "https://cms.newsspend.com";
-const DEFAULT_RETURN_URL = "https://cms.newsspend.com/events/return";
+/** The live API host is the origin and return route registered with Shows. */
+const DEFAULT_ORIGIN = "https://api.newsspend.com";
+const DEFAULT_RETURN_URL = "https://api.newsspend.com/events/return";
 
 export type ShowsConfig = {
   credential: string;

@@ -50,7 +50,6 @@
       "devDependencies": {
         "@news-spend-media/config": "workspace:*",
         "@news-spend-media/tailwind-config": "workspace:*",
-        "@types/bun": "catalog:",
         "@types/node": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",

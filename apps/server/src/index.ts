@@ -16,6 +16,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { BatchHandlerPlugin } from "@orpc/server/plugins";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import * as Sentry from "@sentry/bun";
+import { eventsReturnLocation } from "./events-return";
 import { AccountDeletionPage } from "./pages/AccountDeletion";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
 
@@ -485,6 +486,21 @@ const server = Bun.serve({
         logResponse(req, res.status, Date.now() - start);
         return res;
       });
+    }
+
+    // The return URL registered with Shows. No DB read, no Shows call, and no
+    // claim that payment succeeded: the app asks the API what happened.
+    if (req.method === "GET" && url.pathname === "/events/return") {
+      logRequest(req);
+      const res = new Response(null, {
+        status: 302,
+        headers: {
+          Location: eventsReturnLocation(url.searchParams.get("purchase")),
+          "Cache-Control": "no-store",
+        },
+      });
+      logResponse(req, res.status, Date.now() - start);
+      return res;
     }
 
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {

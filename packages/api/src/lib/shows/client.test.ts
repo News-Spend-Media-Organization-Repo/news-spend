@@ -21,7 +21,7 @@ type Reply = {
 
 type Call = { url: string; init: RequestInit };
 
-const ORIGIN = "https://cms.newsspend.com";
+const ORIGIN = "https://api.newsspend.com";
 const RETURN_URL = `${ORIGIN}/events/return`;
 
 /** The fields every call needs; tests override only what they exercise. */
@@ -456,14 +456,14 @@ describe("showsConfigFromEnv", () => {
 
   it("uses the configured origin and return URL", () => {
     process.env.SHOWS_API_CREDENTIAL = "secret-cred";
-    process.env.SHOWS_ORIGIN = "https://staging-cms.newsspend.com";
+    process.env.SHOWS_ORIGIN = "https://staging-api.newsspend.com";
     process.env.SHOWS_RETURN_URL =
-      "https://staging-cms.newsspend.com/events/return";
+      "https://staging-api.newsspend.com/events/return";
 
     expect(showsConfigFromEnv()).toEqual({
       credential: "secret-cred",
-      origin: "https://staging-cms.newsspend.com",
-      returnUrl: "https://staging-cms.newsspend.com/events/return",
+      origin: "https://staging-api.newsspend.com",
+      returnUrl: "https://staging-api.newsspend.com/events/return",
     });
   });
 });
