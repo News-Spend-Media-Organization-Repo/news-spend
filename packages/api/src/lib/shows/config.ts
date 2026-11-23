@@ -1,12 +1,15 @@
 /**
- * Shows.ng credentials are server-only. `SHOWS_ENV` is the money-safety switch:
- * anything but "live" disables the client unless `SHOWS_BASE_URL` names a
- * sandbox host, so a deploy that never set it can never take real payments.
- * `SHOWS_WEBHOOK_SECRET` and `SHOWS_PROJECT_ID` are read by the webhook.
+ * Shows.ng credentials are server-only.
+ *
+ * Shows exposes one API host; the *credential* selects sandbox or live, not
+ * the URL. `SHOWS_ENV` therefore gates the webhook's environment check rather
+ * than the client: it is not a safety switch for calls, and pretending it is
+ * only disables checkout in environments that have a valid sandbox key.
+ * `SHOWS_BASE_URL` exists for a proxy or a future sandbox host.
  */
 export type ShowsConfig = {
   credential: string;
-  /** Absent means the live host; set for a sandbox or a proxy. */
+  /** Absent means the live host; set for a proxy or a sandbox host. */
   baseUrl?: string;
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
@@ -19,12 +22,7 @@ export function showsConfigFromEnv(): ShowsConfig | null {
     return null;
   }
 
-  const environment = process.env.SHOWS_ENV?.trim();
   const baseUrl = process.env.SHOWS_BASE_URL?.trim();
-
-  if (environment !== "live" && !baseUrl) {
-    return null;
-  }
 
   return { credential, ...(baseUrl ? { baseUrl } : {}) };
 }

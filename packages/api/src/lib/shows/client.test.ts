@@ -334,12 +334,12 @@ describe("showsConfigFromEnv", () => {
     expect(showsConfigFromEnv()).toEqual({ credential: "secret-cred" });
   });
 
-  it("disables the feature in sandbox with no base URL", () => {
+  it("uses the default host in sandbox, because the credential picks the environment", () => {
     process.env.SHOWS_API_CREDENTIAL = "secret-cred";
     process.env.SHOWS_ENV = "sandbox";
     delete process.env.SHOWS_BASE_URL;
 
-    expect(showsConfigFromEnv()).toBeNull();
+    expect(showsConfigFromEnv()).toEqual({ credential: "secret-cred" });
   });
 
   it("uses SHOWS_BASE_URL when one is configured", () => {
