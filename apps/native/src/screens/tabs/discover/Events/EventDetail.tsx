@@ -108,6 +108,12 @@ function useEventCheckout({
       }
       navigation.navigate("Order", { reference: checkout.reference });
     } catch (error) {
+      if (isDefinedOrpcError(error) && error.code === "BAD_REQUEST") {
+        setNotice(
+          error.message || "Add a phone number to your account to buy tickets."
+        );
+        return;
+      }
       if (isDefinedOrpcError(error) && error.code === "INSUFFICIENT_STOCK") {
         setNotice("Those tickets are no longer available");
         onUnavailable();

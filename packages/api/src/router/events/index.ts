@@ -47,6 +47,8 @@ const ORDER_NOT_FOUND_MESSAGE = "Order not found";
 const BAD_REQUEST_MESSAGE = "That event request is not valid";
 const TOO_MANY_MESSAGE = "Too many requests";
 const INSUFFICIENT_STOCK_MESSAGE = "Those tickets are no longer available";
+const PHONE_REQUIRED_MESSAGE =
+  "Add a phone number to your account to buy tickets.";
 /** Fixed copy: a Shows message may echo the URL or the buyer's input. */
 const UNAVAILABLE_MESSAGE = "Ticketing is temporarily unavailable";
 
@@ -702,6 +704,12 @@ const checkout = protectedNoGuestProcedure
     );
     if (early) {
       return checkoutOutput(config, early);
+    }
+
+    // Shows rejects a checkout without a phone; say so before any Shows call
+    // rather than inventing a placeholder the buyer does not own.
+    if (!context.user.phone?.trim()) {
+      throw errors.BAD_REQUEST({ message: PHONE_REQUIRED_MESSAGE });
     }
 
     const [available, event, sessions] = await withShowsErrors(

@@ -652,6 +652,28 @@ describe("eventsRouter.checkout", () => {
     expect(payload.docs("ticket-orders")).toHaveLength(0);
   });
 
+  it("refuses a buyer without a phone before touching Shows", async () => {
+    const { calls, ctx, payload } = setup({
+      user: {
+        id: "user-1",
+        name: "Ada Obi",
+        email: "ada@test.dev",
+        isAnonymous: false,
+      },
+    });
+
+    const error = await expectError(
+      call(eventsRouter.checkout, INPUT, { context: ctx })
+    );
+
+    expect(error.code).toBe("BAD_REQUEST");
+    expect(error.message).toBe(
+      "Add a phone number to your account to buy tickets."
+    );
+    expect(calls).toHaveLength(0);
+    expect(payload.docs("ticket-orders")).toHaveLength(0);
+  });
+
   it("maps insufficient stock to a defined error with fixed copy", async () => {
     const { ctx, payload } = setup({
       routes: {

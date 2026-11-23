@@ -409,6 +409,30 @@ describe("EventDetail checkout", () => {
     expect(mockNavigate).toHaveBeenCalledWith("SignIn", { redirect: true });
   });
 
+  it("shows the server's phone-required message instead of a generic retry", async () => {
+    mockCheckout.mockRejectedValue(
+      Object.assign(
+        new Error("Add a phone number to your account to buy tickets."),
+        { code: "BAD_REQUEST", defined: true }
+      )
+    );
+
+    await render(<EventDetailScreen />);
+
+    await fireEvent.press(screen.getByText("Regular"));
+    await fireEvent.press(screen.getByText("Continue"));
+
+    expect(
+      await screen.findByText(
+        "Add a phone number to your account to buy tickets."
+      )
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("We couldn't start checkout. Please try again.")
+    ).toBeNull();
+    expect(mockOpenAuth).not.toHaveBeenCalled();
+  });
+
   it("opens checkout with the return URL the server returned and shows the order", async () => {
     await render(<EventDetailScreen />);
 
