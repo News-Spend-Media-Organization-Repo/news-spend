@@ -499,9 +499,9 @@ function fetchEvents(
   config: ShowsConfig,
   query: ShowsEventQuery
 ): Promise<ShowsList<ShowsEvent>> {
-  return showsRequest<ShowsList<ShowsEvent>>(config, EVENTS_PATH, {
-    query: { ...query, display_currency: CURRENCY },
-  });
+  // No `display_currency`: the sandbox answers 503 `product_unavailable` when
+  // it is present. Currency is filtered from the response instead.
+  return showsRequest<ShowsList<ShowsEvent>>(config, EVENTS_PATH, { query });
 }
 
 function showsErrorFor(

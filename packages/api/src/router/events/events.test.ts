@@ -183,13 +183,13 @@ describe("eventsRouter.list", () => {
     expect(result.data.map((item) => item.pointsFrom)).toEqual([250, 0, 0]);
   });
 
-  it("asks Shows for naira prices", async () => {
+  it("does not ask Shows for a display currency, which sandbox rejects", async () => {
     const { ctx, calls } = setup([{ body: { data: [] } }]);
 
     await call(eventsRouter.list, { q: "live" }, { context: ctx });
 
     expect(calls[0]).toContain("q=live");
-    expect(calls[0]).toContain("display_currency=NGN");
+    expect(calls[0]).not.toContain("display_currency");
   });
 
   it("serves a list from cache within five minutes and refetches after", async () => {
