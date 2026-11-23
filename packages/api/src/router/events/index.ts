@@ -40,6 +40,10 @@ const ORDER_REFRESH_MS = 30 * 1000;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
 const CURRENCY = "NGN";
+/** Shows requires a registered origin and return URL; these are ours. */
+const CHECKOUT_ORIGIN = "https://link.newsspend.com";
+const CHECKOUT_RETURN_URL = "https://link.newsspend.com/events/return";
+const NAME_PARTS = /\s+/;
 
 const NOT_FOUND_MESSAGE = "Event not found";
 const ORDER_NOT_FOUND_MESSAGE = "Order not found";
@@ -287,20 +291,40 @@ function selectionKey(items: TicketLine[]): string {
 
 /** Built from the stored row so a replay sends byte-for-byte the same body. */
 function checkoutRequest(order: {
+  userId: string;
   eventId: string | null | undefined;
   sessionId: string | null | undefined;
+  sessionRevision: string | null | undefined;
   items: TicketLine[];
   buyer: Buyer;
 }): ShowsCheckoutRequest {
+  const [firstName = "", ...rest] = order.buyer.name.trim().split(NAME_PARTS);
+
   return {
-    eventId: order.eventId ?? "",
-    sessionId: order.sessionId ?? "",
+    origin: CHECKOUT_ORIGIN,
+    return_url: CHECKOUT_RETURN_URL,
+    customer: {
+      reference: order.userId,
+      first_name: firstName,
+      last_name: rest.join(" "),
+      email: order.buyer.email,
+      ...(order.buyer.phone ? { phone: order.buyer.phone } : {}),
+    },
     items: order.items.map((item) => ({
-      tierId: item.type,
+      event: order.eventId ?? "",
+      inventory: item.type,
+      kind: "ticket" as const,
       quantity: item.quantity,
+      seats: [],
+      session: order.sessionId ?? "",
+      session_revision: Number(order.sessionRevision),
     })),
-    buyer: order.buyer,
   };
+}
+
+/** `user` is a depth-0 relationship, but a populated row would still name it. */
+function userIdOf(order: TicketOrder): string {
+  return typeof order.user === "string" ? order.user : (order.user?.id ?? "");
 }
 
 /**
@@ -312,8 +336,10 @@ async function requestCheckout(
   order: TicketOrder
 ): Promise<ShowsCheckout> {
   const request = checkoutRequest({
+    userId: userIdOf(order),
     eventId: order.eventId,
     sessionId: order.sessionId,
+    sessionRevision: order.sessionRevision,
     items: readItems(order.items),
     buyer: buyerFor(order.buyer ?? {}),
   });
@@ -737,6 +763,7 @@ const checkout = protectedNoGuestProcedure
               eventId: input.eventId,
               eventName: event.name,
               sessionId: input.sessionId,
+              sessionRevision: input.sessionRevision,
               sessionAt: session.starts_at,
               items: selection.map((line) => ({
                 type: line.type,

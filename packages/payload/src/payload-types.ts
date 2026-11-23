@@ -2953,6 +2953,7 @@ export interface TicketOrder {
   eventId?: string | null;
   eventName?: string | null;
   sessionId?: string | null;
+  sessionRevision?: string | null;
   sessionAt?: string | null;
   items?:
     | {
@@ -4693,6 +4694,7 @@ export interface TicketOrdersSelect<T extends boolean = true> {
   eventId?: T;
   eventName?: T;
   sessionId?: T;
+  sessionRevision?: T;
   sessionAt?: T;
   items?: T;
   amountMinor?: T;

@@ -68,6 +68,15 @@ const CHECKOUT: ShowsCheckout = {
   expiresAt: "2026-11-17T10:15:00.000Z",
 };
 
+const CHECKOUT_RESPONSE = {
+  data: {
+    purchase: CHECKOUT.reference,
+    environment: "sandbox",
+    checkout_url: CHECKOUT.checkoutUrl,
+    expires_at: CHECKOUT.expiresAt,
+  },
+};
+
 const INPUT = {
   eventId: "evt-1",
   sessionId: "sess-1",
@@ -241,6 +250,7 @@ function order(overrides: Doc = {}): Doc {
     state: "paid",
     eventId: "evt-1",
     sessionId: "sess-1",
+    sessionRevision: "1",
     items: [{ type: "tier-1", quantity: 2, unitPriceMinor: 500_000 }],
     amountMinor: 1_000_000,
     currency: "NGN",
@@ -283,7 +293,7 @@ describe("eventsRouter.checkout", () => {
     }> = [];
 
     const { calls, ctx, payload } = setup({
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
       onFetch: (call, fake) => {
         if (call.method !== "POST") {
           return;
@@ -311,6 +321,7 @@ describe("eventsRouter.checkout", () => {
       eventId: "evt-1",
       eventName: "Lagos Live",
       sessionId: "sess-1",
+      sessionRevision: "1",
       sessionAt: "2026-12-01T19:00:00.000Z",
       state: "pending",
       currency: "NGN",
@@ -328,7 +339,32 @@ describe("eventsRouter.checkout", () => {
     expect(row?.clientRef).toMatch(UUID);
 
     const post = calls.find((entry) => entry.method === "POST");
+    expect(post?.url).toBe("https://shows.test/products/ticketing/checkouts");
     expect(post?.key).toBe(row?.idempotencyKey);
+    expect(post?.body).toBe(
+      JSON.stringify({
+        origin: "https://link.newsspend.com",
+        return_url: "https://link.newsspend.com/events/return",
+        customer: {
+          reference: "user-1",
+          first_name: "Ada",
+          last_name: "Obi",
+          email: "ada@test.dev",
+          phone: "+2348012345678",
+        },
+        items: [
+          {
+            event: "evt-1",
+            inventory: "tier-1",
+            kind: "ticket",
+            quantity: 2,
+            seats: [],
+            session: "sess-1",
+            session_revision: 1,
+          },
+        ],
+      })
+    );
 
     const orderOps = payload.calls
       .filter((entry) => entry.collection === "ticket-orders")
@@ -337,7 +373,9 @@ describe("eventsRouter.checkout", () => {
   });
 
   it("passes the session and its revision to the inventory read", async () => {
-    const { calls, ctx } = setup({ routes: { checkouts: { body: CHECKOUT } } });
+    const { calls, ctx } = setup({
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
 
     await call(eventsRouter.checkout, INPUT, { context: ctx });
 
@@ -358,7 +396,7 @@ describe("eventsRouter.checkout", () => {
               error: { code: "product_outcome_unknown", message: "unknown" },
             },
           },
-          { body: CHECKOUT },
+          { body: CHECKOUT_RESPONSE },
         ],
       },
     });
@@ -375,7 +413,7 @@ describe("eventsRouter.checkout", () => {
 
   it("reuses a stored checkout inside fifteen minutes without calling Shows", async () => {
     const { calls, ctx, payload } = setup({
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
     });
 
     const first = await call(eventsRouter.checkout, INPUT, { context: ctx });
@@ -430,7 +468,7 @@ describe("eventsRouter.checkout", () => {
           createdAt: "2026-11-17T09:44:00.000Z",
         }),
       ],
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
     });
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
@@ -457,7 +495,7 @@ describe("eventsRouter.checkout", () => {
           createdAt: "2026-11-17T09:55:00.000Z",
         }),
       ],
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
     });
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
@@ -475,12 +513,15 @@ describe("eventsRouter.checkout", () => {
     const { calls, ctx, payload } = setup({
       routes: {
         checkouts: [
-          { body: CHECKOUT },
+          { body: CHECKOUT_RESPONSE },
           {
             body: {
-              reference: "ref-2",
-              checkoutUrl: "https://pay.test/ref-2",
-              expiresAt: "2026-11-17T10:31:00.000Z",
+              data: {
+                purchase: "ref-2",
+                environment: "sandbox",
+                checkout_url: "https://pay.test/ref-2",
+                expires_at: "2026-11-17T10:31:00.000Z",
+              },
             },
           },
         ],
@@ -511,7 +552,7 @@ describe("eventsRouter.checkout", () => {
   it("does not expire a row that was paid between the read and the write", async () => {
     const { ctx, payload } = setup({
       orders: [order({ state: "pending" })],
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
     });
 
     // Simulate the race: the reaper's read returns a stale pending row, and a
@@ -542,7 +583,7 @@ describe("eventsRouter.checkout", () => {
 
   it("serialises two same-user taps into one row and one checkout", async () => {
     const { calls, ctx, payload } = setup({
-      routes: { checkouts: { body: CHECKOUT } },
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
     });
 
     const [left, right] = await Promise.all([
@@ -560,7 +601,7 @@ describe("eventsRouter.checkout", () => {
     const timeout = new DOMException("timed out", "TimeoutError");
     const { calls, ctx, payload } = setup({
       routes: {
-        checkouts: [{ throws: timeout }, { body: CHECKOUT }],
+        checkouts: [{ throws: timeout }, { body: CHECKOUT_RESPONSE }],
       },
     });
 
@@ -573,6 +614,7 @@ describe("eventsRouter.checkout", () => {
     expect(pending).toMatchObject({ state: "pending" });
     expect(pending?.reference).toBeUndefined();
     expect(pending?.checkoutUrl).toBeUndefined();
+    expect(pending?.sessionRevision).toBe("1");
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
@@ -581,6 +623,11 @@ describe("eventsRouter.checkout", () => {
     const posts = calls.filter((entry) => entry.method === "POST");
     expect(posts).toHaveLength(2);
     expect(posts[1]?.key).toBe(posts[0]?.key);
+    // The row, not the input, rebuilds the body: same revision and all.
+    expect(posts[1]?.body).toBe(posts[0]?.body);
+    expect(JSON.parse(String(posts[1]?.body)).items[0].session_revision).toBe(
+      1
+    );
   });
 
   it("refuses a guest without touching Shows", async () => {

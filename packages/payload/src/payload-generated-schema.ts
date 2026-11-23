@@ -5622,6 +5622,7 @@ export const ticket_orders = pgTable(
     eventId: varchar("event_id"),
     eventName: varchar("event_name"),
     sessionId: varchar("session_id"),
+    sessionRevision: varchar("session_revision"),
     sessionAt: timestamp("session_at", {
       mode: "string",
       withTimezone: true,

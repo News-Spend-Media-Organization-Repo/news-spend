@@ -100,6 +100,11 @@ export const TicketOrders: CollectionConfig = {
       index: true,
     },
     {
+      // Stored so a retried checkout rebuilds a byte-identical request body.
+      name: "sessionRevision",
+      type: "text",
+    },
+    {
       name: "sessionAt",
       type: "date",
     },

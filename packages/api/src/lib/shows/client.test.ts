@@ -265,7 +265,14 @@ describe("typed calls", () => {
       { body: { data: { items: [], schedule_revision: 3 } } },
       { body: { data: { event: "e-1", items: [] } } },
       {
-        body: { reference: "p-1", checkoutUrl: "https://pay", expiresAt: "x" },
+        body: {
+          data: {
+            purchase: "p-1",
+            environment: "sandbox",
+            checkout_url: "https://pay.test/p-1",
+            expires_at: "2026-11-23T10:15:00.000Z",
+          },
+        },
       },
       { body: { reference: "p-1" } },
     ]);
@@ -281,12 +288,29 @@ describe("typed calls", () => {
     const event = await getEvent(config, "e 1");
     const sessions = await getSessions(config, "e 1");
     await getInventory(config, "e 1", "s-1", "rev-7");
-    await createCheckout(
+    const checkout = await createCheckout(
       config,
       {
-        eventId: "e-1",
-        sessionId: "s-1",
-        items: [{ tierId: "t-1", quantity: 1 }],
+        origin: "https://link.newsspend.com",
+        return_url: "https://link.newsspend.com/events/return",
+        customer: {
+          reference: "user-1",
+          first_name: "Ada",
+          last_name: "Obi",
+          email: "ada@test.dev",
+          phone: "+2348012345678",
+        },
+        items: [
+          {
+            event: "e-1",
+            inventory: "tier-1",
+            kind: "ticket",
+            quantity: 1,
+            seats: [],
+            session: "s-1",
+            session_revision: 7,
+          },
+        ],
       },
       "uuid-1"
     );
@@ -297,14 +321,41 @@ describe("typed calls", () => {
       "https://api.shows.ng/v1/products/ticketing/events/e%201",
       "https://api.shows.ng/v1/products/ticketing/events/e%201/sessions",
       "https://api.shows.ng/v1/products/ticketing/events/e%201/inventory?session=s-1&session_revision=rev-7",
-      "https://api.shows.ng/v1/checkouts",
+      "https://api.shows.ng/v1/products/ticketing/checkouts",
       "https://api.shows.ng/v1/purchases/p-1",
     ]);
     expect(page).toEqual({ items: [], nextCursor: "next" });
     expect(event.reference).toBe("e-1");
     expect(sessions).toEqual({ items: [], scheduleRevision: 3 });
+    expect(checkout).toEqual({
+      reference: "p-1",
+      checkoutUrl: "https://pay.test/p-1",
+      expiresAt: "2026-11-23T10:15:00.000Z",
+    });
     expect(calls[4]?.init.method).toBe("POST");
     expect(headersOf(calls[4]).get("idempotency-key")).toBe("uuid-1");
+    expect(JSON.parse(String(calls[4]?.init.body))).toEqual({
+      origin: "https://link.newsspend.com",
+      return_url: "https://link.newsspend.com/events/return",
+      customer: {
+        reference: "user-1",
+        first_name: "Ada",
+        last_name: "Obi",
+        email: "ada@test.dev",
+        phone: "+2348012345678",
+      },
+      items: [
+        {
+          event: "e-1",
+          inventory: "tier-1",
+          kind: "ticket",
+          quantity: 1,
+          seats: [],
+          session: "s-1",
+          session_revision: 7,
+        },
+      ],
+    });
   });
 });
 

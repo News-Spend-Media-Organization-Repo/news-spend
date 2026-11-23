@@ -2,8 +2,8 @@
  * Shapes returned by the Shows.ng ticketing API, captured from the sandbox.
  *
  * Wire fields stay snake_case; the router maps them to the app-facing shapes.
- * Checkout and purchase are still design-spec guesses: no sandbox response for
- * either has been captured yet.
+ * Checkout follows the documented contract; purchase is still a design-spec
+ * guess: no sandbox purchase response has been captured yet.
  */
 
 export type ShowsPrice = {
@@ -126,16 +126,42 @@ export type ShowsSessionsPage = {
   scheduleRevision: number | null;
 };
 
-/** Sent to `POST /checkouts`. The caller must reuse this body with its key. */
+/**
+ * Sent to `POST /products/ticketing/checkouts`. The caller must reuse this body
+ * with its key, so it is built only from the stored order row.
+ */
 export type ShowsCheckoutRequest = {
-  eventId: string;
-  sessionId: string;
-  items: Array<{ tierId: string; quantity: number }>;
-  buyer?: { name: string; email: string; phone?: string };
-  metadata?: Record<string, string>;
-  returnUrl?: string;
+  origin: string;
+  return_url: string;
+  customer: {
+    reference: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone?: string;
+  };
+  items: Array<{
+    event: string;
+    inventory: string;
+    kind: "ticket";
+    quantity: number;
+    seats: unknown[];
+    session: string;
+    session_revision: number;
+  }>;
 };
 
+/** `POST /products/ticketing/checkouts`. */
+export type ShowsCheckoutResponse = {
+  data: {
+    purchase: string;
+    environment: "live" | "sandbox";
+    checkout_url: string;
+    expires_at: string;
+  };
+};
+
+/** The app-facing checkout the router returns and stores. */
 export type ShowsCheckout = {
   reference: string;
   checkoutUrl: string;

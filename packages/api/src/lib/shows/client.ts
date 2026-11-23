@@ -2,6 +2,7 @@ import type { ShowsConfig } from "./config";
 import type {
   ShowsCheckout,
   ShowsCheckoutRequest,
+  ShowsCheckoutResponse,
   ShowsDetailResponse,
   ShowsEvent,
   ShowsEventPage,
@@ -315,16 +316,22 @@ export async function getInventory(
   return body.data;
 }
 
-export function createCheckout(
+export async function createCheckout(
   config: ShowsConfig,
   input: ShowsCheckoutRequest,
   idempotencyKey: string
 ): Promise<ShowsCheckout> {
-  return showsRequest<ShowsCheckout>(config, "/checkouts", {
-    method: "POST",
-    body: input,
-    idempotencyKey,
-  });
+  const body = await showsRequest<ShowsCheckoutResponse>(
+    config,
+    "/products/ticketing/checkouts",
+    { method: "POST", body: input, idempotencyKey }
+  );
+
+  return {
+    reference: body.data.purchase,
+    checkoutUrl: body.data.checkout_url,
+    expiresAt: body.data.expires_at,
+  };
 }
 
 export function getPurchase(
