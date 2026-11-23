@@ -1,33 +1,47 @@
 /**
- * Shapes returned by the Shows.ng ticketing API.
+ * Shapes returned by the Shows.ng ticketing API, captured from the sandbox.
  *
- * These are typed from the design spec, not from a sandbox credential: the
- * spec lists several fields as unverified (amount units, refund payload,
- * checkout echo). Optional where we cannot promise a value; the router maps
- * what it needs rather than re-exporting these shapes wholesale.
+ * Wire fields stay snake_case; the router maps them to the app-facing shapes.
+ * Checkout and purchase are still design-spec guesses: no sandbox response for
+ * either has been captured yet.
  */
 
-export type ShowsList<T> = {
-  data: T[];
-  nextCursor?: string | null;
+export type ShowsPrice = {
+  currency: string;
+  scale: number;
+  /** Decimal string: "500000" is 5,000.00 at scale 2. */
+  minor: string;
+};
+
+export type ShowsLocation = {
+  venue?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  country?: string | null;
 };
 
 export type ShowsEvent = {
-  id: string;
-  title: string;
+  reference: string;
+  name: string;
   description?: string | null;
-  venue?: string | null;
-  city?: string | null;
+  location?: ShowsLocation | null;
   category?: string | null;
-  imageUrl?: string | null;
-  startsAt: string;
-  endsAt?: string | null;
+  image_url?: string | null;
+  image_urls?: string[] | null;
+  starts_at: string;
+  ends_at?: string | null;
+  sales_end_at?: string | null;
   currency?: string | null;
-  fromPriceMinor?: number | null;
-  free?: boolean;
-  onSale?: boolean;
+  price_from?: ShowsPrice | null;
+  availability?: string | null;
+  status?: string | null;
 };
 
+/**
+ * The client's own input. `listEvents` maps it to the snake_case wire params
+ * Shows expects, so callers keep the app's vocabulary.
+ */
 export type ShowsEventQuery = {
   q?: string;
   place?: string;
@@ -42,30 +56,74 @@ export type ShowsEventQuery = {
 };
 
 export type ShowsSession = {
-  id: string;
-  eventId: string;
-  startsAt: string;
-  endsAt?: string | null;
-  currency: string;
-  fromPriceMinor?: number | null;
+  reference: string;
+  revision?: number | null;
+  starts_at: string;
+  ends_at?: string | null;
+  timezone?: string | null;
+  location?: ShowsLocation | null;
+  sales_open?: boolean | null;
 };
 
-export type ShowsInventoryTier = {
-  id: string;
+export type ShowsInventoryItem = {
+  reference: string;
+  kind?: string | null;
   name?: string | null;
-  priceMinor: number;
-  available?: number | null;
-  soldOut?: boolean;
+  description?: string | null;
+  price?: ShowsPrice | null;
+  available_quantity?: number | null;
+  purchase_limit?: number | null;
+  seating?: unknown;
+  fulfilment_method?: string | null;
 };
 
+/** The `data` member of an inventory response. */
 export type ShowsInventory = {
-  eventId: string;
-  sessionId?: string | null;
-  currency?: string | null;
-  updatedAt?: string | null;
-  tiers?: ShowsInventoryTier[];
-  available?: number | null;
-  soldOut?: boolean;
+  checked_at?: string | null;
+  event?: string | null;
+  items: ShowsInventoryItem[];
+  session?: string | null;
+  session_revision?: number | null;
+  next_cursor?: string | null;
+};
+
+/** `GET /products/ticketing/events`. */
+export type ShowsListResponse<T> = {
+  data: {
+    checked_at?: string | null;
+    items: T[];
+    next_cursor?: string | null;
+  };
+};
+
+/** A single resource, such as `GET /products/ticketing/events/{ref}`. */
+export type ShowsDetailResponse<T> = {
+  data: T;
+};
+
+export type ShowsSessionsResponse = {
+  data: {
+    event?: string | null;
+    items: ShowsSession[];
+    schedule_revision?: number | null;
+    page?: number | null;
+    pages?: number | null;
+    next_page?: number | null;
+  };
+};
+
+export type ShowsInventoryResponse = {
+  data: ShowsInventory;
+};
+
+export type ShowsEventPage = {
+  items: ShowsEvent[];
+  nextCursor: string | null;
+};
+
+export type ShowsSessionsPage = {
+  items: ShowsSession[];
+  scheduleRevision: number | null;
 };
 
 /** Sent to `POST /checkouts`. The caller must reuse this body with its key. */

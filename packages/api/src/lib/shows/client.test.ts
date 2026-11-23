@@ -260,10 +260,10 @@ describe("showsRequest", () => {
 describe("typed calls", () => {
   it("builds the purchase, event and checkout paths", async () => {
     const { calls, fetchImpl } = fakeFetch([
-      { body: { data: [] } },
-      { body: { id: "e-1" } },
-      { body: { data: [] } },
-      { body: { eventId: "e-1", tiers: [] } },
+      { body: { data: { items: [], next_cursor: "next" } } },
+      { body: { data: { reference: "e-1", name: "X", starts_at: "s" } } },
+      { body: { data: { items: [], schedule_revision: 3 } } },
+      { body: { data: { event: "e-1", items: [] } } },
       {
         body: { reference: "p-1", checkoutUrl: "https://pay", expiresAt: "x" },
       },
@@ -271,9 +271,15 @@ describe("typed calls", () => {
     ]);
     const config = { credential: "c", fetchImpl };
 
-    await listEvents(config, { q: "jazz" });
-    await getEvent(config, "e 1");
-    await getSessions(config, "e 1");
+    const page = await listEvents(config, {
+      q: "jazz",
+      startsAfter: "2026-01-01",
+      startsBefore: "2026-02-01",
+      onSale: true,
+      changedSince: "2026-01-15",
+    });
+    const event = await getEvent(config, "e 1");
+    const sessions = await getSessions(config, "e 1");
     await getInventory(config, "e 1", "s-1", "rev-7");
     await createCheckout(
       config,
@@ -287,13 +293,16 @@ describe("typed calls", () => {
     await getPurchase(config, "p-1");
 
     expect(calls.map((call) => call.url)).toEqual([
-      "https://api.shows.ng/v1/products/ticketing/events?q=jazz",
+      "https://api.shows.ng/v1/products/ticketing/events?q=jazz&starts_after=2026-01-01&starts_before=2026-02-01&on_sale=true&changed_since=2026-01-15",
       "https://api.shows.ng/v1/products/ticketing/events/e%201",
       "https://api.shows.ng/v1/products/ticketing/events/e%201/sessions",
-      "https://api.shows.ng/v1/products/ticketing/events/e%201/inventory?sessionId=s-1&revision=rev-7",
+      "https://api.shows.ng/v1/products/ticketing/events/e%201/inventory?session=s-1&session_revision=rev-7",
       "https://api.shows.ng/v1/checkouts",
       "https://api.shows.ng/v1/purchases/p-1",
     ]);
+    expect(page).toEqual({ items: [], nextCursor: "next" });
+    expect(event.reference).toBe("e-1");
+    expect(sessions).toEqual({ items: [], scheduleRevision: 3 });
     expect(calls[4]?.init.method).toBe("POST");
     expect(headersOf(calls[4]).get("idempotency-key")).toBe("uuid-1");
   });

@@ -2,12 +2,16 @@ import type { ShowsConfig } from "./config";
 import type {
   ShowsCheckout,
   ShowsCheckoutRequest,
+  ShowsDetailResponse,
   ShowsEvent,
+  ShowsEventPage,
   ShowsEventQuery,
   ShowsInventory,
-  ShowsList,
+  ShowsInventoryResponse,
+  ShowsListResponse,
   ShowsPurchase,
-  ShowsSession,
+  ShowsSessionsPage,
+  ShowsSessionsResponse,
 } from "./types";
 
 const DEFAULT_BASE_URL = "https://api.shows.ng/v1";
@@ -240,48 +244,75 @@ export async function showsRequest<T>(
   return body as T;
 }
 
-export function listEvents(
-  config: ShowsConfig,
-  query: ShowsEventQuery = {}
-): Promise<ShowsList<ShowsEvent>> {
-  return showsRequest<ShowsList<ShowsEvent>>(
-    config,
-    "/products/ticketing/events",
-    { query }
-  );
+/** Shows takes snake_case query params; the app-facing query stays camelCase. */
+function apiQuery(query: ShowsEventQuery): RequestOptions["query"] {
+  return {
+    q: query.q,
+    place: query.place,
+    category: query.category,
+    starts_after: query.startsAfter,
+    starts_before: query.startsBefore,
+    free: query.free,
+    on_sale: query.onSale,
+    limit: query.limit,
+    cursor: query.cursor,
+    changed_since: query.changedSince,
+  };
 }
 
-export function getEvent(
+export async function listEvents(
+  config: ShowsConfig,
+  query: ShowsEventQuery = {}
+): Promise<ShowsEventPage> {
+  const body = await showsRequest<ShowsListResponse<ShowsEvent>>(
+    config,
+    "/products/ticketing/events",
+    { query: apiQuery(query) }
+  );
+
+  return { items: body.data.items, nextCursor: body.data.next_cursor ?? null };
+}
+
+export async function getEvent(
   config: ShowsConfig,
   eventId: string
 ): Promise<ShowsEvent> {
-  return showsRequest<ShowsEvent>(
+  const body = await showsRequest<ShowsDetailResponse<ShowsEvent>>(
     config,
     `/products/ticketing/events/${encodeURIComponent(eventId)}`
   );
+
+  return body.data;
 }
 
-export function getSessions(
+export async function getSessions(
   config: ShowsConfig,
   eventId: string
-): Promise<ShowsList<ShowsSession>> {
-  return showsRequest<ShowsList<ShowsSession>>(
+): Promise<ShowsSessionsPage> {
+  const body = await showsRequest<ShowsSessionsResponse>(
     config,
     `/products/ticketing/events/${encodeURIComponent(eventId)}/sessions`
   );
+
+  return {
+    items: body.data.items,
+    scheduleRevision: body.data.schedule_revision ?? null,
+  };
 }
 
-export function getInventory(
+export async function getInventory(
   config: ShowsConfig,
   eventId: string,
   sessionId?: string,
-  revision?: string
+  sessionRevision?: string
 ): Promise<ShowsInventory> {
-  return showsRequest<ShowsInventory>(
+  const body = await showsRequest<ShowsInventoryResponse>(
     config,
     `/products/ticketing/events/${encodeURIComponent(eventId)}/inventory`,
-    { query: { sessionId, revision } }
+    { query: { session: sessionId, session_revision: sessionRevision } }
   );
+
+  return body.data;
 }
 
 export function createCheckout(

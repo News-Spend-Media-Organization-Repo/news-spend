@@ -72,58 +72,58 @@ function setup(replies: Reply[]) {
 
 function event(overrides: Partial<ShowsEvent> = {}): ShowsEvent {
   return {
-    id: "evt-1",
-    title: "Lagos Live",
+    reference: "evt-1",
+    name: "Lagos Live",
     description: "A show",
-    venue: "Eko Centre",
-    city: "Lagos",
+    location: { venue: "Eko Centre", city: "Lagos" },
     category: "music",
-    imageUrl: "https://img.test/1.jpg",
-    startsAt: "2026-12-01T19:00:00.000Z",
-    endsAt: "2026-12-01T22:00:00.000Z",
+    image_url: "https://img.test/1.jpg",
+    image_urls: [],
+    starts_at: "2026-12-01T19:00:00.000Z",
+    ends_at: "2026-12-01T22:00:00.000Z",
     currency: "NGN",
-    fromPriceMinor: 500_000,
-    free: false,
-    onSale: true,
+    price_from: { currency: "NGN", scale: 2, minor: "500000" },
+    availability: "on_sale",
+    status: "Active",
     ...overrides,
   };
 }
 
-type SessionFixture = ShowsSession & { revision?: string | null };
-
-function session(overrides: Partial<SessionFixture> = {}): SessionFixture {
+function session(overrides: Partial<ShowsSession> = {}): ShowsSession {
   return {
-    id: "sess-1",
-    eventId: "evt-1",
-    startsAt: "2026-12-01T19:00:00.000Z",
-    endsAt: "2026-12-01T22:00:00.000Z",
-    currency: "NGN",
-    fromPriceMinor: 500_000,
-    revision: "rev-7",
+    reference: "sess-1",
+    revision: 1,
+    starts_at: "2026-12-01T19:00:00.000Z",
+    ends_at: "2026-12-01T22:00:00.000Z",
+    timezone: "Africa/Lagos",
+    sales_open: true,
     ...overrides,
   };
 }
 
 function inventory(overrides: Partial<ShowsInventory> = {}): ShowsInventory {
   return {
-    eventId: "evt-1",
-    sessionId: "sess-1",
-    currency: "NGN",
-    updatedAt: "2026-11-17T10:00:00.000Z",
-    available: 12,
-    soldOut: false,
-    tiers: [
+    event: "evt-1",
+    session: "sess-1",
+    session_revision: 1,
+    checked_at: "2026-11-17T10:00:00.000Z",
+    items: [
       {
-        id: "tier-1",
+        reference: "tier-1",
+        kind: "ticket",
         name: "Regular",
-        priceMinor: 500_000,
-        available: 12,
-        soldOut: false,
+        price: { currency: "NGN", scale: 2, minor: "500000" },
+        available_quantity: 12,
       },
     ],
     ...overrides,
   };
 }
+
+/** Captured verbatim from the sandbox; keeps the wire shape honest. */
+const CAPTURED_LIST = `{"data":{"items":[{"reference":"sandbox-shared-free","name":"Community arts afternoon","category":"Other","status":"Active","starts_at":"2026-11-25T17:00:00Z","ends_at":"2026-11-25T19:00:00Z","sales_end_at":"2026-11-25T19:00:00Z","updated_at":"2026-11-22T14:00:05Z","duration":"120 Mins","event_type":"venue","description":"Community arts afternoon. Sample event for sandbox bookings.","description_truncated":false,"organiser_name":"Community Arts Studio","image_urls":[],"availability":"on_sale","price_from":{"currency":"NGN","scale":2,"minor":"0"},"display_price_from":null,"paid_price_from":null,"display_paid_price_from":null,"currency":"NGN","location":{"venue":"Lagos event centre","address":"","city":"Lagos","state":"Lagos","country":"Nigeria"},"page_url":"https://sandbox.shows.ng/event/sandbox-shared-free","image_url":"https://sandbox.shows.ng/images/brand/shows_512x512.png"},{"reference":"sandbox-shared-sold-out","name":"Sold-out comedy evening","category":"Other","status":"Active","starts_at":"2026-11-29T17:00:00Z","ends_at":"2026-11-29T19:00:00Z","sales_end_at":"2026-11-29T19:00:00Z","updated_at":"2026-11-22T19:00:00Z","duration":"120 Mins","event_type":"venue","description":"Sold-out comedy evening. Sample event for sandbox bookings.","description_truncated":false,"organiser_name":"Lagos Music Collective","image_urls":[],"availability":"sold_out","price_from":null,"display_price_from":null,"paid_price_from":null,"display_paid_price_from":null,"currency":"NGN","location":{"venue":"Lagos event centre","address":"","city":"Lagos","state":"Lagos","country":"Nigeria"},"page_url":"https://sandbox.shows.ng/event/sandbox-shared-sold-out","image_url":"https://sandbox.shows.ng/images/brand/shows_512x512.png"},{"reference":"sandbox-shared-multi-day","name":"Three-day food festival","category":"Other","status":"Active","starts_at":"2026-12-02T17:00:00Z","ends_at":"2026-12-04T19:00:00Z","sales_end_at":"2026-12-04T19:00:00Z","updated_at":"2026-11-22T14:00:05Z","duration":"3000 Mins","event_type":"venue","description":"Three-day food festival. Sample event for sandbox bookings.","description_truncated":false,"organiser_name":"Community Arts Studio","image_urls":[],"availability":"on_sale","price_from":{"currency":"NGN","scale":2,"minor":"500000"},"display_price_from":null,"paid_price_from":{"currency":"NGN","scale":2,"minor":"500000"},"display_paid_price_from":null,"currency":"NGN","location":{"venue":"Lagos event centre","address":"","city":"Lagos","state":"Lagos","country":"Nigeria"},"page_url":"https://sandbox.shows.ng/event/sandbox-shared-multi-day","image_url":"https://sandbox.shows.ng/images/brand/shows_512x512.png"}],"next_cursor":null,"checked_at":"2026-11-23T08:27:25Z"}}`;
+
+const CAPTURED_INVENTORY = `{"data":{"event":"sandbox-shared-free","session":"occ_c6c9bc46a332a849b761efeb8d11941c","session_revision":1,"checked_at":"2026-11-23T08:31:11Z","next_cursor":null,"items":[{"reference":"ticket:4","kind":"ticket","name":"Free admission","description":"","price":{"currency":"NGN","scale":2,"minor":"0"},"available_quantity":100000,"purchase_limit":10,"seating":null,"fulfilment_method":null,"collection_instructions":null},{"reference":"addon:4","kind":"addon","name":"Collection uniform","description":"Collection add-on.","price":{"currency":"NGN","scale":2,"minor":"5000"},"available_quantity":100000,"purchase_limit":10,"seating":null,"fulfilment_method":"collection","collection_instructions":"Collect at the sandbox venue. Bring your booking reference."}]}}`;
 
 beforeEach(() => {
   clearShowsCache();
@@ -137,7 +137,7 @@ afterEach(() => {
 describe("eventsRouter.list", () => {
   it("maps an event for the app", async () => {
     const { ctx } = setup([
-      { body: { data: [event()], nextCursor: "next-page" } },
+      { body: { data: { items: [event()], next_cursor: "next-page" } } },
     ]);
 
     const result = await call(eventsRouter.list, {}, { context: ctx });
@@ -169,11 +169,19 @@ describe("eventsRouter.list", () => {
     const { ctx } = setup([
       {
         body: {
-          data: [
-            event({ id: "priced", fromPriceMinor: 850_000 }),
-            event({ id: "free", free: true, fromPriceMinor: 500_000 }),
-            event({ id: "unpriced", fromPriceMinor: null }),
-          ],
+          data: {
+            items: [
+              event({
+                reference: "priced",
+                price_from: { currency: "NGN", scale: 2, minor: "850000" },
+              }),
+              event({
+                reference: "free",
+                price_from: { currency: "NGN", scale: 2, minor: "0" },
+              }),
+              event({ reference: "unpriced", price_from: null }),
+            ],
+          },
         },
       },
     ]);
@@ -184,7 +192,7 @@ describe("eventsRouter.list", () => {
   });
 
   it("does not ask Shows for a display currency, which sandbox rejects", async () => {
-    const { ctx, calls } = setup([{ body: { data: [] } }]);
+    const { ctx, calls } = setup([{ body: { data: { items: [] } } }]);
 
     await call(eventsRouter.list, { q: "live" }, { context: ctx });
 
@@ -194,7 +202,7 @@ describe("eventsRouter.list", () => {
 
   it("serves a list from cache within five minutes and refetches after", async () => {
     setSystemTime(new Date("2026-11-17T10:00:00.000Z"));
-    const { ctx, calls } = setup([{ body: { data: [event()] } }]);
+    const { ctx, calls } = setup([{ body: { data: { items: [event()] } } }]);
 
     await call(eventsRouter.list, { q: "live" }, { context: ctx });
     setSystemTime(new Date("2026-11-17T10:04:59.000Z"));
@@ -207,7 +215,7 @@ describe("eventsRouter.list", () => {
   });
 
   it("keys the cache by the whole query, not just the event id", async () => {
-    const { ctx, calls } = setup([{ body: { data: [event()] } }]);
+    const { ctx, calls } = setup([{ body: { data: { items: [event()] } } }]);
 
     await call(eventsRouter.list, { q: "live" }, { context: ctx });
     await call(eventsRouter.list, { q: "jazz" }, { context: ctx });
@@ -219,11 +227,13 @@ describe("eventsRouter.list", () => {
     const { ctx } = setup([
       {
         body: {
-          data: [
-            event({ id: "naira" }),
-            event({ id: "dollars", currency: "USD" }),
-            event({ id: "unstated", currency: null }),
-          ],
+          data: {
+            items: [
+              event({ reference: "naira" }),
+              event({ reference: "dollars", currency: "USD" }),
+              event({ reference: "unstated", currency: null }),
+            ],
+          },
         },
       },
     ]);
@@ -232,11 +242,76 @@ describe("eventsRouter.list", () => {
 
     expect(result.data.map((item) => item.id)).toEqual(["naira", "unstated"]);
   });
+
+  it("parses the captured sandbox list payload", async () => {
+    const { ctx } = setup([{ body: JSON.parse(CAPTURED_LIST) }]);
+
+    const result = await call(eventsRouter.list, {}, { context: ctx });
+
+    expect(
+      result.data.map((item) => ({
+        id: item.id,
+        title: item.title,
+        venue: item.venue,
+        city: item.city,
+        imageUrl: item.imageUrl,
+        startsAt: item.startsAt,
+        endsAt: item.endsAt,
+        fromPriceMinor: item.fromPriceMinor,
+        free: item.free,
+        onSale: item.onSale,
+        nextCursor: result.nextCursor,
+      }))
+    ).toEqual([
+      {
+        id: "sandbox-shared-free",
+        title: "Community arts afternoon",
+        venue: "Lagos event centre",
+        city: "Lagos",
+        imageUrl: "https://sandbox.shows.ng/images/brand/shows_512x512.png",
+        startsAt: "2026-11-25T17:00:00Z",
+        endsAt: "2026-11-25T19:00:00Z",
+        fromPriceMinor: 0,
+        free: true,
+        onSale: true,
+        nextCursor: null,
+      },
+      {
+        id: "sandbox-shared-sold-out",
+        title: "Sold-out comedy evening",
+        venue: "Lagos event centre",
+        city: "Lagos",
+        imageUrl: "https://sandbox.shows.ng/images/brand/shows_512x512.png",
+        startsAt: "2026-11-29T17:00:00Z",
+        endsAt: "2026-11-29T19:00:00Z",
+        fromPriceMinor: null,
+        free: false,
+        onSale: false,
+        nextCursor: null,
+      },
+      {
+        id: "sandbox-shared-multi-day",
+        title: "Three-day food festival",
+        venue: "Lagos event centre",
+        city: "Lagos",
+        imageUrl: "https://sandbox.shows.ng/images/brand/shows_512x512.png",
+        startsAt: "2026-12-02T17:00:00Z",
+        endsAt: "2026-12-04T19:00:00Z",
+        fromPriceMinor: 500_000,
+        free: false,
+        onSale: true,
+        nextCursor: null,
+      },
+    ]);
+  });
 });
 
 describe("eventsRouter.get", () => {
   it("returns the event's sessions", async () => {
-    const { ctx } = setup([{ body: event() }, { body: { data: [session()] } }]);
+    const { ctx } = setup([
+      { body: { data: event() } },
+      { body: { data: { event: "evt-1", items: [session()] } } },
+    ]);
 
     const result = await call(
       eventsRouter.get,
@@ -251,14 +326,17 @@ describe("eventsRouter.get", () => {
         startsAt: "2026-12-01T19:00:00.000Z",
         endsAt: "2026-12-01T22:00:00.000Z",
         currency: "NGN",
-        fromPriceMinor: 500_000,
-        revision: "rev-7",
+        fromPriceMinor: null,
+        revision: "1",
       },
     ]);
   });
 
   it("maps one event through a test client", async () => {
-    const { ctx } = setup([{ body: event() }, { body: { data: [] } }]);
+    const { ctx } = setup([
+      { body: { data: event() } },
+      { body: { data: { event: "evt-1", items: [] } } },
+    ]);
 
     const client = createTestClient(eventsRouter, ctx);
     const result = await client.get({ id: "evt-1" });
@@ -270,8 +348,8 @@ describe("eventsRouter.get", () => {
 
   it("hides an event priced in another currency", async () => {
     const { ctx } = setup([
-      { body: event({ currency: "USD" }) },
-      { body: { data: [] } },
+      { body: { data: event({ currency: "USD" }) } },
+      { body: { data: { event: "evt-1", items: [] } } },
     ]);
 
     const error = await expectError(
@@ -286,8 +364,22 @@ describe("eventsRouter.inventory", () => {
   it("maps tiers and refreshes after fifteen seconds", async () => {
     setSystemTime(new Date("2026-11-17T10:00:00.000Z"));
     const { ctx, calls } = setup([
-      { body: inventory() },
-      { body: inventory({ available: 4 }) },
+      { body: { data: inventory() } },
+      {
+        body: {
+          data: inventory({
+            items: [
+              {
+                reference: "tier-1",
+                kind: "ticket",
+                name: "Regular",
+                price: { currency: "NGN", scale: 2, minor: "500000" },
+                available_quantity: 4,
+              },
+            ],
+          }),
+        },
+      },
     ]);
 
     const first = await call(
@@ -316,7 +408,7 @@ describe("eventsRouter.inventory", () => {
   });
 
   it("keeps separate entries for different sessions", async () => {
-    const { ctx, calls } = setup([{ body: inventory() }]);
+    const { ctx, calls } = setup([{ body: { data: inventory() } }]);
 
     await call(
       eventsRouter.inventory,
@@ -332,16 +424,50 @@ describe("eventsRouter.inventory", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("forwards the session revision to Shows", async () => {
-    const { ctx, calls } = setup([{ body: inventory() }]);
+  it("forwards the session and its revision to Shows", async () => {
+    const { ctx, calls } = setup([{ body: { data: inventory() } }]);
 
     await call(
       eventsRouter.inventory,
-      { eventId: "evt-1", sessionId: "sess-1", revision: "rev-7" },
+      { eventId: "evt-1", sessionId: "sess-1", revision: "1" },
       { context: ctx }
     );
 
-    expect(calls[0]).toContain("revision=rev-7");
+    expect(calls[0]).toContain("session=sess-1");
+    expect(calls[0]).toContain("session_revision=1");
+  });
+
+  it("maps the captured sandbox inventory payload", async () => {
+    const { ctx } = setup([{ body: JSON.parse(CAPTURED_INVENTORY) }]);
+
+    const result = await call(
+      eventsRouter.inventory,
+      {
+        eventId: "sandbox-shared-free",
+        sessionId: "occ_c6c9bc46a332a849b761efeb8d11941c",
+        revision: "1",
+      },
+      { context: ctx }
+    );
+
+    expect(result).toEqual({
+      eventId: "sandbox-shared-free",
+      sessionId: "occ_c6c9bc46a332a849b761efeb8d11941c",
+      currency: "NGN",
+      updatedAt: "2026-11-23T08:31:11Z",
+      available: 100_000,
+      soldOut: false,
+      // Add-ons are inventory too, but only ticket references are buyable.
+      tiers: [
+        {
+          id: "ticket:4",
+          name: "Free admission",
+          priceMinor: 0,
+          available: 100_000,
+          soldOut: false,
+        },
+      ],
+    });
   });
 });
 

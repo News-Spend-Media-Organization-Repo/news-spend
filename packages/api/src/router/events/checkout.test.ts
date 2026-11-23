@@ -71,7 +71,7 @@ const CHECKOUT: ShowsCheckout = {
 const INPUT = {
   eventId: "evt-1",
   sessionId: "sess-1",
-  sessionRevision: "rev-7",
+  sessionRevision: "1",
   tickets: [{ type: "tier-1", quantity: 2 }],
 };
 
@@ -104,9 +104,13 @@ function setup({
   });
   const calls: Recorded[] = [];
   const queues = {
-    inventory: listed(routes.inventory ?? { body: inventory() }),
-    events: listed(routes.events ?? { body: event() }),
-    sessions: listed(routes.sessions ?? { body: { data: [session()] } }),
+    inventory: listed(routes.inventory ?? { body: { data: inventory() } }),
+    events: listed(routes.events ?? { body: { data: event() } }),
+    sessions: listed(
+      routes.sessions ?? {
+        body: { data: { event: "evt-1", items: [session()] } },
+      }
+    ),
     checkouts: listed(routes.checkouts),
     purchases: listed(routes.purchases),
   };
@@ -174,59 +178,53 @@ function setup({
 
 function event(overrides: Partial<ShowsEvent> = {}): ShowsEvent {
   return {
-    id: "evt-1",
-    title: "Lagos Live",
+    reference: "evt-1",
+    name: "Lagos Live",
     description: "A show",
-    venue: "Eko Centre",
-    city: "Lagos",
+    location: { venue: "Eko Centre", city: "Lagos" },
     category: "music",
-    startsAt: "2026-12-01T19:00:00.000Z",
-    endsAt: "2026-12-01T22:00:00.000Z",
+    starts_at: "2026-12-01T19:00:00.000Z",
+    ends_at: "2026-12-01T22:00:00.000Z",
     currency: "NGN",
-    fromPriceMinor: 500_000,
-    free: false,
-    onSale: true,
+    price_from: { currency: "NGN", scale: 2, minor: "500000" },
+    availability: "on_sale",
+    status: "Active",
     ...overrides,
   };
 }
 
-type SessionFixture = ShowsSession & { revision?: string | null };
-
-function session(overrides: Partial<SessionFixture> = {}): SessionFixture {
+function session(overrides: Partial<ShowsSession> = {}): ShowsSession {
   return {
-    id: "sess-1",
-    eventId: "evt-1",
-    startsAt: "2026-12-01T19:00:00.000Z",
-    endsAt: "2026-12-01T22:00:00.000Z",
-    currency: "NGN",
-    fromPriceMinor: 500_000,
-    revision: "rev-7",
+    reference: "sess-1",
+    revision: 1,
+    starts_at: "2026-12-01T19:00:00.000Z",
+    ends_at: "2026-12-01T22:00:00.000Z",
+    timezone: "Africa/Lagos",
+    sales_open: true,
     ...overrides,
   };
 }
 
 function inventory(overrides: Partial<ShowsInventory> = {}): ShowsInventory {
   return {
-    eventId: "evt-1",
-    sessionId: "sess-1",
-    currency: "NGN",
-    updatedAt: "2026-11-17T10:00:00.000Z",
-    available: 20,
-    soldOut: false,
-    tiers: [
+    event: "evt-1",
+    session: "sess-1",
+    session_revision: 1,
+    checked_at: "2026-11-17T10:00:00.000Z",
+    items: [
       {
-        id: "tier-1",
+        reference: "tier-1",
+        kind: "ticket",
         name: "Regular",
-        priceMinor: 500_000,
-        available: 10,
-        soldOut: false,
+        price: { currency: "NGN", scale: 2, minor: "500000" },
+        available_quantity: 10,
       },
       {
-        id: "tier-2",
+        reference: "tier-2",
+        kind: "ticket",
         name: "VIP",
-        priceMinor: 1_000_000,
-        available: 4,
-        soldOut: false,
+        price: { currency: "NGN", scale: 2, minor: "1000000" },
+        available_quantity: 4,
       },
     ],
     ...overrides,
@@ -338,7 +336,7 @@ describe("eventsRouter.checkout", () => {
     expect(orderOps).toEqual(["find", "find", "create", "update"]);
   });
 
-  it("passes the session revision to the inventory read", async () => {
+  it("passes the session and its revision to the inventory read", async () => {
     const { calls, ctx } = setup({ routes: { checkouts: { body: CHECKOUT } } });
 
     await call(eventsRouter.checkout, INPUT, { context: ctx });
@@ -346,8 +344,8 @@ describe("eventsRouter.checkout", () => {
     const inventoryCall = calls.find((entry) =>
       entry.url.includes("/inventory")
     );
-    expect(inventoryCall?.url).toContain("sessionId=sess-1");
-    expect(inventoryCall?.url).toContain("revision=rev-7");
+    expect(inventoryCall?.url).toContain("session=sess-1");
+    expect(inventoryCall?.url).toContain("session_revision=1");
   });
 
   it("retries product_outcome_unknown once with the same key and body", async () => {
@@ -627,17 +625,19 @@ describe("eventsRouter.checkout", () => {
     const { calls, ctx, payload } = setup({
       routes: {
         inventory: {
-          body: inventory({
-            tiers: [
-              {
-                id: "tier-1",
-                name: "Regular",
-                priceMinor: 500_000,
-                available: 0,
-                soldOut: true,
-              },
-            ],
-          }),
+          body: {
+            data: inventory({
+              items: [
+                {
+                  reference: "tier-1",
+                  kind: "ticket",
+                  name: "Regular",
+                  price: { currency: "NGN", scale: 2, minor: "500000" },
+                  available_quantity: 0,
+                },
+              ],
+            }),
+          },
         },
       },
     });

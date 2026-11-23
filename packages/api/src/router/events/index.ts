@@ -11,18 +11,16 @@ import {
   getInventory,
   getPurchase,
   getSessions,
+  listEvents,
   ShowsApiError,
-  showsRequest,
 } from "../../lib/shows/client";
 import type { ShowsConfig } from "../../lib/shows/config";
 import type {
   ShowsCheckout,
   ShowsCheckoutRequest,
   ShowsEvent,
-  ShowsEventQuery,
   ShowsInventory,
-  ShowsInventoryTier,
-  ShowsList,
+  ShowsPrice,
   ShowsSession,
 } from "../../lib/shows/types";
 import {
@@ -42,7 +40,6 @@ const ORDER_REFRESH_MS = 30 * 1000;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
 const CURRENCY = "NGN";
-const EVENTS_PATH = "/products/ticketing/events";
 
 const NOT_FOUND_MESSAGE = "Event not found";
 const ORDER_NOT_FOUND_MESSAGE = "Order not found";
@@ -145,57 +142,79 @@ function isNaira(currency: string | null | undefined): boolean {
   return currency == null || currency === CURRENCY;
 }
 
+/** Wire prices are decimal strings; the app speaks integer minor units. */
+function minorOf(price: ShowsPrice | null | undefined): number | null {
+  if (price?.minor == null || price.minor === "") {
+    return null;
+  }
+
+  const minor = Number(price.minor);
+  return Number.isFinite(minor) ? minor : null;
+}
+
 function mapEvent(event: ShowsEvent) {
-  const free = event.free ?? false;
+  const fromPriceMinor = minorOf(event.price_from);
+  const free = fromPriceMinor === 0;
 
   return {
-    id: event.id,
-    title: event.title,
+    id: event.reference,
+    title: event.name,
     description: event.description ?? null,
-    venue: event.venue ?? null,
-    city: event.city ?? null,
+    venue: event.location?.venue ?? null,
+    city: event.location?.city ?? null,
     category: event.category ?? null,
-    imageUrl: event.imageUrl ?? null,
-    startsAt: event.startsAt,
-    endsAt: event.endsAt ?? null,
+    imageUrl: event.image_url ?? event.image_urls?.[0] ?? null,
+    startsAt: event.starts_at,
+    endsAt: event.ends_at ?? null,
     currency: CURRENCY,
-    fromPriceMinor: event.fromPriceMinor ?? null,
+    fromPriceMinor,
     free,
-    onSale: event.onSale ?? false,
-    pointsFrom: free ? 0 : pointsFor(event.fromPriceMinor ?? 0),
+    onSale: event.availability === "on_sale",
+    pointsFrom: free ? 0 : pointsFor(fromPriceMinor ?? 0),
   };
 }
 
-/** Shows may attach a session revision; Task 1's type predates that field. */
-type SessionWithRevision = ShowsSession & { revision?: string | null };
-
-function mapSession(session: SessionWithRevision) {
+function mapSession(session: ShowsSession, eventId: string) {
   return {
-    id: session.id,
-    eventId: session.eventId,
-    startsAt: session.startsAt,
-    endsAt: session.endsAt ?? null,
-    currency: session.currency,
-    fromPriceMinor: session.fromPriceMinor ?? null,
-    revision: session.revision ?? null,
-  };
-}
-
-function mapInventory(inventory: ShowsInventory) {
-  return {
-    eventId: inventory.eventId,
-    sessionId: inventory.sessionId ?? null,
+    id: session.reference,
+    eventId,
+    startsAt: session.starts_at,
+    endsAt: session.ends_at ?? null,
     currency: CURRENCY,
-    updatedAt: inventory.updatedAt ?? null,
-    available: inventory.available ?? null,
-    soldOut: inventory.soldOut ?? false,
-    tiers: (inventory.tiers ?? []).map((tier) => ({
-      id: tier.id,
-      name: tier.name ?? null,
-      priceMinor: tier.priceMinor,
-      available: tier.available ?? null,
-      soldOut: tier.soldOut ?? false,
-    })),
+    fromPriceMinor: null,
+    revision: session.revision == null ? null : String(session.revision),
+  };
+}
+
+function mapInventory(inventory: ShowsInventory, eventId: string) {
+  // Add-ons share the inventory payload but are not saleable as tickets.
+  const tiers = inventory.items
+    .filter((item) => item.kind == null || item.kind === "ticket")
+    .map((item) => {
+      const available = item.available_quantity ?? null;
+
+      return {
+        id: item.reference,
+        name: item.name ?? null,
+        priceMinor: minorOf(item.price) ?? 0,
+        available,
+        soldOut: available === 0,
+      };
+    });
+  const known = tiers.filter((tier) => tier.available != null);
+
+  return {
+    eventId: inventory.event ?? eventId,
+    sessionId: inventory.session ?? null,
+    currency:
+      inventory.items.find((item) => item.price?.currency)?.price?.currency ??
+      CURRENCY,
+    updatedAt: inventory.checked_at ?? null,
+    available: known.length
+      ? known.reduce((sum, tier) => sum + (tier.available ?? 0), 0)
+      : null,
+    soldOut: tiers.length > 0 && tiers.every((tier) => tier.soldOut),
+    tiers,
   };
 }
 
@@ -455,12 +474,17 @@ function mapOrder(order: TicketOrder) {
  * Price a selection against live inventory, or null when a line cannot be
  * fulfilled as asked.
  */
+type AppInventory = ReturnType<typeof mapInventory>;
+
 function priceSelection(
-  inventory: ShowsInventory,
+  inventory: AppInventory,
   selection: TicketLine[]
-): { tiers: Map<string, ShowsInventoryTier>; amountMinor: number } | null {
+): {
+  tiers: Map<string, AppInventory["tiers"][number]>;
+  amountMinor: number;
+} | null {
   const tiers = new Map(
-    (inventory.tiers ?? []).map((tier) => [tier.id, tier] as const)
+    inventory.tiers.map((tier) => [tier.id, tier] as const)
   );
   let amountMinor = 0;
 
@@ -492,16 +516,6 @@ function isAmbiguousOutcome(error: unknown): boolean {
     (error instanceof ShowsApiError &&
       (error.status === 0 || error.status >= 500))
   );
-}
-
-/** The typed client has no currency field, so ask for naira at the call site. */
-function fetchEvents(
-  config: ShowsConfig,
-  query: ShowsEventQuery
-): Promise<ShowsList<ShowsEvent>> {
-  // No `display_currency`: the sandbox answers 503 `product_unavailable` when
-  // it is present. Currency is filtered from the response instead.
-  return showsRequest<ShowsList<ShowsEvent>>(config, EVENTS_PATH, { query });
 }
 
 function showsErrorFor(
@@ -560,16 +574,16 @@ const list = publicProcedure
           `events:list:${JSON.stringify(input)}`,
           LIST_TTL_MS,
           Date.now,
-          () => fetchEvents(config, input)
+          () => listEvents(config, input)
         ),
       errors
     );
 
     return {
-      data: result.data
+      data: result.items
         .filter((event) => isNaira(event.currency))
         .map(mapEvent),
-      nextCursor: result.nextCursor ?? null,
+      nextCursor: result.nextCursor,
     };
   });
 
@@ -596,7 +610,10 @@ const get = publicProcedure
       throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
     }
 
-    return { ...mapEvent(event), sessions: sessions.data.map(mapSession) };
+    return {
+      ...mapEvent(event),
+      sessions: sessions.items.map((session) => mapSession(session, input.id)),
+    };
   });
 
 const inventory = publicProcedure
@@ -621,11 +638,12 @@ const inventory = publicProcedure
       errors
     );
 
-    if (!isNaira(result.currency)) {
+    const mapped = mapInventory(result, input.eventId);
+    if (!isNaira(mapped.currency)) {
       throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
     }
 
-    return mapInventory(result);
+    return mapped;
   });
 
 const checkout = protectedNoGuestProcedure
@@ -669,18 +687,19 @@ const checkout = protectedNoGuestProcedure
       errors
     );
 
-    const session = sessions.data.find(
-      (candidate) => candidate.id === input.sessionId
+    const session = sessions.items.find(
+      (candidate) => candidate.reference === input.sessionId
     );
     if (!session) {
       throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
     }
 
-    if (!isNaira(available.currency)) {
+    const inventory = mapInventory(available, input.eventId);
+    if (!isNaira(inventory.currency)) {
       throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
     }
 
-    const priced = priceSelection(available, selection);
+    const priced = priceSelection(inventory, selection);
     if (!priced) {
       throw errors.INSUFFICIENT_STOCK({
         message: INSUFFICIENT_STOCK_MESSAGE,
@@ -716,9 +735,9 @@ const checkout = protectedNoGuestProcedure
               idempotencyKey: crypto.randomUUID(),
               state: "pending",
               eventId: input.eventId,
-              eventName: event.title,
+              eventName: event.name,
               sessionId: input.sessionId,
-              sessionAt: session.startsAt,
+              sessionAt: session.starts_at,
               items: selection.map((line) => ({
                 type: line.type,
                 quantity: line.quantity,
