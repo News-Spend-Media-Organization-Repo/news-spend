@@ -572,27 +572,32 @@ try {
       }
     });
   }
-  import("@news-spend-media/api/jobs/trending").then((m) => {
-    try {
-      m.startTrendingJob();
-    } catch {
-      // noop
-    }
-  });
-  import("@news-spend-media/api/jobs/giveaway").then((m) => {
-    try {
-      m.startGiveawayJob();
-    } catch {
-      // noop
-    }
-  });
-  import("@news-spend-media/api/jobs/ticketOrders").then((m) => {
-    try {
-      m.startTicketOrderReconcileJob();
-    } catch {
-      // noop
-    }
-  });
+  // RUN_JOBS=false (the same flag that turns off Payload's autoRun workers in
+  // getPayload) leaves the process idle between requests, so a serverless
+  // Railway service can sleep. Staging sets it; production must not.
+  if (process.env.RUN_JOBS !== "false") {
+    import("@news-spend-media/api/jobs/trending").then((m) => {
+      try {
+        m.startTrendingJob();
+      } catch {
+        // noop
+      }
+    });
+    import("@news-spend-media/api/jobs/giveaway").then((m) => {
+      try {
+        m.startGiveawayJob();
+      } catch {
+        // noop
+      }
+    });
+    import("@news-spend-media/api/jobs/ticketOrders").then((m) => {
+      try {
+        m.startTicketOrderReconcileJob();
+      } catch {
+        // noop
+      }
+    });
+  }
 } catch {
   // noop
 }

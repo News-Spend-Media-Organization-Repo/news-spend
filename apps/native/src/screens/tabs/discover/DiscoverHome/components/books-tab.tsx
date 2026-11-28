@@ -20,6 +20,7 @@ import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
+import { flattenPages } from "#/utils/flattenPages";
 import { getImageData } from "#/utils/getImageData";
 import {
   PullToRefreshIndicator,
@@ -81,7 +82,7 @@ function BooksTabComponent() {
     }, [refetch])
   );
   const flatData = useMemo(
-    () => (data?.pages.flatMap((page) => page.docs) ?? []) as PartnerContent[],
+    () => flattenPages(data?.pages, (page) => page.docs) as PartnerContent[],
     [data]
   );
 

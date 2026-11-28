@@ -19,6 +19,7 @@ import { Text } from "#/components/heroui/text";
 import { ToggleButton, ToggleButtonGroup } from "#/components/heroui/toggle";
 import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
+import { flattenPages } from "#/utils/flattenPages";
 import { ActivityRow } from "./components/activity-row";
 import { ActivitySheet } from "./components/activity-sheet";
 import { PendingOfferRow } from "./components/pending-offer-row";
@@ -82,7 +83,7 @@ export default function Activities() {
       ? []
       : (pendingOffers.data ?? []);
 
-  const allPages = activities.data?.pages.flatMap((page) => page?.docs) ?? [];
+  const allPages = flattenPages(activities.data?.pages, (page) => page.docs);
   const data: ActivityItem[] = isPending ? pendingList : allPages;
 
   const onSelectActivity = useCallback((item: Activity) => {
