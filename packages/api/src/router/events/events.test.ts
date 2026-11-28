@@ -167,6 +167,20 @@ describe("eventsRouter.list", () => {
     });
   });
 
+  it("accepts a null cursor from the app's restored query cache", async () => {
+    const { ctx } = setup([
+      { body: { data: { items: [], next_cursor: null } } },
+    ]);
+
+    const result = await call(
+      eventsRouter.list,
+      { cursor: null, limit: null },
+      { context: ctx }
+    );
+
+    expect(result).toEqual({ data: [], nextCursor: null });
+  });
+
   it("estimates points from the from-price, and none when free or unpriced", async () => {
     const { ctx } = setup([
       {

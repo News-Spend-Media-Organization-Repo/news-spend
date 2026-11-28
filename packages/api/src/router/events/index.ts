@@ -91,15 +91,19 @@ const checkoutErrors = {
 const eventId = z.string().trim().min(1).max(200);
 
 const listInput = z.object({
-  q: z.string().trim().min(1).max(120).optional(),
-  place: z.string().trim().min(1).max(120).optional(),
-  category: z.string().trim().min(1).max(80).optional(),
-  startsAfter: z.string().datetime().optional(),
-  startsBefore: z.string().datetime().optional(),
-  free: z.boolean().optional(),
-  onSale: z.boolean().optional(),
-  limit: z.number().int().min(1).max(50).default(20),
-  cursor: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().min(1).max(120).nullish(),
+  place: z.string().trim().min(1).max(120).nullish(),
+  category: z.string().trim().min(1).max(80).nullish(),
+  startsAfter: z.string().datetime().nullish(),
+  startsBefore: z.string().datetime().nullish(),
+  free: z.boolean().nullish(),
+  onSale: z.boolean().nullish(),
+  limit: z.number().int().min(1).max(50).nullish(),
+  // `nullish`, not `optional`: the app's persisted query cache stores an
+  // infinite query's page param as JSON, where `undefined` becomes `null`,
+  // and every later refetch sends that back. Rejecting it turned every
+  // restored list into a 400.
+  cursor: z.string().trim().min(1).max(200).nullish(),
 });
 
 const getInput = z.object({ id: eventId });
@@ -608,7 +612,7 @@ const list = publicProcedure
           `events:list:${JSON.stringify(input)}`,
           LIST_TTL_MS,
           Date.now,
-          () => listEvents(config, input)
+          () => listEvents(config, { ...input, limit: input.limit ?? 20 })
         ),
       errors
     );
