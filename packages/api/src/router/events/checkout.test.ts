@@ -830,6 +830,33 @@ describe("eventsRouter.order", () => {
     });
   });
 
+  it("expires a pending order when the purchase expired", async () => {
+    const { ctx, payload } = setup({
+      orders: [
+        order({
+          state: "pending",
+          lastSyncedAt: "2026-11-17T09:59:29.000Z",
+        }),
+      ],
+      routes: {
+        purchases: {
+          body: {
+            data: purchase({ state: "expired", order_reference: null }),
+          },
+        },
+      },
+    });
+
+    const result = await call(
+      eventsRouter.order,
+      { reference: "ref-1" },
+      { context: ctx }
+    );
+
+    expect(result.state).toBe("expired");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("expired");
+  });
+
   it("stamps lastSyncedAt when the purchase is still pending", async () => {
     const { calls, ctx, payload } = setup({
       orders: [
