@@ -16,6 +16,7 @@ import { toast } from "#/components/heroui/toast";
 import { useHasNavigationHeader } from "#/hooks/useNavigationHeader";
 import { orpc } from "#/lib/orpc";
 import { queryClient } from "#/lib/tanstackQuery";
+import { flattenPages } from "#/utils/flattenPages";
 
 type BlockedUser = {
   id: string;
@@ -45,7 +46,7 @@ export default function BlockedUsers() {
 
   const blockedUsers = useMemo(
     () =>
-      (data?.pages ?? []).flatMap((page) => page.blockedUsers) as BlockedUser[],
+      flattenPages(data?.pages, (page) => page.blockedUsers) as BlockedUser[],
     [data]
   );
 

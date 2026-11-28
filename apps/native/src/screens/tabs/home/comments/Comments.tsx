@@ -31,6 +31,7 @@ import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { CaretDownIcon, ChatIcon, DotsThreeVerticalIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
 import { useSafeBack } from "#/navigation/useSafeBack";
+import { flattenPages } from "#/utils/flattenPages";
 import { BackArrow, CommentUnavailable } from "./CommentUnavailable";
 import { isNotFoundError } from "./isNotFoundError";
 
@@ -192,7 +193,7 @@ const Comments = () => {
     );
   }
 
-  const allPages = data?.pages.flatMap((page) => page.docs) || [];
+  const allPages = flattenPages(data?.pages, (page) => page.docs);
 
   const total = news.data?.totalComments ?? allPages.length;
 
