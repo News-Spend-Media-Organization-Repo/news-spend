@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T18:59:01.368249Z",
+  "title": "Design System: NewsSpend",
+  "extensions": {
+    "colorMeta": {
+      "navy": {
+        "role": "primary",
+        "displayName": "Press Navy",
+        "canonical": "oklch(0.245 0.0643 246.91)",
+        "tonalRamp": [
+          "oklch(0.245 0.0643 246.91)",
+          "oklch(0.269 0.0701 246.61)",
+          "oklch(0.337 0.0922 248.61)",
+          "oklch(0.454 0.0776 242.73)",
+          "oklch(0.624 0.053 241.35)",
+          "oklch(0.738 0.0363 238.87)",
+          "oklch(0.86 0.02 245)",
+          "oklch(0.982 0.0017 247.84)"
+        ]
+      },
+      "gold": {
+        "role": "secondary",
+        "displayName": "Dream Gold",
+        "canonical": "oklch(0.804 0.1163 73.49)",
+        "tonalRamp": [
+          "oklch(0.40 0.06 73)",
+          "oklch(0.559 0.0778 73.22)",
+          "oklch(0.617 0.0869 73.3)",
+          "oklch(0.804 0.1163 73.49)",
+          "oklch(0.835 0.0984 74.76)",
+          "oklch(0.884 0.0694 75.26)",
+          "oklch(0.917 0.0492 76.11)",
+          "oklch(0.96 0.02 76)"
+        ]
+      },
+      "gold-75": {
+        "role": "secondary",
+        "displayName": "Dream Gold Wash",
+        "canonical": "oklch(0.917 0.0492 76.11)",
+        "tonalRamp": [
+          "oklch(0.40 0.06 73)",
+          "oklch(0.559 0.0778 73.22)",
+          "oklch(0.617 0.0869 73.3)",
+          "oklch(0.804 0.1163 73.49)",
+          "oklch(0.835 0.0984 74.76)",
+          "oklch(0.884 0.0694 75.26)",
+          "oklch(0.917 0.0492 76.11)",
+          "oklch(0.96 0.02 76)"
+        ]
+      },
+      "gold-deep": {
+        "role": "secondary",
+        "displayName": "Deep Dream Gold",
+        "canonical": "oklch(0.559 0.0778 73.22)",
+        "tonalRamp": [
+          "oklch(0.40 0.06 73)",
+          "oklch(0.559 0.0778 73.22)",
+          "oklch(0.617 0.0869 73.3)",
+          "oklch(0.804 0.1163 73.49)",
+          "oklch(0.835 0.0984 74.76)",
+          "oklch(0.884 0.0694 75.26)",
+          "oklch(0.917 0.0492 76.11)",
+          "oklch(0.96 0.02 76)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Ground",
+        "canonical": "oklch(0.9702 0 0)",
+        "tonalRamp": [
+          "oklch(0.12 0.005 285.823)",
+          "oklch(0.2103 0.0059 285.89)",
+          "oklch(0.28 0.006 286.033)",
+          "oklch(0.5517 0.0138 285.94)",
+          "oklch(0.705 0.015 286.067)",
+          "oklch(0.9 0.004 286.32)",
+          "oklch(0.9702 0 0)",
+          "oklch(1 0 0)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "oklch(1 0 0)",
+        "tonalRamp": [
+          "oklch(0.12 0.005 285.823)",
+          "oklch(0.2103 0.0059 285.89)",
+          "oklch(0.28 0.006 286.033)",
+          "oklch(0.5517 0.0138 285.94)",
+          "oklch(0.705 0.015 286.067)",
+          "oklch(0.9 0.004 286.32)",
+          "oklch(0.9702 0 0)",
+          "oklch(1 0 0)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(0.2103 0.0059 285.89)",
+        "tonalRamp": [
+          "oklch(0.12 0.005 285.823)",
+          "oklch(0.2103 0.0059 285.89)",
+          "oklch(0.28 0.006 286.033)",
+          "oklch(0.5517 0.0138 285.94)",
+          "oklch(0.705 0.015 286.067)",
+          "oklch(0.9 0.004 286.32)",
+          "oklch(0.9702 0 0)",
+          "oklch(1 0 0)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "canonical": "oklch(0.5517 0.0138 285.94)",
+        "tonalRamp": [
+          "oklch(0.12 0.005 285.823)",
+          "oklch(0.2103 0.0059 285.89)",
+          "oklch(0.28 0.006 286.033)",
+          "oklch(0.5517 0.0138 285.94)",
+          "oklch(0.705 0.015 286.067)",
+          "oklch(0.9 0.004 286.32)",
+          "oklch(0.9702 0 0)",
+          "oklch(1 0 0)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(0.9 0.004 286.32)",
+        "tonalRamp": [
+          "oklch(0.12 0.005 285.823)",
+          "oklch(0.2103 0.0059 285.89)",
+          "oklch(0.28 0.006 286.033)",
+          "oklch(0.5517 0.0138 285.94)",
+          "oklch(0.705 0.015 286.067)",
+          "oklch(0.9 0.004 286.32)",
+          "oklch(0.9702 0 0)",
+          "oklch(1 0 0)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Main heading of a detail screen."
+      },
+      "headline-large": {
+        "displayName": "Headline Large",
+        "purpose": "Page headings."
+      },
+      "headline-medium": {
+        "displayName": "Headline Medium",
+        "purpose": "Large section headings."
+      },
+      "subtitle": {
+        "displayName": "Subtitle",
+        "purpose": "Prominent sub-headings."
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Section headings inside a screen."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Metadata, chips, small captions; 12px floor."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action on a screen.",
+      "html": "<button class=\"ds-btn-primary\">Get tickets</button>",
+      "css": ".ds-btn-primary{background:oklch(0.245 0.0643 246.91);color:#fff;height:48px;padding:0 16px;border:none;border-radius:8px;font:600 16px Inter,system-ui,sans-serif;transition:opacity .15s} .ds-btn-primary:hover{opacity:.92} .ds-btn-primary:active{opacity:.8} .ds-btn-primary:focus-visible{outline:2px solid oklch(0.245 0.0643 246.91);outline-offset:2px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Lower-emphasis action.",
+      "html": "<button class=\"ds-btn-ghost\">Retry</button>",
+      "css": ".ds-btn-ghost{background:transparent;color:oklch(0.2103 0.0059 285.89);height:36px;padding:0 14px;border:none;border-radius:8px;font:500 14px Inter,system-ui,sans-serif} .ds-btn-ghost:hover{background:oklch(0.94 0.001 286.375)} .ds-btn-ghost:focus-visible{outline:2px solid oklch(0.245 0.0643 246.91);outline-offset:2px}"
+    },
+    {
+      "name": "Screen Header",
+      "kind": "nav",
+      "refersTo": "screen-header",
+      "description": "Navy bar on every pushed screen; one-line title.",
+      "html": "<div class=\"ds-header\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 256 256\" fill=\"#fff\"><path d=\"M224 128a8 8 0 0 1-8 8H59.31l58.35 58.34a8 8 0 0 1-11.32 11.32l-72-72a8 8 0 0 1 0-11.32l72-72a8 8 0 0 1 11.32 11.32L59.31 120H216a8 8 0 0 1 8 8Z\"/></svg><span class=\"ds-header-title\">Community arts afternoon</span><span style=\"width:24px\"></span></div>",
+      "css": ".ds-header{display:flex;align-items:center;gap:12px;background:oklch(0.245 0.0643 246.91);padding:12px 16px;width:360px} .ds-header-title{flex:1;text-align:center;color:#fff;font:500 16px Inter,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+    },
+    {
+      "name": "Reward Callout",
+      "kind": "custom",
+      "refersTo": "reward-callout",
+      "description": "Gold wash line for points earned.",
+      "html": "<div class=\"ds-reward\">Earn about 120 Dream Points with this ticket.</div>",
+      "css": ".ds-reward{background:oklch(0.917 0.0492 76.11);color:oklch(0.2103 0.0059 285.89);border-radius:12px;padding:12px 16px;font:400 14px Inter,system-ui,sans-serif;max-width:340px}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "White surface on the grey ground; border, no shadow.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Regular</div><div class=\"ds-card-meta\">Only 8 left</div></div>",
+      "css": ".ds-card{background:#fff;border:1px solid oklch(0.9 0.004 286.32);border-radius:16px;padding:12px 16px;width:320px;font-family:Inter,system-ui,sans-serif} .ds-card-title{font-weight:500;font-size:16px;color:oklch(0.2103 0.0059 285.89)} .ds-card-meta{font-size:14px;color:oklch(0.5517 0.0138 285.94)}"
+    },
+    {
+      "name": "Selectable Date Tile",
+      "kind": "chip",
+      "refersTo": "card",
+      "description": "Compact option card; selected fills navy.",
+      "html": "<div class=\"ds-tiles\"><button class=\"ds-tile\"><small>WED</small><b>2</b><small>Dec</small></button><button class=\"ds-tile ds-tile-on\"><small>WED</small><b>9</b><small>Dec</small></button></div>",
+      "css": ".ds-tiles{display:flex;gap:8px} .ds-tile{width:80px;padding:12px 0;display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid oklch(0.9 0.004 286.32);border-radius:16px;background:#fff;color:oklch(0.2103 0.0059 285.89);font-family:Inter,system-ui,sans-serif} .ds-tile b{font-size:24px} .ds-tile small{font-size:12px;color:oklch(0.5517 0.0138 285.94)} .ds-tile:hover{background:oklch(0.97 0 0)} .ds-tile-on{background:oklch(0.245 0.0643 246.91);border-color:oklch(0.245 0.0643 246.91);color:#fff} .ds-tile-on small{color:rgba(255,255,255,.75)} .ds-tile:focus-visible{outline:2px solid oklch(0.245 0.0643 246.91);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Daily Dividend",
+    "overview": "News you can trust, paying out every day. The navy is the trust; the gold is the dividend. NewsSpend is a news reader that pays, and the system shows both halves. A deep navy carries the frame: every screen header, the tab bar on Android, primary buttons and focus. A warm gold is the reward colour, kept for the moments where value appears. Content sits on a quiet light-grey ground with white surfaces, set in Inter. The system is flat; depth comes from the navy frame against light content and from tonal surfaces, not shadows. The app ships in light only; dark tokens are defined but not enabled.",
+    "keyCharacteristics": [
+      "Navy frame, light content: a navy header bar tops every screen.",
+      "Gold appears where points or prizes do, and almost nowhere else.",
+      "Flat surfaces, rounded 8–16px, borders over shadows.",
+      "Inter throughout, semibold and bold doing the hierarchy.",
+      "Light theme in production; dark tokens are defined but not enabled."
+    ],
+    "rules": [
+      {
+        "name": "The Gold Means Value Rule",
+        "body": "Dream Gold marks points, prizes and rewards. It is not a general highlight; if nothing on the screen is earned or won, no gold.",
+        "section": "colors"
+      },
+      {
+        "name": "The Theme-Token Rule",
+        "body": "Text and surfaces use the theme tokens (foreground, muted, surface, background, border), which switch with the theme. Raw palette steps (navy-50, gray-50) as text or backgrounds would break the day dark mode is enabled.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Line Header Rule",
+        "body": "Header titles stay on one line and truncate; names the app does not control (articles, giveaways, events) must not grow the bar.",
+        "section": "typography"
+      },
+      {
+        "name": "The Border-Not-Shadow Rule",
+        "body": "Separate surfaces with a hairline border or a tonal step. Shadows are not part of this system.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do put a navy Screen Header on every pushed screen, titled with what the screen is about.",
+      "Do use `text-muted` for secondary text so it dims correctly in both themes.",
+      "Do keep touch targets at least 44pt (iOS) and 48dp (Android).",
+      "Do pin a screen's one primary action above the tab-bar clearance when it must stay reachable.",
+      "Do keep Inter and let weight carry hierarchy."
+    ],
+    "donts": [
+      "Don't use `text-subtle-text`: no theme defines it, so it renders as full ink. Use `text-muted`.",
+      "Don't use gold for anything that is not a point, prize or reward.",
+      "Don't add drop shadows to cards or buttons.",
+      "Don't use thick coloured left borders as a selection or callout marker.",
+      "Don't use text glyphs (−, +, ⋮) as icons; use the Phosphor icon set through `#/lib/icons`.",
+      "Don't hard-code light-only colours (`bg-p-50`, `text-gray-50`) where the theme tokens exist."
+    ]
+  }
+}

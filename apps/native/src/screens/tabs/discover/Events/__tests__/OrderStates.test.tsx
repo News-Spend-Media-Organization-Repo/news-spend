@@ -20,6 +20,7 @@ const mockTrack = jest.fn();
 const mockOpenAuth = jest.fn();
 const mockEventRefetch = jest.fn();
 const mockInventoryRefetch = jest.fn();
+const mockPrefetch = jest.fn();
 
 let mockUser: { isAnonymous?: boolean } | null = { isAnonymous: false };
 let mockFocused = true;
@@ -27,6 +28,7 @@ let mockOrderError: Error | null = null;
 let mockOrderDropped = false;
 let mockEventError: Error | null = null;
 let mockEventDropped = false;
+let mockInventoryStale = false;
 
 /** Not the live default: the screen must use whatever the server returns. */
 const CHECKOUT_RETURN_URL = "https://cms.staging.test/events/return";
@@ -141,6 +143,7 @@ jest.mock("@tanstack/react-query", () => ({
       return {
         data: mockInventory,
         isPending: false,
+        isPlaceholderData: mockInventoryStale,
         isError: false,
         refetch: mockInventoryRefetch,
       };
@@ -154,6 +157,10 @@ jest.mock("@tanstack/react-query", () => ({
     };
   },
   useMutation: () => ({ mutateAsync: mockCheckout, isPending: false }),
+  useQueryClient: () => ({
+    getQueriesData: () => [],
+    prefetchQuery: mockPrefetch,
+  }),
 }));
 
 jest.mock("#/lib/orpc", () => ({
@@ -177,6 +184,8 @@ jest.mock("valtio", () => ({
   useSnapshot: () => ({ user: mockUser }),
 }));
 jest.mock("#/state/auth", () => ({ authState: {} }));
+jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
+jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 
 jest.mock("expo-web-browser", () => ({
   openAuthSessionAsync: (...args: unknown[]) => mockOpenAuth(...args),
@@ -223,6 +232,7 @@ beforeEach(() => {
   mockOrderDropped = false;
   mockEventError = null;
   mockEventDropped = false;
+  mockInventoryStale = false;
   mockOrder = order();
   mockCheckout.mockResolvedValue({
     reference: "ref-1",
@@ -242,6 +252,37 @@ describe("OrderScreen", () => {
     await render(<OrderScreen />);
 
     expect(screen.getByText("Confirming your payment with Shows")).toBeTruthy();
+  });
+
+  it("shows what was bought while the payment is still confirming", async () => {
+    await render(<OrderScreen />);
+
+    // The line total and the order total.
+    expect(screen.getAllByText("₦10,000")).toHaveLength(2);
+    expect(screen.getByText("Total · 2 tickets")).toBeTruthy();
+    expect(screen.getByText("ref-1")).toBeTruthy();
+    // Nothing to do yet: no button competes with the wait.
+    expect(screen.queryByText("View event")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("sends a buyer back to the event to try again after a dead end", async () => {
+    mockOrder = order({ state: "expired" });
+
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("This checkout expired")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(mockNavigate).toHaveBeenCalledWith("EventDetail", { id: "evt-1" });
+  });
+
+  it("offers the event, not a retry, once tickets are confirmed", async () => {
+    mockOrder = order({ state: "paid" });
+
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("View event")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
   });
 
   it("shows the points once the order is paid, without a fake open", async () => {
@@ -402,7 +443,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(mockCheckout).not.toHaveBeenCalled();
     expect(mockOpenAuth).not.toHaveBeenCalled();
@@ -420,7 +461,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText(
@@ -437,7 +478,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -462,7 +503,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -477,7 +518,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -502,7 +543,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText(
@@ -524,7 +565,7 @@ describe("EventDetail checkout", () => {
 
     await fireEvent.press(screen.getByText("Regular"));
     await fireEvent.press(screen.getByLabelText("More tickets"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText("Those tickets are no longer available")
@@ -533,14 +574,36 @@ describe("EventDetail checkout", () => {
     expect(screen.queryByLabelText("Fewer tickets")).toBeNull();
   });
 
+  it("keeps the old tickets on screen but unbuyable while a date's prices load", async () => {
+    mockInventoryStale = true;
+
+    await render(<EventDetailScreen />);
+
+    // The previous date's tier stays visible so the layout does not jump...
+    expect(screen.getByText("Regular")).toBeTruthy();
+    // ...but nothing is selected from it and checkout waits for fresh prices.
+    expect(screen.getByText("Checking prices…")).toBeTruthy();
+    expect(screen.queryByLabelText("More tickets")).toBeNull();
+    await fireEvent.press(screen.getByText("Get tickets"));
+    expect(mockCheckout).not.toHaveBeenCalled();
+  });
+
+  it("starts with the only ticket type selected", async () => {
+    await render(<EventDetailScreen />);
+
+    // No tap on "Regular": with one tier there is nothing to choose.
+    expect(screen.getByText(/1 ticket$/)).toBeTruthy();
+    expect(screen.getByLabelText("More tickets")).toBeTruthy();
+  });
+
   it("shows the order total and keeps the quantity on a re-tap", async () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
     await fireEvent.press(screen.getByLabelText("More tickets"));
 
-    expect(screen.getByText("Total")).toBeTruthy();
     expect(screen.getByText("₦10,000")).toBeTruthy();
+    expect(screen.getByText(/2 tickets/)).toBeTruthy();
 
     // Tapping the tier already chosen must not reset it to one.
     await fireEvent.press(screen.getByText("Regular"));
