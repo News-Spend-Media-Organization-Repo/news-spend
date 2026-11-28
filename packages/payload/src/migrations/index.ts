@@ -80,6 +80,13 @@ import * as migration_20261111_200000_giveaway_has_been_announced from './202611
 import * as migration_20261116_120000_news_notification_kicker from './20261116_120000_news_notification_kicker';
 import * as migration_20261117_081031_giveaway_manual_winner_event from './20261117_081031_giveaway_manual_winner_event';
 import * as migration_20261117_084047_for_you_discovery from './20261117_084047_for_you_discovery';
+import * as migration_20261117_175314_ticket_orders from './20261117_175314_ticket_orders';
+import * as migration_20261117_185910_activities_event_ticket from './20261117_185910_activities_event_ticket';
+import * as migration_20261117_201600_ticket_orders_points_reversed from './20261117_201600_ticket_orders_points_reversed';
+import * as migration_20261117_210000_ticket_orders_award_attempted_at from './20261117_210000_ticket_orders_award_attempted_at';
+import * as migration_20261117_220000_ticket_orders_user_nullable from './20261117_220000_ticket_orders_user_nullable';
+import * as migration_20261117_230000_ticket_orders_convergence from './20261117_230000_ticket_orders_convergence';
+import * as migration_20261123_120000_ticket_orders_session_revision from './20261123_120000_ticket_orders_session_revision';
 
 export const migrations = [
   {
@@ -490,6 +497,41 @@ export const migrations = [
   {
     up: migration_20261117_084047_for_you_discovery.up,
     down: migration_20261117_084047_for_you_discovery.down,
-    name: '20261117_084047_for_you_discovery'
+    name: '20261117_084047_for_you_discovery',
+  },
+  {
+    up: migration_20261117_175314_ticket_orders.up,
+    down: migration_20261117_175314_ticket_orders.down,
+    name: '20261117_175314_ticket_orders',
+  },
+  {
+    up: migration_20261117_185910_activities_event_ticket.up,
+    down: migration_20261117_185910_activities_event_ticket.down,
+    name: '20261117_185910_activities_event_ticket',
+  },
+  {
+    up: migration_20261117_201600_ticket_orders_points_reversed.up,
+    down: migration_20261117_201600_ticket_orders_points_reversed.down,
+    name: '20261117_201600_ticket_orders_points_reversed',
+  },
+  {
+    up: migration_20261117_210000_ticket_orders_award_attempted_at.up,
+    down: migration_20261117_210000_ticket_orders_award_attempted_at.down,
+    name: '20261117_210000_ticket_orders_award_attempted_at',
+  },
+  {
+    up: migration_20261117_220000_ticket_orders_user_nullable.up,
+    down: migration_20261117_220000_ticket_orders_user_nullable.down,
+    name: '20261117_220000_ticket_orders_user_nullable',
+  },
+  {
+    up: migration_20261117_230000_ticket_orders_convergence.up,
+    down: migration_20261117_230000_ticket_orders_convergence.down,
+    name: '20261117_230000_ticket_orders_convergence'
+  },
+  {
+    up: migration_20261123_120000_ticket_orders_session_revision.up,
+    down: migration_20261123_120000_ticket_orders_session_revision.down,
+    name: '20261123_120000_ticket_orders_session_revision',
   },
 ];

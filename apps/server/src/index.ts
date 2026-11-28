@@ -1,5 +1,6 @@
 import { createContext } from "@news-spend-media/api/context";
 import { admobSsvHandler } from "@news-spend-media/api/router/ads/admobSsv";
+import { showsWebhookHandler } from "@news-spend-media/api/router/events/webhook";
 import { reloadlyWebhookHandler } from "@news-spend-media/api/router/giveaway/webhook";
 import { router } from "@news-spend-media/api/router/index";
 import { diditWebhookHandler } from "@news-spend-media/api/router/verification/webhook";
@@ -15,6 +16,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { BatchHandlerPlugin } from "@orpc/server/plugins";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import * as Sentry from "@sentry/bun";
+import { eventsReturnLocation } from "./events-return";
 import { AccountDeletionPage } from "./pages/AccountDeletion";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
 
@@ -476,6 +478,31 @@ const server = Bun.serve({
       });
     }
 
+    // Ahead of the /api/ catch-all, like Didit: Shows' HMAC covers the exact
+    // bytes it sent, so the body must not be re-parsed on the way in.
+    if (url.pathname === "/api/events/shows") {
+      logRequest(req);
+      return showsWebhookHandler(req).then((res) => {
+        logResponse(req, res.status, Date.now() - start);
+        return res;
+      });
+    }
+
+    // The return URL registered with Shows. No DB read, no Shows call, and no
+    // claim that payment succeeded: the app asks the API what happened.
+    if (req.method === "GET" && url.pathname === "/events/return") {
+      logRequest(req);
+      const res = new Response(null, {
+        status: 302,
+        headers: {
+          Location: eventsReturnLocation(url.searchParams.get("purchase")),
+          "Cache-Control": "no-store",
+        },
+      });
+      logResponse(req, res.status, Date.now() - start);
+      return res;
+    }
+
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       logRequest(req);
       return handleApi(req).then((res) => {
@@ -559,6 +586,13 @@ try {
     import("@news-spend-media/api/jobs/giveaway").then((m) => {
       try {
         m.startGiveawayJob();
+      } catch {
+        // noop
+      }
+    });
+    import("@news-spend-media/api/jobs/ticketOrders").then((m) => {
+      try {
+        m.startTicketOrderReconcileJob();
       } catch {
         // noop
       }

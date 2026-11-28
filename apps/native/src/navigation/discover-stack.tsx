@@ -4,6 +4,9 @@ import { View } from "react-native";
 import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorErrorBoundary";
 import { Text } from "#/components/heroui/text";
 import Discover from "#/screens/tabs/discover/DiscoverHome";
+import { EventDetailScreen } from "#/screens/tabs/discover/Events/EventDetail";
+import { OrderScreen } from "#/screens/tabs/discover/Events/Order";
+import { EVENTS_PATHS } from "./events-paths";
 
 function DiscoverHeader() {
   return (
@@ -32,6 +35,24 @@ export default createNativeStackNavigator({
         animation: "slide_from_right",
         headerShown: true,
         header: DiscoverHeader,
+      },
+    },
+    EventDetail: {
+      screen: EventDetailScreen,
+      linking: {
+        path: "events/:id",
+      },
+      options: {
+        headerShown: false,
+      },
+    },
+    Order: {
+      screen: OrderScreen,
+      linking: {
+        path: EVENTS_PATHS.order,
+      },
+      options: {
+        headerShown: false,
       },
     },
   },

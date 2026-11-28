@@ -1,3 +1,4 @@
+import { EVENTS_PATHS, eventsOrderPath } from "../events-paths";
 import {
   linking,
   notificationDataPath,
@@ -238,5 +239,74 @@ describe("notificationDataPath", () => {
   it("returns undefined without a url", () => {
     expect(notificationDataPath(undefined)).toBeUndefined();
     expect(notificationDataPath({ url: "" })).toBeUndefined();
+  });
+});
+
+describe("event order return link", () => {
+  // The Discover stack's paths sit under the tab's own path, but the return
+  // URL Shows sends people to has no tab segment.
+  const config = {
+    initialRouteName: "Tab",
+    screens: {
+      Tab: {
+        screens: {
+          Discover: {
+            path: "discover",
+            screens: {
+              Order: { path: EVENTS_PATHS.order },
+            },
+          },
+        },
+      },
+    },
+  } as never;
+
+  const orderRoute = (path: string) =>
+    (
+      linking.getStateFromPath?.(path, config) as unknown as {
+        routes: Array<{
+          state?: {
+            routes: Array<{
+              state?: { routes: Array<{ name: string; params?: unknown }> };
+            }>;
+          };
+        }>;
+      }
+    )?.routes[0]?.state?.routes[0]?.state?.routes[0];
+
+  it("resolves under the Discover tab", () => {
+    const state = linking.getStateFromPath?.("events/order/ref-123", config);
+
+    expect(JSON.stringify(state)).toContain('"name":"Order"');
+    expect(state).toMatchObject({
+      routes: [
+        {
+          state: {
+            routes: [
+              {
+                state: {
+                  routes: [{ name: "Order", params: { reference: "ref-123" } }],
+                },
+              },
+            ],
+          },
+        },
+      ],
+    } as never);
+  });
+
+  it("resolves the registered return link to the order", () => {
+    const route = orderRoute(
+      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`
+    );
+
+    expect(route).toMatchObject({
+      name: "Order",
+      params: { reference: "ref/1?x" },
+    });
+  });
+
+  it("builds the same order path the navigator declares", () => {
+    expect(eventsOrderPath("ref/1?x")).toBe("events/order/ref%2F1%3Fx");
   });
 });

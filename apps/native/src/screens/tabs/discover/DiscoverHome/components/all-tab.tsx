@@ -4,7 +4,7 @@ import {
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
 import type { PartnerContent } from "@news-spend-media/payload/types";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { type QueryObserverResult, useQueries } from "@tanstack/react-query";
 import { Card } from "heroui-native/card";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
@@ -26,6 +26,7 @@ import { Image } from "#/components/heroui/image";
 import { Text } from "#/components/heroui/text";
 import { GAMES, type Game } from "#/features/games/catalog";
 import { openGame } from "#/features/games/openGame";
+import { useEvents } from "#/hooks/discover/useEvents";
 import { usePartnerClick } from "#/hooks/usePartnerClick";
 import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { orpc, type RouterInputs } from "#/lib/orpc";
@@ -33,6 +34,7 @@ import { navigationRef } from "#/navigation/navigationUtils";
 import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
 import { getImageData } from "#/utils/getImageData";
+import { EventRow, type EventRowEvent } from "../../Events/EventRow";
 import { AppItem } from "./app-item";
 import { GameItem } from "./game-item";
 import {
@@ -53,10 +55,11 @@ type SurveyItem = {
 };
 
 type SectionItem =
-  | { type: "header"; title: string }
+  | { type: "header"; title: string; onPress?: () => void }
   | { type: "section-loading" }
   | { type: "section-error"; onRetry: () => void }
   | { type: "empty"; message: string }
+  | { type: "event"; data: EventRowEvent; onPress: () => void }
   | { type: "app"; data: PartnerContent; onPress: () => void; loading: boolean }
   | { type: "game"; data: GameItemData; onPress: () => void }
   | {
@@ -212,10 +215,21 @@ const handleStartSurvey = (surveyUrl?: string) => {
 
 // ─── Section Components ──────────────────────────────────────────────────────
 
-function SectionHeader({ title }: { title: string }) {
+function SectionHeader({
+  title,
+  onPress,
+}: {
+  title: string;
+  onPress?: () => void;
+}) {
   return (
-    <View className="bg-white px-3 py-2">
+    <View className="flex-row items-center justify-between bg-white px-3 py-2">
       <Text className="font-bold text-lg">{title}</Text>
+      {onPress ? (
+        <PressableFeedback hitSlop={8} onPress={onPress}>
+          <Text className="font-medium text-p-500 text-sm">See all</Text>
+        </PressableFeedback>
+      ) : null}
     </View>
   );
 }
@@ -355,6 +369,8 @@ const SurveysSection = ({ data }: { data: SurveyItem[] }) => (
 
 function renderSectionContent(item: SectionItem) {
   switch (item.type) {
+    case "event":
+      return <EventRow event={item.data} onPress={item.onPress} />;
     case "app":
       return (
         <AppItem
@@ -382,10 +398,11 @@ function renderSectionContent(item: SectionItem) {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
-export const AllTab = () => {
+export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   const { user } = useSnapshot(authState);
   const userId = user?.id ?? null;
   const isFocused = useIsFocused();
+  const navigation = useNavigation("DiscoverHome");
   const { handleClick, isLoading: isPartnerLoading } = usePartnerClick();
   const listRef = useRef<LegendListRef>(null);
   const tabBarHeight = useTabBarHeight();
@@ -417,8 +434,54 @@ export const AllTab = () => {
     combine: combineAllTabResults,
   });
 
+  // Same walk-the-cursor query as the Events tab, so a page of foreign rows
+  // cannot leave this section empty.
+  const eventsQuery = useEvents();
+  const eventsData = useMemo(
+    () =>
+      eventsQuery.data?.pages.flatMap((page) => page.data).slice(0, 3) ?? [],
+    [eventsQuery.data]
+  );
+  const eventsPending = eventsQuery.isPending;
+  const eventsError = eventsQuery.isError;
+
+  const refreshAll = useCallback(() => {
+    refetchAll();
+    eventsQuery.refetch();
+  }, [refetchAll, eventsQuery.refetch]);
+
   const sections: SectionItem[] = useMemo(() => {
     const items: SectionItem[] = [];
+
+    if (eventsPending || eventsError || eventsData.length > 0) {
+      items.push({
+        type: "header",
+        title: "Events near you",
+        onPress: onSeeAllEvents,
+      });
+
+      if (eventsPending && eventsData.length === 0) {
+        items.push({ type: "section-loading" });
+      } else if (eventsError) {
+        items.push({ type: "section-error", onRetry: refreshAll });
+      } else {
+        items.push(
+          ...eventsData.map((event) => ({
+            type: "event" as const,
+            data: event,
+            onPress: () => {
+              trackDiscover({
+                event: "open",
+                itemType: "event",
+                itemId: event.id,
+                section: "all",
+              });
+              navigation.navigate("EventDetail", { id: event.id });
+            },
+          }))
+        );
+      }
+    }
 
     // Surveys count as an offer here, so the message only appears once every
     // one of the three has finished loading, cleanly, with nothing in it.
@@ -529,9 +592,15 @@ export const AllTab = () => {
     surveysData,
     surveysPending,
     surveysError,
+    eventsData,
+    eventsPending,
+    eventsError,
     handleClick,
     isPartnerLoading,
+    navigation,
+    onSeeAllEvents,
     refetchAll,
+    refreshAll,
   ]);
 
   const stickyHeaderIndices = useMemo(
@@ -546,7 +615,7 @@ export const AllTab = () => {
     ({ item }: LegendListRenderItemProps<SectionItem>) => {
       switch (item.type) {
         case "header":
-          return <SectionHeader title={item.title} />;
+          return <SectionHeader onPress={item.onPress} title={item.title} />;
         case "section-loading":
           return <LoadingSkeleton />;
         case "section-error":
@@ -566,6 +635,7 @@ export const AllTab = () => {
         return `header-${item.title}`;
       case "app":
       case "game":
+      case "event":
         return `${item.type}-${item.data.id}`;
       case "book":
       case "survey":
@@ -579,16 +649,18 @@ export const AllTab = () => {
     }
   }, []);
 
+  const refreshing = isRefetching || eventsQuery.isRefetching;
+
   const refreshControl = useMemo(
     () =>
       Platform.OS === "android" ? (
         <RefreshControl
-          onRefresh={refetchAll}
+          onRefresh={refreshAll}
           progressViewOffset={0}
-          refreshing={isRefetching}
+          refreshing={refreshing}
         />
       ) : undefined,
-    [isRefetching, refetchAll]
+    [refreshing, refreshAll]
   );
 
   return (
@@ -605,7 +677,7 @@ export const AllTab = () => {
             const pull = -e.nativeEvent.contentOffset.y;
             if (pull >= 80) {
               triggerRefreshHaptic();
-              refetchAll();
+              refreshAll();
             }
           }
         }}
@@ -615,7 +687,7 @@ export const AllTab = () => {
         renderItem={renderItem}
         stickyHeaderIndices={stickyHeaderIndices}
       />
-      <PullToRefreshIndicator refreshing={isRefetching} />
+      <PullToRefreshIndicator refreshing={refreshing} />
     </View>
   );
 };
