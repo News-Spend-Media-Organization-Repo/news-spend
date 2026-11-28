@@ -11,18 +11,18 @@ const SIGNATURE_VERSION = "v1";
 const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const TIMESTAMP_PATTERN = /^\d{1,12}$/;
 const HEX_PATTERN = /^[0-9a-f]{64}$/;
+const SECRET_BYTES = 32;
 
 /**
- * The exact string Shows signs. Kept in one function because the composition
- * (`<timestamp>.<rawBody>`) comes from the integration docs rather than a
- * captured callback; if a live sample says otherwise, this is the one place to
- * change.
+ * The exact string Shows signs: `v1.{timestamp}.{key_id}.` followed by the raw
+ * body bytes (webhooks.md, "Verifying signatures")
  */
 export function showsSignaturePayload(
   timestamp: string,
+  keyId: string,
   rawBody: string
 ): string {
-  return `${timestamp}.${rawBody}`;
+  return `${SIGNATURE_VERSION}.${timestamp}.${keyId}.${rawBody}`;
 }
 
 /**
@@ -33,6 +33,27 @@ export function showsSignaturePayload(
  * signature will never become valid.
  */
 export type ShowsSignatureResult = "ok" | "bad" | "stale";
+
+/**
+ * Shows' signing secret is base64url for 32 raw bytes. Keying the HMAC with the
+ * secret's text instead gives a different digest, so a secret that does not
+ * decode to exactly 32 bytes is a configuration fault, not a forged request.
+ */
+export function showsSigningKey(secret: string): Buffer | null {
+  const key = Buffer.from(secret, "base64url");
+  return key.length === SECRET_BYTES ? key : null;
+}
+
+let loggedMisconfiguredSecret = false;
+
+/** A reason is safe to log: it names the check, never the header value. */
+function bad(reason: string, header?: string): "bad" {
+  console.warn("[events] Shows webhook signature check failed", {
+    reason,
+    ...(header ? { header } : {}),
+  });
+  return "bad";
+}
 
 /**
  * Whether a webhook request really came from Shows.
@@ -52,40 +73,58 @@ export function verifyShowsSignature(
   nowSeconds: number,
   expectedKeyId: string | null = null
 ): ShowsSignatureResult {
-  if (!secret) {
+  const key = showsSigningKey(secret);
+  if (!key) {
+    // A rotated, truncated or copied-with-quotes secret is ours to fix. Warn
+    // once so a broken deployment is visible without logging every delivery.
+    if (!loggedMisconfiguredSecret) {
+      loggedMisconfiguredSecret = true;
+      console.warn(
+        "[events] Shows webhook secret is not base64url for 32 bytes; every delivery will be rejected"
+      );
+    }
     return "bad";
   }
 
   const keyId = headers.get("shows-webhook-key-id")?.trim();
-  if (!(keyId && KEY_ID_PATTERN.test(keyId))) {
-    return "bad";
+  if (!keyId) {
+    return bad("missing header", "Shows-Webhook-Key-Id");
+  }
+  if (!KEY_ID_PATTERN.test(keyId)) {
+    return bad("key id format");
   }
   if (expectedKeyId !== null && keyId !== expectedKeyId) {
-    return "bad";
+    return bad("key id mismatch");
   }
 
   const timestamp = headers.get("shows-webhook-timestamp")?.trim();
-  if (!(timestamp && TIMESTAMP_PATTERN.test(timestamp))) {
-    return "bad";
+  if (!timestamp) {
+    return bad("missing header", "Shows-Webhook-Timestamp");
+  }
+  if (!TIMESTAMP_PATTERN.test(timestamp)) {
+    return bad("timestamp format");
   }
 
   const sent = Number(timestamp);
   if (!Number.isSafeInteger(sent)) {
-    return "bad";
+    return bad("timestamp format");
   }
 
   const signature = headers.get("shows-webhook-signature")?.trim();
-  if (!signature?.startsWith(`${SIGNATURE_VERSION}=`)) {
-    return "bad";
+  if (!signature) {
+    return bad("missing header", "Shows-Webhook-Signature");
+  }
+  if (!signature.startsWith(`${SIGNATURE_VERSION}=`)) {
+    return bad("signature format");
   }
 
   const received = signature.slice(SIGNATURE_VERSION.length + 1);
   if (!HEX_PATTERN.test(received)) {
-    return "bad";
+    return bad("signature format");
   }
 
-  const expected = createHmac("sha256", secret)
-    .update(showsSignaturePayload(timestamp, rawBody), "utf-8")
+  const expected = createHmac("sha256", key)
+    .update(showsSignaturePayload(timestamp, keyId, rawBody), "utf-8")
     .digest("hex");
 
   // Both sides are 64 lowercase hex characters, so a length mismatch is
@@ -96,7 +135,7 @@ export function verifyShowsSignature(
       Buffer.from(received, "utf-8")
     )
   ) {
-    return "bad";
+    return bad("hmac mismatch");
   }
 
   return Math.abs(nowSeconds - sent) > SHOWS_SIGNATURE_TOLERANCE_SECONDS
