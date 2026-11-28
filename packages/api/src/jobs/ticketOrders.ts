@@ -2,18 +2,19 @@ import { getPayload } from "@news-spend-media/payload";
 import { Cron } from "croner";
 import type { BasePayload } from "payload";
 
-import { getPurchase } from "../lib/shows/client";
-import { type ShowsConfig, showsConfigFromEnv } from "../lib/shows/config";
-import { applyOrderState, reportedOrderState } from "../lib/ticketOrders";
+import type { ShowsConfig } from "../lib/shows/config";
+import { showsConfigFromEnv } from "../lib/shows/config";
+import { settleFromShows } from "../lib/shows/settle";
 
 /**
  * Reconcile orders a webhook missed.
  *
  * The webhook is the primary source, but a lost delivery leaves a pending row
  * behind and a crash between storing `paid` and awarding points leaves the
- * points unpaid. Both are picked up here: the row is read from Shows and handed
- * to `applyOrderState`, which remains the only state writer, so a replay is
- * idempotent and the award follows the same rules as a webhook.
+ * points unpaid. Both are picked up here: Shows is read through the same
+ * `settleFromShows` the webhook and the order screen use, and `applyOrderState`
+ * remains the only state writer, so a replay is idempotent and the award
+ * follows the same rules as a webhook.
  */
 
 const STALE_AFTER_MS = 30 * 1000;
@@ -124,9 +125,9 @@ async function findStalePending(
 type RowOutcome = "changed" | "unchanged" | "failed";
 
 /**
- * Reconcile one row. A read that comes back still `pending` is a success and
- * stamps `lastSyncedAt`, so the 50-row window rotates instead of pinning the
- * same abandoned checkouts for ever.
+ * Reconcile one row. A read that comes back still `pending` stamps
+ * `lastSyncedAt`, so the 50-row window rotates instead of pinning the same
+ * abandoned checkouts for ever.
  */
 async function reconcileRow(
   payload: BasePayload,
@@ -135,59 +136,27 @@ async function reconcileRow(
     reference?: string | null;
     state?: string | null;
   },
-  shows: ShowsConfig,
-  now: Date
+  shows: ShowsConfig
 ): Promise<RowOutcome> {
   const reference = row.reference;
   if (!reference) {
     return "unchanged";
   }
 
-  // Captured before the write: the row object is the one applyOrderState mutates.
+  // Captured before the write: settle may move the row on.
   const previousState = row.state;
-  const purchase = await getPurchase(shows, reference);
-  const reported = purchase.state || purchase.status;
-  const state = reportedOrderState(reported);
-  if (!state) {
-    // Retried on the next run, but named so a Shows-side spelling change is not
-    // silently ignored.
-    payload.logger.warn(
-      `ticket order reconcile: unrecognised state "${reported}" for ${reference}`
-    );
-    return "unchanged";
-  }
-
-  if (state === "pending") {
-    await payload.update({
-      collection: "ticket-orders",
-      id: row.id,
-      data: { lastSyncedAt: now.toISOString() },
-    });
-    return "unchanged";
-  }
-
-  const refundedMinor = purchase.refundedMinor ?? 0;
-  const outcome = await applyOrderState(payload, {
-    reference,
-    state,
-    amountMinor: purchase.amountMinor,
-    ...(refundedMinor > 0
-      ? {
-          refundedMinor,
-          // Shows reports a cumulative total, not a refund id. Keying the
-          // reversal on that total makes the first read reverse its share
-          // and a later, larger total reverse only the delta.
-          refundId: `reconcile:${reference}:${refundedMinor}`,
-        }
-      : {}),
-  });
-
+  const outcome = await settleFromShows(payload, shows, reference);
   if (outcome === "failed") {
     return "failed";
   }
-  return outcome === "applied" && previousState !== state
-    ? "changed"
-    : "unchanged";
+
+  const fresh = await payload.findByID({
+    collection: "ticket-orders",
+    id: row.id,
+    depth: 0,
+    disableErrors: true,
+  });
+  return fresh && fresh.state !== previousState ? "changed" : "unchanged";
 }
 
 export async function reconcileTicketOrders(
@@ -224,7 +193,7 @@ export async function reconcileTicketOrders(
   for (const row of rows) {
     result.checked += 1;
     try {
-      const outcome = await reconcileRow(payload, row, shows, now);
+      const outcome = await reconcileRow(payload, row, shows);
       if (outcome === "changed") {
         result.changed += 1;
       } else if (outcome === "failed") {
