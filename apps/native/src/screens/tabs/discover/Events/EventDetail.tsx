@@ -1,6 +1,6 @@
 import { isDefinedError, type ORPCError } from "@orpc/client";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns/format";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
@@ -247,6 +247,8 @@ function SessionPicker({ sessions, selectedId, onSelect }: SessionPickerProps) {
 type TicketsSectionProps = {
   inventory: { tiers: TicketTier[]; soldOut: boolean } | undefined;
   pending: boolean;
+  /** Showing the previous date's tickets while this date's prices load. */
+  stale: boolean;
   error: boolean;
   onRetry: () => void;
   choice: TicketChoice | null;
@@ -256,6 +258,7 @@ type TicketsSectionProps = {
 function TicketsSection({
   inventory,
   pending,
+  stale,
   error,
   onRetry,
   choice,
@@ -263,7 +266,15 @@ function TicketsSection({
 }: TicketsSectionProps) {
   return (
     <View className="gap-3 pt-6">
-      <Text className="px-4 font-semibold text-lg">Tickets</Text>
+      <View className="flex-row items-center gap-2 px-4">
+        <Text className="font-semibold text-lg">Tickets</Text>
+        {stale ? (
+          <ActivityIndicator
+            accessibilityLabel="Updating prices"
+            size="small"
+          />
+        ) : null}
+      </View>
 
       {pending ? (
         <View className="items-center py-4">
@@ -279,11 +290,18 @@ function TicketsSection({
           </Button>
         </View>
       ) : inventory && inventory.tiers.length > 0 ? (
-        <TicketSelection
-          choice={choice}
-          onChange={onChange}
-          tiers={inventory.tiers}
-        />
+        // While another date's prices load, its old tiers stay in place
+        // (dimmed, not tappable) so the screen does not jump.
+        <View
+          className={stale ? "opacity-50" : undefined}
+          pointerEvents={stale ? "none" : "auto"}
+        >
+          <TicketSelection
+            choice={choice}
+            onChange={onChange}
+            tiers={inventory.tiers}
+          />
+        </View>
       ) : (
         <Text className="px-4 text-muted text-sm">
           {inventory?.soldOut
@@ -296,6 +314,7 @@ function TicketsSection({
 }
 
 type CheckoutBarProps = {
+  checking: boolean;
   summary: string | null;
   totalMinor: number | null;
   notice: string | null;
@@ -310,6 +329,7 @@ type CheckoutBarProps = {
  * is added as clearance there.
  */
 function CheckoutBar({
+  checking,
   summary,
   totalMinor,
   notice,
@@ -332,7 +352,9 @@ function CheckoutBar({
       <View className="flex-row items-center gap-4">
         <View className="flex-1">
           {totalMinor == null ? (
-            <Text className="text-muted text-sm">Pick tickets to continue</Text>
+            <Text className="text-muted text-sm">
+              {checking ? "Checking prices…" : "Pick tickets to continue"}
+            </Text>
           ) : (
             <>
               <Text className="font-bold text-lg tabular-nums">
@@ -486,8 +508,13 @@ export function EventDetailScreen() {
       },
     }),
     enabled: event !== undefined,
+    placeholderData: keepPreviousData,
   });
-  const inventory = inventoryQuery.data;
+  // `shownInventory` may still be the previous date's while this one loads;
+  // only `inventory` (this date's) drives the choice, total and checkout.
+  const shownInventory = inventoryQuery.data;
+  const stale = inventoryQuery.isPlaceholderData;
+  const inventory = stale ? undefined : shownInventory;
 
   // With one ticket type on sale there is nothing to choose: start with one
   // of it selected so the buyer goes straight to quantity and checkout.
@@ -569,10 +596,11 @@ export function EventDetailScreen() {
         <TicketsSection
           choice={choice}
           error={inventoryQuery.isError}
-          inventory={inventory}
+          inventory={shownInventory}
           onChange={setChoice}
           onRetry={() => inventoryQuery.refetch()}
           pending={inventoryQuery.isPending}
+          stale={stale}
         />
 
         {event.pointsFrom > 0 ? (
@@ -586,6 +614,7 @@ export function EventDetailScreen() {
 
       <CheckoutBar
         canContinue={canContinue}
+        checking={stale}
         notice={notice}
         onContinue={onContinue}
         starting={starting}

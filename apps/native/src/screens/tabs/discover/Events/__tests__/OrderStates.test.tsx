@@ -27,6 +27,7 @@ let mockOrderError: Error | null = null;
 let mockOrderDropped = false;
 let mockEventError: Error | null = null;
 let mockEventDropped = false;
+let mockInventoryStale = false;
 
 /** Not the live default: the screen must use whatever the server returns. */
 const CHECKOUT_RETURN_URL = "https://cms.staging.test/events/return";
@@ -141,6 +142,7 @@ jest.mock("@tanstack/react-query", () => ({
       return {
         data: mockInventory,
         isPending: false,
+        isPlaceholderData: mockInventoryStale,
         isError: false,
         refetch: mockInventoryRefetch,
       };
@@ -225,6 +227,7 @@ beforeEach(() => {
   mockOrderDropped = false;
   mockEventError = null;
   mockEventDropped = false;
+  mockInventoryStale = false;
   mockOrder = order();
   mockCheckout.mockResolvedValue({
     reference: "ref-1",
@@ -533,6 +536,20 @@ describe("EventDetail checkout", () => {
     ).toBeTruthy();
     expect(mockInventoryRefetch).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText("Fewer tickets")).toBeNull();
+  });
+
+  it("keeps the old tickets on screen but unbuyable while a date's prices load", async () => {
+    mockInventoryStale = true;
+
+    await render(<EventDetailScreen />);
+
+    // The previous date's tier stays visible so the layout does not jump...
+    expect(screen.getByText("Regular")).toBeTruthy();
+    // ...but nothing is selected from it and checkout waits for fresh prices.
+    expect(screen.getByText("Checking prices…")).toBeTruthy();
+    expect(screen.queryByLabelText("More tickets")).toBeNull();
+    await fireEvent.press(screen.getByText("Get tickets"));
+    expect(mockCheckout).not.toHaveBeenCalled();
   });
 
   it("starts with the only ticket type selected", async () => {
