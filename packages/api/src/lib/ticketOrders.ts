@@ -34,6 +34,8 @@ export type OrderStateInput = {
   orderVersion?: string;
   /** The signed order amount in minor units, when the event carries it. */
   amountMinor?: number;
+  /** Shows' committed order reference, stored once the order is known. */
+  orderReference?: string;
   refundedMinor?: number;
   refundId?: string;
 };
@@ -376,6 +378,9 @@ function orderPatch(
   if (input.orderVersion !== undefined) {
     data[refundAggregate ? "refundVersion" : "orderVersion"] =
       input.orderVersion;
+  }
+  if (input.orderReference) {
+    data.orderReference = input.orderReference;
   }
   // The signed amount is only the order total on a paid transition, and only
   // when it is a real amount: a cancellation carrying 0 must not wipe it.

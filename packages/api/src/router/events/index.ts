@@ -9,12 +9,12 @@ import {
   createCheckout,
   getEvent,
   getInventory,
-  getPurchase,
   getSessions,
   listEvents,
   ShowsApiError,
 } from "../../lib/shows/client";
 import type { ShowsConfig } from "../../lib/shows/config";
+import { settleFromShows } from "../../lib/shows/settle";
 import type {
   ShowsCheckout,
   ShowsCheckoutRequest,
@@ -23,11 +23,7 @@ import type {
   ShowsPrice,
   ShowsSession,
 } from "../../lib/shows/types";
-import {
-  applyOrderState,
-  pointsFor,
-  reportedOrderState,
-} from "../../lib/ticketOrders";
+import { pointsFor } from "../../lib/ticketOrders";
 
 /** v1 sells naira-only, and the list rarely changes enough to need fresher. */
 const LIST_TTL_MS = 5 * 60 * 1000;
@@ -882,50 +878,24 @@ const order = protectedNoGuestProcedure
       return mapOrder(row);
     }
 
-    // The read must survive a Shows outage; the next poll retries.
-    try {
-      const purchase = await getPurchase(config, input.reference);
-      const state = reportedOrderState(purchase.state || purchase.status);
-      // A state we cannot act on leaves `lastSyncedAt` alone so the reconcile
-      // job picks the row up instead of this endpoint blocking it.
-      if (!state) {
-        return mapOrder(row);
-      }
-
-      if (state === "pending") {
-        const updated = await context.payload.update({
-          collection: "ticket-orders",
-          id: row.id,
-          data: { lastSyncedAt: new Date(now).toISOString() },
-        });
-        return mapOrder(updated ?? row);
-      }
-
-      const refundedMinor = purchase.refundedMinor ?? 0;
-      await applyOrderState(context.payload, {
-        reference: input.reference,
-        state,
-        amountMinor: purchase.amountMinor,
-        ...(refundedMinor > 0
-          ? {
-              refundedMinor,
-              // Shows reports a cumulative total, not a refund id; keying the
-              // reversal on it takes back the share once per new total.
-              refundId: `reconcile:${input.reference}:${refundedMinor}`,
-            }
-          : {}),
-      });
-
-      const updated = await context.payload.findByID({
-        collection: "ticket-orders",
-        id: row.id,
-        depth: 0,
-        disableErrors: true,
-      });
-      return mapOrder(updated ?? row);
-    } catch {
+    // The read must survive a Shows outage; settle logs the failure and the
+    // next poll retries.
+    const result = await settleFromShows(
+      context.payload,
+      config,
+      input.reference
+    );
+    if (result === "failed") {
       return mapOrder(row);
     }
+
+    const updated = await context.payload.findByID({
+      collection: "ticket-orders",
+      id: row.id,
+      depth: 0,
+      disableErrors: true,
+    });
+    return mapOrder(updated ?? row);
   });
 
 export const eventsRouter = {
