@@ -4,13 +4,14 @@ import { createHmac } from "node:crypto";
 import { verifyShowsSignature } from "./signature";
 
 /**
- * Shows signs `<timestamp>.<rawBody>` with HMAC-SHA256 and sends it as
- * `v1=<lowercase hex>` alongside the timestamp and key id. The clock is a
- * parameter, so the window is tested without sleeping and without depending on
- * when the suite runs.
+ * Shows signs `v1.<timestamp>.<key_id>.<rawBody>` with HMAC-SHA256, keyed by
+ * the signing secret decoded from base64url to its 32 bytes, and sends it as
+ * `v1=<lowercase hex>` (docs/vendors/shows/webhooks.md). The clock is a
+ * parameter, so the window is tested without sleeping.
  */
 
-const SECRET = "whsec_shows_test";
+const SECRET = Buffer.alloc(32, 7).toString("base64url");
+const OTHER_SECRET = Buffer.alloc(32, 9).toString("base64url");
 const KEY_ID = "key_test_1";
 const NOW = 1_700_000_000;
 const BODY = JSON.stringify({ id: "evt_1", type: "order.transitioned" });
@@ -19,14 +20,16 @@ const TAMPERED = JSON.stringify({ id: "evt_1", type: "order.refunded" });
 function sign({
   rawBody = BODY,
   timestamp = String(NOW),
+  keyId = KEY_ID,
   secret = SECRET,
 }: {
   rawBody?: string;
   timestamp?: string;
+  keyId?: string;
   secret?: string;
 } = {}): string {
-  const digest = createHmac("sha256", secret)
-    .update(`${timestamp}.${rawBody}`, "utf-8")
+  const digest = createHmac("sha256", Buffer.from(secret, "base64url"))
+    .update(`v1.${timestamp}.${keyId}.${rawBody}`, "utf-8")
     .digest("hex");
   return `v1=${digest}`;
 }
@@ -51,9 +54,9 @@ function headers({
 
   const value =
     signature === undefined
-      ? timestamp === null
+      ? timestamp === null || keyId === null
         ? null
-        : sign({ timestamp })
+        : sign({ timestamp, keyId })
       : signature;
   if (value !== null) {
     result.set("Shows-Webhook-Signature", value);
@@ -83,6 +86,24 @@ function verify(
 describe("verifyShowsSignature", () => {
   it("accepts the signature Shows would send", () => {
     expect(verify()).toBe("ok");
+  });
+
+  it("rejects the old `<timestamp>.<body>` composition keyed by the text", () => {
+    // The bug that rejected every live webhook: the pre-fix composition.
+    const digest = createHmac("sha256", SECRET)
+      .update(`${NOW}.${BODY}`, "utf-8")
+      .digest("hex");
+
+    expect(verify({ headers: headers({ signature: `v1=${digest}` }) })).toBe(
+      "bad"
+    );
+  });
+
+  it("rejects a secret that is not 32 bytes of base64url", () => {
+    expect(verify({ secret: "whsec_shows_test" })).toBe("bad");
+    expect(verify({ secret: Buffer.alloc(31, 7).toString("base64url") })).toBe(
+      "bad"
+    );
   });
 
   it("accepts a timestamp exactly on the 300-second edge", () => {
@@ -130,8 +151,14 @@ describe("verifyShowsSignature", () => {
   it("rejects a signature made with another secret", () => {
     expect(
       verify({
-        headers: headers({ signature: sign({ secret: "whsec_other" }) }),
+        headers: headers({ signature: sign({ secret: OTHER_SECRET }) }),
       })
+    ).toBe("bad");
+  });
+
+  it("rejects a signature signed for another key id", () => {
+    expect(
+      verify({ headers: headers({ signature: sign({ keyId: "key_other" }) }) })
     ).toBe("bad");
   });
 

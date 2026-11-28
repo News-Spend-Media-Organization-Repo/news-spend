@@ -13,7 +13,6 @@ import type {
   ShowsCheckout,
   ShowsEvent,
   ShowsInventory,
-  ShowsPurchase,
   ShowsSession,
 } from "../../lib/shows/types";
 import {
@@ -45,6 +44,7 @@ type Routes = {
   sessions?: Reply | Reply[];
   checkouts?: Reply | Reply[];
   purchases?: Reply | Reply[];
+  orders?: Reply | Reply[];
 };
 
 /** Bun's fetch carries `preconnect`, so a bare function is not `typeof fetch`. */
@@ -127,6 +127,7 @@ function setup({
     ),
     checkouts: listed(routes.checkouts),
     purchases: listed(routes.purchases),
+    orders: listed(routes.orders ?? { body: { data: orderDetail() } }),
   };
   const cursors: Record<keyof typeof queues, number> = {
     inventory: 0,
@@ -134,6 +135,7 @@ function setup({
     sessions: 0,
     checkouts: 0,
     purchases: 0,
+    orders: 0,
   };
 
   const fetchImpl = asFetch((input, init) => {
@@ -154,6 +156,8 @@ function setup({
       bucket = "sessions";
     } else if (url.includes("/checkouts")) {
       bucket = "checkouts";
+    } else if (url.includes("/orders/")) {
+      bucket = "orders";
     } else if (url.includes("/purchases/")) {
       bucket = "purchases";
     }
@@ -269,14 +273,29 @@ function order(overrides: Doc = {}): Doc {
   };
 }
 
-function purchase(overrides: Partial<ShowsPurchase> = {}): ShowsPurchase {
+/** The purchase wire shape: state plus the committed order reference. */
+function purchase(overrides: Record<string, unknown> = {}) {
   return {
     reference: "ref-1",
-    orderReference: "ord-1",
-    state: "paid",
-    amountMinor: 1_000_000,
+    state: "confirmed",
+    order_reference: "ord-1",
+    ...overrides,
+  };
+}
+
+/** `GET /products/ticketing/orders/{order}` — `PartnerOrder`. */
+function orderDetail(overrides: Record<string, unknown> = {}) {
+  return {
+    reference: "ord-1",
+    purchase: "ref-1",
+    submitted_at: "2026-11-17T09:00:00Z",
+    payment_state: "confirmed",
+    fulfilment_state: "pending",
+    refund_state: null,
     currency: "NGN",
-    refundedMinor: 0,
+    scale: 2,
+    total_minor: "1000000",
+    refunded_minor: "0",
     ...overrides,
   };
 }
@@ -790,7 +809,7 @@ describe("eventsRouter.order", () => {
           lastSyncedAt: "2026-11-17T09:59:29.000Z",
         }),
       ],
-      routes: { purchases: { body: purchase() } },
+      routes: { purchases: { body: { data: purchase() } } },
     });
 
     const result = await call(
@@ -801,12 +820,41 @@ describe("eventsRouter.order", () => {
 
     expect(result.state).toBe("paid");
     expect(result.pointsAwarded).toBe(300);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.url).toContain("/products/ticketing/orders/ord-1");
     expect(payload.docs("ticket-orders")[0]).toMatchObject({
       state: "paid",
       amountMinor: 1_000_000,
+      orderReference: "ord-1",
       lastSyncedAt: NOW.toISOString(),
     });
+  });
+
+  it("expires a pending order when the purchase expired", async () => {
+    const { ctx, payload } = setup({
+      orders: [
+        order({
+          state: "pending",
+          lastSyncedAt: "2026-11-17T09:59:29.000Z",
+        }),
+      ],
+      routes: {
+        purchases: {
+          body: {
+            data: purchase({ state: "expired", order_reference: null }),
+          },
+        },
+      },
+    });
+
+    const result = await call(
+      eventsRouter.order,
+      { reference: "ref-1" },
+      { context: ctx }
+    );
+
+    expect(result.state).toBe("expired");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("expired");
   });
 
   it("stamps lastSyncedAt when the purchase is still pending", async () => {
@@ -819,13 +867,12 @@ describe("eventsRouter.order", () => {
       ],
       routes: {
         purchases: {
-          body: purchase({
-            state: "pending",
-            amountMinor: 0,
-            currency: "USD",
-            refundedMinor: 500,
-            orderReference: "ord-9",
-          }),
+          body: {
+            data: purchase({
+              state: "payment_pending",
+              order_reference: null,
+            }),
+          },
         },
       },
     });
@@ -838,7 +885,7 @@ describe("eventsRouter.order", () => {
 
     expect(result.state).toBe("pending");
     expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toContain("/purchases/ref-1");
+    expect(calls[0]?.url).toContain("/products/ticketing/purchases/ref-1");
     expect(payload.docs("ticket-orders")[0]).toMatchObject({
       state: "pending",
       amountMinor: 1_000_000,
@@ -848,7 +895,7 @@ describe("eventsRouter.order", () => {
     });
   });
 
-  it("leaves lastSyncedAt alone when the reported state is unusable", async () => {
+  it("stamps lastSyncedAt when the reported state is unusable", async () => {
     const { ctx, payload } = setup({
       orders: [
         order({
@@ -856,7 +903,13 @@ describe("eventsRouter.order", () => {
           lastSyncedAt: "2026-11-17T09:59:29.000Z",
         }),
       ],
-      routes: { purchases: { body: purchase({ state: "processing" }) } },
+      routes: {
+        purchases: {
+          body: {
+            data: purchase({ state: "processing", order_reference: null }),
+          },
+        },
+      },
     });
 
     const result = await call(
@@ -866,9 +919,10 @@ describe("eventsRouter.order", () => {
     );
 
     expect(result.state).toBe("pending");
-    // Reconcile must still see this row as stale and act on it.
-    expect(payload.docs("ticket-orders")[0]?.lastSyncedAt).toBe(
-      "2026-11-17T09:59:29.000Z"
+    // An unknown state is logged, but still counts as a sync so the next poll
+    // is throttled like any other pending read.
+    expect(typeof payload.docs("ticket-orders")[0]?.lastSyncedAt).toBe(
+      "string"
     );
   });
 

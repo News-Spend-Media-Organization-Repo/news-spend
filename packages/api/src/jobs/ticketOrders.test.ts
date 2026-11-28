@@ -30,15 +30,42 @@ function order(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const PAID_PURCHASE = {
-  reference: "ref_1",
-  state: "paid",
-  amountMinor: 850_000,
-  currency: "NGN",
-};
+/** Purchases carry state and the committed order reference; no amounts. */
+function purchase(reference = "ref_1", state = "confirmed") {
+  return {
+    data: {
+      reference,
+      state,
+      order_reference: state === "confirmed" ? "ord_1" : null,
+    },
+  };
+}
 
-/** A Shows config whose fetch answers from `purchases`; no network. */
-function shows(purchases: Record<string, unknown>): ShowsConfig {
+/** The committed order carries the money, as decimal strings. */
+function paidOrder(overrides: Record<string, unknown> = {}) {
+  return {
+    data: {
+      reference: "ord_1",
+      purchase: "ref_1",
+      payment_state: "confirmed",
+      fulfilment_state: "pending",
+      refund_state: null,
+      currency: "NGN",
+      scale: 2,
+      total_minor: "850000",
+      refunded_minor: "0",
+      ...overrides,
+    },
+  };
+}
+
+const PAID_PURCHASE = purchase();
+
+/** A Shows config whose fetch answers from `purchases`/`orders`; no network. */
+function shows(
+  purchases: Record<string, unknown>,
+  orders: Record<string, unknown> = { ord_1: paidOrder() }
+): ShowsConfig {
   return {
     credential: "test-credential",
     origin: "https://cms.newsspend.com",
@@ -46,12 +73,13 @@ function shows(purchases: Record<string, unknown>): ShowsConfig {
     fetchImpl: ((input: Parameters<typeof fetch>[0]) => {
       const url = new URL(String(input));
       const reference = decodeURIComponent(url.pathname.split("/").pop() ?? "");
-      const purchase = purchases[reference];
+      const bucket = url.pathname.includes("/orders/") ? orders : purchases;
+      const reply = bucket[reference];
 
-      if (purchase instanceof Error) {
-        throw purchase;
+      if (reply instanceof Error) {
+        throw reply;
       }
-      if (purchase === undefined) {
+      if (reply === undefined) {
         return Promise.resolve(
           Response.json(
             { error: { code: "not_found", message: "missing" } },
@@ -59,7 +87,7 @@ function shows(purchases: Record<string, unknown>): ShowsConfig {
           )
         );
       }
-      return Promise.resolve(Response.json(purchase));
+      return Promise.resolve(Response.json(reply));
     }) as typeof fetch,
   };
 }
@@ -197,7 +225,7 @@ describe("reconcileTicketOrders", () => {
       now: NOW,
       shows: shows({
         ref_1: new Error("Shows is down"),
-        ref_2: { ...PAID_PURCHASE, reference: "ref_2" },
+        ref_2: purchase("ref_2"),
       }),
     });
 
@@ -298,9 +326,15 @@ describe("reconcileTicketOrders", () => {
 
     const result = await reconcileTicketOrders(payload as never, {
       now: NOW,
-      shows: shows({
-        ref_1: { ...PAID_PURCHASE, refundedMinor: 425_000 },
-      }),
+      shows: shows(
+        { ref_1: PAID_PURCHASE },
+        {
+          ord_1: paidOrder({
+            refund_state: "completed",
+            refunded_minor: "425000",
+          }),
+        }
+      ),
     });
 
     expect(result).toEqual({ checked: 1, changed: 1, failed: 0 });
@@ -316,7 +350,7 @@ describe("reconcileTicketOrders", () => {
     ).toHaveLength(1);
   });
 
-  it("accepts the status spelling for a purchase state", async () => {
+  it("leaves an unknown purchase state pending and stamps lastSyncedAt", async () => {
     const payload = createFakePayload({
       collections: {
         "ticket-orders": [order({ state: "pending", pointsAwarded: 0 })],
@@ -325,16 +359,16 @@ describe("reconcileTicketOrders", () => {
 
     const result = await reconcileTicketOrders(payload as never, {
       now: NOW,
-      shows: shows({
-        ref_1: { ...PAID_PURCHASE, state: undefined, status: "paid" },
-      }),
+      shows: shows({ ref_1: purchase("ref_1", "processing") }),
     });
 
-    expect(result).toEqual({ checked: 1, changed: 1, failed: 0 });
+    expect(result).toEqual({ checked: 1, changed: 0, failed: 0 });
     expect(payload.docs("ticket-orders")[0]).toMatchObject({
-      state: "paid",
-      pointsAwarded: 250,
+      state: "pending",
     });
+    expect(typeof payload.docs("ticket-orders")[0]?.lastSyncedAt).toBe(
+      "string"
+    );
   });
 
   it("rotates the 50-row window so a newer order is reached on the second run", async () => {
@@ -358,14 +392,12 @@ describe("reconcileTicketOrders", () => {
 
     const purchases: Record<string, unknown> = {};
     for (const row of older) {
-      purchases[String(row.reference)] = {
-        reference: row.reference,
-        state: "pending",
-        amountMinor: 850_000,
-        currency: "NGN",
-      };
+      purchases[String(row.reference)] = purchase(
+        String(row.reference),
+        "ready"
+      );
     }
-    purchases.newer = { ...PAID_PURCHASE, reference: "newer" };
+    purchases.newer = purchase("newer");
     const options = { now: NOW, shows: shows(purchases) };
 
     const first = await reconcileTicketOrders(payload as never, options);
@@ -408,14 +440,12 @@ describe("reconcileTicketOrders", () => {
 
     const purchases: Record<string, unknown> = {};
     for (const row of pending) {
-      purchases[String(row.reference)] = {
-        reference: row.reference,
-        state: "pending",
-        amountMinor: 850_000,
-        currency: "NGN",
-      };
+      purchases[String(row.reference)] = purchase(
+        String(row.reference),
+        "ready"
+      );
     }
-    purchases["paid-1"] = { ...PAID_PURCHASE, reference: "paid-1" };
+    purchases["paid-1"] = purchase("paid-1");
 
     const result = await reconcileTicketOrders(payload as never, {
       now: NOW,

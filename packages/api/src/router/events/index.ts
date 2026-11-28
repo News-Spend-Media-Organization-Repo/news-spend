@@ -9,12 +9,12 @@ import {
   createCheckout,
   getEvent,
   getInventory,
-  getPurchase,
   getSessions,
   listEvents,
   ShowsApiError,
 } from "../../lib/shows/client";
 import type { ShowsConfig } from "../../lib/shows/config";
+import { settleFromShows } from "../../lib/shows/settle";
 import type {
   ShowsCheckout,
   ShowsCheckoutRequest,
@@ -23,11 +23,7 @@ import type {
   ShowsPrice,
   ShowsSession,
 } from "../../lib/shows/types";
-import {
-  applyOrderState,
-  pointsFor,
-  reportedOrderState,
-} from "../../lib/ticketOrders";
+import { pointsFor } from "../../lib/ticketOrders";
 
 /** v1 sells naira-only, and the list rarely changes enough to need fresher. */
 const LIST_TTL_MS = 5 * 60 * 1000;
@@ -91,15 +87,19 @@ const checkoutErrors = {
 const eventId = z.string().trim().min(1).max(200);
 
 const listInput = z.object({
-  q: z.string().trim().min(1).max(120).optional(),
-  place: z.string().trim().min(1).max(120).optional(),
-  category: z.string().trim().min(1).max(80).optional(),
-  startsAfter: z.string().datetime().optional(),
-  startsBefore: z.string().datetime().optional(),
-  free: z.boolean().optional(),
-  onSale: z.boolean().optional(),
-  limit: z.number().int().min(1).max(50).default(20),
-  cursor: z.string().trim().min(1).max(200).optional(),
+  q: z.string().trim().min(1).max(120).nullish(),
+  place: z.string().trim().min(1).max(120).nullish(),
+  category: z.string().trim().min(1).max(80).nullish(),
+  startsAfter: z.string().datetime().nullish(),
+  startsBefore: z.string().datetime().nullish(),
+  free: z.boolean().nullish(),
+  onSale: z.boolean().nullish(),
+  limit: z.number().int().min(1).max(50).nullish(),
+  // `nullish`, not `optional`: the app's persisted query cache stores an
+  // infinite query's page param as JSON, where `undefined` becomes `null`,
+  // and every later refetch sends that back. Rejecting it turned every
+  // restored list into a 400.
+  cursor: z.string().trim().min(1).max(200).nullish(),
 });
 
 const getInput = z.object({ id: eventId });
@@ -608,7 +608,7 @@ const list = publicProcedure
           `events:list:${JSON.stringify(input)}`,
           LIST_TTL_MS,
           Date.now,
-          () => listEvents(config, input)
+          () => listEvents(config, { ...input, limit: input.limit ?? 20 })
         ),
       errors
     );
@@ -878,50 +878,24 @@ const order = protectedNoGuestProcedure
       return mapOrder(row);
     }
 
-    // The read must survive a Shows outage; the next poll retries.
-    try {
-      const purchase = await getPurchase(config, input.reference);
-      const state = reportedOrderState(purchase.state || purchase.status);
-      // A state we cannot act on leaves `lastSyncedAt` alone so the reconcile
-      // job picks the row up instead of this endpoint blocking it.
-      if (!state) {
-        return mapOrder(row);
-      }
-
-      if (state === "pending") {
-        const updated = await context.payload.update({
-          collection: "ticket-orders",
-          id: row.id,
-          data: { lastSyncedAt: new Date(now).toISOString() },
-        });
-        return mapOrder(updated ?? row);
-      }
-
-      const refundedMinor = purchase.refundedMinor ?? 0;
-      await applyOrderState(context.payload, {
-        reference: input.reference,
-        state,
-        amountMinor: purchase.amountMinor,
-        ...(refundedMinor > 0
-          ? {
-              refundedMinor,
-              // Shows reports a cumulative total, not a refund id; keying the
-              // reversal on it takes back the share once per new total.
-              refundId: `reconcile:${input.reference}:${refundedMinor}`,
-            }
-          : {}),
-      });
-
-      const updated = await context.payload.findByID({
-        collection: "ticket-orders",
-        id: row.id,
-        depth: 0,
-        disableErrors: true,
-      });
-      return mapOrder(updated ?? row);
-    } catch {
+    // The read must survive a Shows outage; settle logs the failure and the
+    // next poll retries.
+    const result = await settleFromShows(
+      context.payload,
+      config,
+      input.reference
+    );
+    if (result === "failed") {
       return mapOrder(row);
     }
+
+    const updated = await context.payload.findByID({
+      collection: "ticket-orders",
+      id: row.id,
+      depth: 0,
+      disableErrors: true,
+    });
+    return mapOrder(updated ?? row);
   });
 
 export const eventsRouter = {

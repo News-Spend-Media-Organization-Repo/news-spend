@@ -1,11 +1,15 @@
 import { getPayload } from "@news-spend-media/payload";
 import type { BasePayload } from "payload";
-
+import type { ShowsConfig } from "../../lib/shows/config";
+import { showsConfigFromEnv } from "../../lib/shows/config";
+import { settleFromShows } from "../../lib/shows/settle";
 import { verifyShowsSignature } from "../../lib/shows/signature";
-import { applyOrderState, type TicketOrderState } from "../../lib/ticketOrders";
+import { applyOrderState } from "../../lib/ticketOrders";
 
 /** A webhook envelope is small; anything larger is not a Shows event. */
 const MAX_BODY_BYTES = 1024 * 1024;
+/** The handler must answer within 10 seconds; two reads get 5 seconds each. */
+const READ_TIMEOUT_MS = 5000;
 
 /**
  * The envelope Shows wraps every webhook event in.
@@ -22,17 +26,18 @@ export type ShowsWebhookEnvelope = {
   occurred_at: string;
   aggregate: {
     type: string;
-    id: string;
-    version?: number;
+    reference: string;
+    /** Decimal string, per the webhook docs. */
+    version?: string;
   } | null;
-  /** Event-specific body: the amount, reference, refund totals, and so on. */
+  /** Event-specific body: the purchase reference and the reported state. */
   data: Record<string, unknown> | null;
 };
 
 /**
- * `failed` means "signed and ours, but not applied yet" — an unknown reference,
- * for example. The handler asks Shows to retry that one; it is never silently
- * acknowledged.
+ * `failed` means "signed and ours, but not applied yet" — Shows could not be
+ * read, for example. The handler asks Shows to retry that one; it is never
+ * silently acknowledged.
  */
 export type ShowsApplyResult = "applied" | "ignored" | "failed";
 
@@ -40,167 +45,68 @@ export type ShowsApplyEvent = (
   event: ShowsWebhookEnvelope
 ) => Promise<ShowsApplyResult> | ShowsApplyResult;
 
-const ORDER_STATES: readonly TicketOrderState[] = [
-  "paid",
-  "expired",
-  "cancelled",
-  "refunded",
-  "failed",
-];
-
-const DECIMAL_INTEGER = /^\d+$/;
-
-type ShowsEventData = {
-  reference: string | null;
-  amountMinor: number | null;
-  refundedMinor: number | null;
-  refundId: string | null;
-  orderVersion: string | null;
-  refundVersion: string | null;
-  state: TicketOrderState | null;
-  eventId: string | null;
-};
-
-function firstString(
-  data: Record<string, unknown>,
-  keys: readonly string[]
-): string | null {
-  for (const key of keys) {
-    const value = nonEmpty(data[key]);
-    if (value) {
-      return value;
-    }
-  }
-  return null;
-}
-
-function firstInteger(
-  data: Record<string, unknown>,
-  keys: readonly string[]
-): number | null {
-  for (const key of keys) {
-    const value = data[key];
-    if (typeof value === "number" && Number.isSafeInteger(value)) {
-      return value;
-    }
-    // Amounts also arrive as decimal strings from some Shows payloads.
-    if (typeof value === "string" && DECIMAL_INTEGER.test(value)) {
-      const parsed = Number(value);
-      if (Number.isSafeInteger(parsed)) {
-        return parsed;
-      }
-    }
-  }
-  return null;
-}
-
-function readState(value: unknown): TicketOrderState | null {
-  return typeof value === "string" &&
-    ORDER_STATES.includes(value as TicketOrderState)
-    ? (value as TicketOrderState)
-    : null;
+function nonEmpty(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 /**
- * Read the event-specific body.
- *
- * The exact shape is UNVERIFIED pending sandbox captures: it accepts the
- * purchase reference, amount, refund id, version and state under the snake_case
- * and camelCase spellings Shows has used elsewhere, and treats anything else
- * as absent rather than guessing.
+ * Read the purchase and, if Shows committed one, the order — then let the one
+ * settle function decide. The webhook never computes money from its own body:
+ * it carries none.
  */
-function readShowsEventData(event: ShowsWebhookEnvelope): ShowsEventData {
-  const data = event.data ?? {};
-  const aggregateVersion =
-    event.aggregate && typeof event.aggregate.version === "number"
-      ? String(event.aggregate.version)
-      : null;
-
-  return {
-    reference: firstString(data, ["purchase", "reference"]),
-    amountMinor: firstInteger(data, ["amount_minor", "amountMinor"]),
-    refundedMinor: firstInteger(data, ["refunded_minor", "refundedMinor"]),
-    refundId:
-      firstString(data, ["refund_id", "refundId", "entity_id"]) ??
-      (event.aggregate?.type === "refund" ? event.aggregate.id : null),
-    orderVersion:
-      firstString(data, ["order_version", "orderVersion", "version"]) ??
-      aggregateVersion,
-    refundVersion:
-      firstString(data, ["refund_version", "refundVersion", "version"]) ??
-      aggregateVersion,
-    state: readState(data.state ?? data.status),
-    eventId:
-      firstString(data, ["event_id", "eventId", "event"]) ??
-      (event.aggregate?.type === "event" ? event.aggregate.id : null),
-  };
-}
-
-/**
- * The one place ticket order state and its points are written.
- *
- * A signed event naming an order we cannot find is `failed`, never a silent
- * acknowledgement: Shows retries it, and the alternative is a paid order that
- * never becomes paid or pays no points. `webhook.test` never reaches here.
- */
-async function applyTransition(
+async function settlePurchase(
   payload: BasePayload,
-  data: ShowsEventData
+  event: ShowsWebhookEnvelope,
+  shows: ShowsConfig | null
 ): Promise<ShowsApplyResult> {
-  if (!data.reference) {
-    return "failed";
-  }
-  // A state Shows knows but this app does not (notably `pending`) is not
-  // actionable; failing it would ask Shows to retry it for ever.
-  if (!data.state) {
+  const purchase = nonEmpty(event.data?.purchase);
+  if (!purchase) {
+    console.warn("[events] Shows webhook has no purchase reference", {
+      id: event.id,
+      type: event.type,
+    });
     return "ignored";
   }
-  if (data.state === "paid" && data.amountMinor === null) {
-    return "failed";
-  }
-  const refundedMinor = data.refundedMinor ?? 0;
-  return await applyOrderState(payload, {
-    reference: data.reference,
-    state: data.state,
-    orderVersion: data.orderVersion ?? undefined,
-    amountMinor: data.amountMinor ?? undefined,
-    // A transition that reports a refund carries the money that was already
-    // given back: keyed by the total so it is applied (and reversed) once.
-    ...(refundedMinor > 0
-      ? { refundedMinor, refundId: `transition:${refundedMinor}` }
-      : {}),
-  });
-}
 
-async function applyRefund(
-  payload: BasePayload,
-  data: ShowsEventData
-): Promise<ShowsApplyResult> {
-  if (!data.reference || data.amountMinor === null) {
+  const { docs } = await payload.find({
+    collection: "ticket-orders",
+    where: { reference: { equals: purchase } },
+    limit: 1,
+    depth: 0,
+  });
+  if (!docs[0]) {
+    console.warn("[events] Shows webhook names an unknown purchase", {
+      id: event.id,
+      type: event.type,
+      reference: purchase,
+    });
+    return "ignored";
+  }
+
+  if (!shows) {
+    console.warn("[events] Shows webhook cannot read Shows", {
+      id: event.id,
+      type: event.type,
+      reason: "no credential configured",
+    });
     return "failed";
   }
-  const refundedMinor = data.refundedMinor ?? data.amountMinor;
-  return await applyOrderState(payload, {
-    reference: data.reference,
-    state: data.state ?? "refunded",
-    orderVersion: data.refundVersion ?? undefined,
-    refundedMinor,
-    // Without an id the money would be recorded but the points never taken
-    // back; the total is the most specific stable key available.
-    refundId: data.refundId ?? `refund:${refundedMinor}`,
-  });
+
+  return await settleFromShows(payload, shows, purchase);
 }
 
 async function applyExpiry(
   payload: BasePayload,
-  data: ShowsEventData
+  event: ShowsWebhookEnvelope
 ): Promise<ShowsApplyResult> {
-  if (!data.reference) {
-    return "failed";
+  const purchase = nonEmpty(event.data?.purchase);
+  if (!purchase) {
+    return "ignored";
   }
+
   const { docs } = await payload.find({
     collection: "ticket-orders",
-    where: { reference: { equals: data.reference } },
+    where: { reference: { equals: purchase } },
     limit: 1,
     depth: 0,
   });
@@ -209,9 +115,8 @@ async function applyExpiry(
     return "ignored";
   }
   return await applyOrderState(payload, {
-    reference: data.reference,
+    reference: purchase,
     state: "expired",
-    orderVersion: data.orderVersion ?? undefined,
   });
 }
 
@@ -221,12 +126,17 @@ const CANCEL_LIMIT = 500;
 
 async function applyCancellation(
   payload: BasePayload,
-  data: ShowsEventData
+  event: ShowsWebhookEnvelope
 ): Promise<ShowsApplyResult> {
-  if (!data.eventId) {
+  // The event reference is in `data.event`; the aggregate names the same
+  // event. Older synthetic payloads used `event_id`, so accept that too.
+  const eventId =
+    nonEmpty(event.data?.event) ??
+    nonEmpty(event.data?.event_id) ??
+    (event.aggregate?.type === "event" ? event.aggregate.reference : null);
+  if (!eventId) {
     return "ignored";
   }
-  const eventId = data.eventId;
 
   let applied = false;
   let processed = 0;
@@ -286,24 +196,31 @@ async function applyCancellation(
   return applied ? "applied" : "ignored";
 }
 
+/**
+ * Deliveries are not deduplicated by event id here: `applyOrderState` is
+ * idempotent and keyed on the purchase reference, so a redelivery changes
+ * nothing. The one exception is per-row writes, which is why cancellation is
+ * budgeted rather than repeated forever.
+ */
 export async function applyEvent(
   event: ShowsWebhookEnvelope,
-  injected?: BasePayload
+  injected?: BasePayload,
+  shows: ShowsConfig | null = showsConfigFromEnv()
 ): Promise<ShowsApplyResult> {
-  const data = readShowsEventData(event);
-  const connection = async () => injected ?? (await getPayload());
+  const payload = injected ?? (await getPayload());
+  const config = shows ? { ...shows, timeoutMs: READ_TIMEOUT_MS } : null;
 
   switch (event.type) {
     case "order.transitioned":
-      return applyTransition(await connection(), data);
     case "refund.updated":
-      return applyRefund(await connection(), data);
+      return await settlePurchase(payload, event, config);
     case "purchase.expired":
-      return applyExpiry(await connection(), data);
+      return await applyExpiry(payload, event);
     case "event.cancelled":
-      return applyCancellation(await connection(), data);
+      return await applyCancellation(payload, event);
     default:
-      // Includes inventory.sold_out, webhook.test, and any newer event type.
+      // Includes event.updated, inventory.sold_out, earnings.paid,
+      // webhook.test and any newer event type.
       return "ignored";
   }
 }
@@ -320,8 +237,8 @@ export async function applyEvent(
  * Status codes are a retry protocol: 2xx for anything already dealt with
  * (including a signed event we cannot act on), 401 only for a bad signature,
  * 405 for the wrong method, 413 for a body larger than a Shows event, and 503
- * when the secret is missing, the signature is genuine but stale, or an effect
- * cannot be applied yet. A 5xx is only for a fault on our side.
+ * when the secret is missing, the signature is genuine but stale, or Shows
+ * cannot be read yet. A 5xx is only for a fault on our side.
  */
 export async function showsWebhookHandler(
   req: Request,
@@ -361,12 +278,7 @@ export async function showsWebhookHandler(
   );
 
   if (verdict === "bad") {
-    // Never the body or the signature: this is unverified input. The flags are
-    // enough to tell a Shows misconfiguration from a forged request.
-    console.warn("[events] Shows webhook rejected", {
-      hasSignature: req.headers.has("shows-webhook-signature"),
-      hasTimestamp: req.headers.has("shows-webhook-timestamp"),
-    });
+    // The verifier logs which check failed; never the body or the signature.
     return json({ message: "Unauthorized" }, 401);
   }
 
@@ -378,6 +290,12 @@ export async function showsWebhookHandler(
       reason: "timestamp outside the accepted window",
     });
     return json({ message: "Stale signature" }, 503);
+  }
+
+  // Synthetic sends use sample references and must never move money.
+  if (req.headers.get("shows-webhook-test")?.trim().toLowerCase() === "true") {
+    console.info("[events] Shows webhook test");
+    return json({ message: "Nothing to do", acknowledged: true }, 200);
   }
 
   const envelope = parseEnvelope(rawBody);
@@ -442,10 +360,6 @@ export async function showsWebhookHandler(
   }
 }
 
-function nonEmpty(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
-
 function parseData(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -459,17 +373,13 @@ function parseAggregate(value: unknown): ShowsWebhookEnvelope["aggregate"] {
 
   const record = value as Record<string, unknown>;
   const type = nonEmpty(record.type);
-  const id = nonEmpty(record.id);
-  if (!(type && id)) {
+  const reference = nonEmpty(record.reference);
+  if (!(type && reference)) {
     return null;
   }
 
-  const version =
-    typeof record.version === "number" && Number.isSafeInteger(record.version)
-      ? record.version
-      : undefined;
-
-  return version === undefined ? { type, id } : { type, id, version };
+  const version = nonEmpty(record.version);
+  return version === null ? { type, reference } : { type, reference, version };
 }
 
 /**

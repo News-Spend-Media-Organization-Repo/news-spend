@@ -2,8 +2,7 @@
  * Shapes returned by the Shows.ng ticketing API, captured from the sandbox.
  *
  * Wire fields stay snake_case; the router maps them to the app-facing shapes.
- * Checkout follows the documented contract; purchase is still a design-spec
- * guess: no sandbox purchase response has been captured yet.
+ * Checkout and purchase follow the documented contract in `docs/vendors/shows`.
  */
 
 export type ShowsPrice = {
@@ -40,19 +39,20 @@ export type ShowsEvent = {
 
 /**
  * The client's own input. `listEvents` maps it to the snake_case wire params
- * Shows expects, so callers keep the app's vocabulary.
+ * Shows expects, so callers keep the app's vocabulary. `null` is accepted
+ * because the app's persisted query cache turns `undefined` into `null`.
  */
 export type ShowsEventQuery = {
-  q?: string;
-  place?: string;
-  category?: string;
-  startsAfter?: string;
-  startsBefore?: string;
-  free?: boolean;
-  onSale?: boolean;
-  limit?: number;
-  cursor?: string;
-  changedSince?: string;
+  q?: string | null;
+  place?: string | null;
+  category?: string | null;
+  startsAfter?: string | null;
+  startsBefore?: string | null;
+  free?: boolean | null;
+  onSale?: boolean | null;
+  limit?: number | null;
+  cursor?: string | null;
+  changedSince?: string | null;
 };
 
 export type ShowsSession = {
@@ -168,20 +168,49 @@ export type ShowsCheckout = {
   expiresAt: string;
 };
 
+/** `GET /products/ticketing/purchases/{purchase}`. */
+export type ShowsPurchaseResponse = {
+  data: {
+    reference: string;
+    state: string;
+    order_reference?: string | null;
+  };
+};
+
 /**
- * A purchase. `amountMinor` is kobo for NGN; the spec has not confirmed the
- * unit against a sandbox response.
+ * A purchase. The purchase itself carries no amount: money lives on the order
+ * once Shows has committed one (`orderReference`).
  */
 export type ShowsPurchase = {
   reference: string;
-  orderReference?: string | null;
-  state?: string | null;
-  status?: string | null;
-  eventId?: string | null;
-  sessionId?: string | null;
-  amountMinor: number;
+  state: string;
+  orderReference: string | null;
+};
+
+/** `GET /products/ticketing/orders/{order}` (`PartnerOrder`). */
+export type ShowsOrderResponse = {
+  data: {
+    reference: string;
+    purchase: string;
+    payment_state: string;
+    refund_state?: string | null;
+    currency: string;
+    scale: number;
+    total_minor: string;
+    refunded_minor: string;
+  };
+};
+
+/**
+ * An order, in the app's units: `totalMinor`/`refundedMinor` are minor units at
+ * scale 2 (kobo for NGN), whatever scale Shows reported.
+ */
+export type ShowsOrder = {
+  reference: string;
+  purchase: string;
+  paymentState: string;
+  refundState: string | null;
   currency: string;
-  refundedMinor?: number | null;
-  items?: Array<{ type?: string; quantity: number; unitPriceMinor: number }>;
-  createdAt?: string | null;
+  totalMinor: number;
+  refundedMinor: number;
 };

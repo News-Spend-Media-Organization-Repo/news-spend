@@ -10,7 +10,10 @@ import type {
   ShowsInventory,
   ShowsInventoryResponse,
   ShowsListResponse,
+  ShowsOrder,
+  ShowsOrderResponse,
   ShowsPurchase,
+  ShowsPurchaseResponse,
   ShowsSessionsPage,
   ShowsSessionsResponse,
 } from "./types";
@@ -45,7 +48,7 @@ export class ShowsApiError extends Error {
 
 type RequestOptions = {
   method?: string;
-  query?: Record<string, string | number | boolean | undefined>;
+  query?: Record<string, string | number | boolean | undefined | null>;
   body?: unknown;
   idempotencyKey?: string;
 };
@@ -94,7 +97,7 @@ function withQuery(url: string, query: RequestOptions["query"]): string {
 
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) {
+    if (value !== undefined && value !== null) {
       params.set(key, String(value));
     }
   }
@@ -160,12 +163,13 @@ function errorFor(response: Response, body: unknown): ShowsApiError {
 async function send(
   fetchImpl: typeof fetch,
   url: string,
-  init: RequestInit
+  init: RequestInit,
+  timeoutMs: number
 ): Promise<Response> {
   try {
     return await fetchImpl(url, {
       ...init,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     const timedOut =
@@ -219,7 +223,8 @@ export async function showsRequest<T>(
   };
 
   const retries = method === "GET" ? MAX_GET_RETRIES : 0;
-  let response = await send(fetchImpl, url, init);
+  const timeoutMs = config.timeoutMs ?? TIMEOUT_MS;
+  let response = await send(fetchImpl, url, init, timeoutMs);
 
   for (let attempt = 0; attempt < retries; attempt += 1) {
     const retryable = response.status === 429 || response.status >= 500;
@@ -228,7 +233,7 @@ export async function showsRequest<T>(
     }
 
     await sleep(retryDelayMs(response, attempt));
-    response = await send(fetchImpl, url, init);
+    response = await send(fetchImpl, url, init, timeoutMs);
   }
 
   const text = await response.text();
@@ -334,12 +339,43 @@ export async function createCheckout(
   };
 }
 
-export function getPurchase(
+export async function getPurchase(
   config: ShowsConfig,
   reference: string
 ): Promise<ShowsPurchase> {
-  return showsRequest<ShowsPurchase>(
+  const body = await showsRequest<ShowsPurchaseResponse>(
     config,
-    `/purchases/${encodeURIComponent(reference)}`
+    `/products/ticketing/purchases/${encodeURIComponent(reference)}`
   );
+
+  return {
+    reference: body.data.reference,
+    state: body.data.state,
+    orderReference: body.data.order_reference ?? null,
+  };
+}
+
+/** Wire amounts are decimal strings at `scale`; `amountMinor` is always scale 2. */
+function minorUnits(value: string, scale: number): number {
+  return Math.round(Number(value) * 10 ** (2 - scale));
+}
+
+export async function getOrder(
+  config: ShowsConfig,
+  orderReference: string
+): Promise<ShowsOrder> {
+  const body = await showsRequest<ShowsOrderResponse>(
+    config,
+    `/products/ticketing/orders/${encodeURIComponent(orderReference)}`
+  );
+
+  return {
+    reference: body.data.reference,
+    purchase: body.data.purchase,
+    paymentState: body.data.payment_state,
+    refundState: body.data.refund_state ?? null,
+    currency: body.data.currency,
+    totalMinor: minorUnits(body.data.total_minor, body.data.scale),
+    refundedMinor: minorUnits(body.data.refunded_minor, body.data.scale),
+  };
 }

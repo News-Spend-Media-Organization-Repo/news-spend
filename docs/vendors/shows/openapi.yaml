@@ -1,0 +1,4813 @@
+openapi: 3.0.3
+info:
+  title: Shows partner API
+  version: 1.0.0
+  description:
+    Phase 7 implementation contract. Access requires an approved Developer account/workspace,
+    requested product approval and an environment-scoped credential. This file does not announce production
+    availability. No staff, payout, beneficiary, ownership-transfer or raw card-processing operations are
+    exposed.
+servers:
+  - url: https://api.shows.ng/v1
+security:
+  - ProjectCredential: []
+paths:
+  /products/{product}/checkouts:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    post:
+      operationId: createHostedCheckout
+      description:
+        Server-only purchases:write. Creates a customer-bound purchase and returns a short-lived hosted
+        Shows checkout URL in one call. The buyer selects currency and payment method and reviews fees on
+        Shows. Reuse the same Idempotency-Key and body after an unknown outcome. Retries reuse the original
+        purchase, recheck its current state and return fresh payment access. Committed orders resume instead
+        of being created again. Current inventory, active holds and available seats are checked before a new
+        selection is recorded. HTTP 422 insufficient_stock reports the remaining quantity. Creating a link
+        does not reserve it; quotes and payment acceptance recheck availability. The URL contains a scoped
+        bearer in its fragment. Treat it as private, do not log it or store it in analytics, and redirect only
+        the customer who owns this purchase.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseInput'
+      responses:
+        '201':
+          description:
+            Hosted checkout link. Cache-Control no-store. Creating the link does not quote, reserve stock,
+            create an order or collect money.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - environment
+                      - checkout_url
+                      - expires_at
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      environment:
+                        type: string
+                        enum:
+                          - live
+                          - sandbox
+                      checkout_url:
+                        type: string
+                        format: uri
+                        maxLength: 10000
+                      expires_at:
+                        type: string
+                        format: date-time
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payment-estimates:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    get:
+      operationId: readPaymentEstimates
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      description:
+        purchases:write. Current selection totals and charges per payment method for the requested
+        currency, before requesting a quote. No quote, order, stock reservation or payment is created.
+        Discounts and agency markup use www checkout calculations. All amounts are exact minor-unit strings.
+        subtotal_minor, fee_minor and total_minor are in the selected currency. fee_minor includes payment
+        charges, FX markup, flat fees and any minimum-charge adjustment. Discount and markup fields are in
+        NGN. Disabled methods have null amounts. Availability reflects current settings and amount/window
+        limits, not provider uptime. A quote rechecks availability, rates, inventory and price. Estimates
+        cannot be accepted as payment authority.
+      parameters:
+        - name: currency
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Z]{3}$
+      responses:
+        '200':
+          description:
+            Current method estimates without bank instructions, provider keys or customer data. Cache-Control
+            no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PaymentEstimates'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/metadata:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: getProductMetadata
+      responses:
+        '200':
+          description:
+            Public-safe currency definitions from product settings; no FX request or payment eligibility
+            promise
+          headers:
+            X-Shows-Environment:
+              description: Authenticated credential environment. Operational checks must verify sandbox before simulating a sale.
+              schema:
+                type: string
+                enum: [live, sandbox]
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ProductMetadata'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/events:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: listEvents
+      description:
+        Events Shows picks for partners, in one page. Filters only narrow the list; they never add
+        events Shows leaves out or change Shows' order.
+      parameters:
+        - name: place
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: category
+          in: query
+          schema:
+            type: string
+            maxLength: 100
+        - name: starts_after
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: starts_before
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: free
+          in: query
+          schema:
+            type: boolean
+        - name: on_sale
+          in: query
+          description: Filter on current buyable ticket inventory
+          schema:
+            type: boolean
+        - name: q
+          in: query
+          description: Literal text search in event name and description
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: limit
+          in: query
+          description: How many events to return, up to the staff maximum
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          description:
+            Shows' order comes first; within it, event date ascending, update time descending, display
+            price ascending or name ascending. Price sort requires display_currency.
+          schema:
+            type: string
+            enum:
+              - starts_at
+              - updated_at
+              - price
+              - name
+            default: starts_at
+        - name: display_currency
+          in: query
+          description: Enabled www currency for indicative starting prices
+          schema:
+            type: string
+            pattern: ^[A-Z]{3}$
+        - name: changed_since
+          in: query
+          description: Inclusive UTC boundary for event details and inventory changes including expired holds
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: One page of picked events, up to the staff maximum
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - items
+                      - next_cursor
+                      - checked_at
+                    properties:
+                      checked_at:
+                        type: string
+                        format: date-time
+                        description: UTC time the list was read; pass it as changed_since next time
+                      items:
+                        type: array
+                        maxItems: 100
+                        items:
+                          $ref: '#/components/schemas/DiscoveredEvent'
+                      next_cursor:
+                        type: string
+                        nullable: true
+                        maxLength: 2048
+                        description: Always null; lists have one page
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/events/{event}:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: event
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+    get:
+      operationId: getEvent
+      parameters:
+        - name: display_currency
+          in: query
+          schema:
+            type: string
+            pattern: ^[A-Z]{3}$
+      responses:
+        '200':
+          description:
+            Event passing the current discovery visibility and exclusion rules; does not authorize booking or
+            editing
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DiscoveredEvent'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/events/{event}/sessions:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: event
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+    get:
+      operationId: getEventSessions
+      description: Public session dates and places. Does not authorize booking or expose joining credentials.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50000
+        - name: schedule_revision
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4294967295
+      responses:
+        '200':
+          description: Up to twenty sessions at one schedule revision
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EventSessionPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/events/{event}/inventory:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: event
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+    get:
+      operationId: getInventory
+      description: Current saleable inventory snapshot. Does not reserve stock or authorize purchase.
+      parameters:
+        - name: session
+          in: query
+          schema:
+            type: string
+            pattern: '^occ_[a-f0-9]{32}$'
+        - name: session_revision
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4294967295
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+      responses:
+        '200':
+          description: Up to 50 tickets and add-ons, with native prices and current availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/InventorySnapshot'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/events/{event}/inventory/{inventory}/seats:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: event
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+      - name: inventory
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^ticket:[1-9][0-9]{0,9}$
+    get:
+      operationId: getInventorySeats
+      description: Selectable ticket seat availability. Does not create a hold or reveal reservation details.
+      parameters:
+        - name: session
+          in: query
+          schema:
+            type: string
+            pattern: '^occ_[a-f0-9]{32}$'
+        - name: session_revision
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 4294967295
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+      responses:
+        '200':
+          description: Up to 250 seat positions
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SeatSnapshot'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: listPurchases
+      description:
+        Server-only orders:read. Includes pre-checkout and expired purchase sessions with bounded
+        customer, event, item and earning summaries. Accepted orders use saved event and contact snapshots.
+        Creation time and reference order, ascending by default or order=newest. No browser capabilities,
+        seats, presentation addresses or payment secrets. Date filters apply to purchase creation time.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+        - name: submitted_after
+          in: query
+          description:
+            Inclusive submission lower bound. Explicit UTC offset and whole seconds required; normalized to
+            UTC. Keep the same filters when continuing a cursor.
+          schema:
+            type: string
+            format: date-time
+        - name: submitted_before
+          in: query
+          description:
+            Exclusive submission upper bound. Explicit UTC offset and whole seconds required. Must follow
+            submitted_after when both are supplied.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          description: oldest (default) or newest first. Keep the same value when continuing a cursor.
+          schema:
+            type: string
+            enum:
+              - oldest
+              - newest
+            default: oldest
+        - name: q
+          in: query
+          description: Literal case-insensitive search on reference, customer, event and item.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: event
+          in: query
+          description: Exact public event reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: customer
+          in: query
+          description: Exact public customer reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '200':
+          description:
+            Bounded purchase page, ordered by creation time and reference. Cache-Control no-store. Keyset
+            continuation is not a frozen snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PartnerPurchasePage'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createPurchase
+      description: >-
+        Creates a draft selection, not a reservation or a validated price. A successful response does
+        not confirm coupon eligibility, purchase limits or required seats. Request a quote to validate
+        the current selection, reserve inventory and review the amount before payment.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseInput'
+      responses:
+        '201':
+          description:
+            Customer-bound partner purchase with its own typed cart and initial short-lived browser
+            capability. Creation retries return browser_capability as null. Customer identity stays separate
+            from Shows users.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchaseCreation'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    get:
+      operationId: getPurchase
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      description:
+        Project credentials are server-only. Browser capability requests require the exact purchase
+        origin and omit cookies. Native clients may omit Origin. Every capability use rechecks current
+        project, credential, approval and origin authority.
+      responses:
+        '200':
+          description:
+            Public-safe project-owned purchase state, including current selection, version and committed
+            order reference when available.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Purchase'
+        default:
+          $ref: '#/components/responses/Error'
+    patch:
+      operationId: updatePurchase
+      description:
+        Replaces the pre-checkout selection using shared customer quantity and private-access checks.
+        Send one strong If-Match version, for example '"1"', and a UUID Idempotency-Key. Customer identity and
+        presentation addresses cannot change. Changing an uncommitted quoted purchase invalidates its old
+        quotes and requires a new quote. Accepted payment, cancelled and expired purchases cannot be changed.
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseSelectionInput'
+      responses:
+        '200':
+          description: Updated selection and isolated customer cart, with a new purchase version
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Purchase'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/confirmation/{order}/capabilities:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    post:
+      operationId: renewConfirmationCapability
+      security:
+        - ProjectCredential: []
+      description:
+        Partner-server-only renewal after authoritative order confirmation, including expired selection
+        windows and free orders. Requires current project credential and registered presentation addresses.
+        Issues a 600-second capability for confirmation reads and missing delivery submission only. It cannot
+        reopen selection, quoting, payment or transfer operations. The partner must authorize its own customer
+        before handing off the bearer. No browser credentials or cookies are accepted; no bearer is stored in
+        command results.
+      responses:
+        '201':
+          description: Confirmation-only capability issued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    required:
+                      - token
+                      - expires_at
+                    properties:
+                      token:
+                        type: string
+                      expires_at:
+                        type: string
+                        format: date-time
+        '409':
+          description: Order is not confirmed.
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/confirmation/{order}:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    get:
+      operationId: readPurchaseConfirmation
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      description:
+        Reads authoritative confirmation and issued add-on delivery requirements for this purchase,
+        including free orders. Returns no recipient details or ticket secrets. Partner frontends and the
+        official widget use the same operation. Requires current purchase capability authority and exact
+        registered origin for browser calls.
+      responses:
+        '200':
+          description: Purchase confirmation metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - order
+                      - confirmed
+                      - fulfilment_state
+                      - delivery_state
+                      - addons
+                    properties:
+                      summary:
+                        $ref: '#/components/schemas/ConfirmationSummary'
+                      purchase:
+                        type: string
+                        format: uuid
+                      order:
+                        type: string
+                        maxLength: 100
+                      confirmed:
+                        type: boolean
+                      payment_state:
+                        type: string
+                        enum:
+                          - awaiting_payment
+                          - confirmed
+                          - expired
+                          - cancelled
+                          - mismatch
+                          - manual_review
+                        description:
+                          Additive payment state for distinguishing terminal orders from pending confirmation. When
+                          present, confirmed is true exactly for confirmed payment.
+                      fulfilment_state:
+                        type: string
+                        enum:
+                          - pending
+                          - processing
+                          - partial
+                          - fulfilled
+                          - refund_required
+                          - failed
+                      delivery_state:
+                        type: string
+                        enum:
+                          - unavailable
+                          - details_required
+                          - complete
+                        description:
+                          Details are required for issued delivery items missing an address. Complete requires confirmed
+                          payment and fulfilled issuance with no missing details. Unavailable also covers
+                          unfinished issuance without a currently capturable delivery item; refresh
+                          confirmation while fulfilment is pending.
+                      addons:
+                        type: array
+                        maxItems: 100
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                            - name
+                            - quantity
+                            - method
+                            - delivery_details_required
+                          properties:
+                            name:
+                              type: string
+                              maxLength: 255
+                            quantity:
+                              type: integer
+                              minimum: 1
+                              maximum: 1000
+                            method:
+                              type: string
+                              enum:
+                                - collection
+                                - delivery
+                            delivery_details_required:
+                              type: boolean
+                            session:
+                              $ref: '#/components/schemas/BookedSession'
+                            current_session:
+                              $ref: '#/components/schemas/CurrentSession'
+                            collection_instructions:
+                              $ref: '#/components/schemas/CollectionInstructions'
+        '404':
+          description: Purchase order unavailable in the current project and environment.
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/delivery:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: capturePurchaseDelivery
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      description:
+        Saves missing physical-delivery details after authoritative order confirmation, including
+        zero-total orders. No Shows login. Exact purchase/project/customer/cart/quote binding is checked.
+        Collection items and saved addresses remain unchanged. Reuse the command identity on transport
+        retries. Official confirmation widget access is restricted to the configured Shows origin.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseDeliveryInput'
+      responses:
+        '200':
+          description:
+            Delivery details saved and event-scoped organiser email queued atomically. Idempotent replay
+            returns the original response.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - order
+                      - delivery_state
+                      - updated_items
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      order:
+                        type: string
+                        maxLength: 100
+                      delivery_state:
+                        type: string
+                        enum:
+                          - details_saved
+                      updated_items:
+                        type: integer
+                        minimum: 0
+                        maximum: 100
+        '409':
+          description:
+            Delivery is unavailable for an unconfirmed order or an order without outstanding delivery items,
+            or the command identity was reused with different content.
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/capabilities:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: renewPurchaseCapability
+      security:
+        - ProjectCredential: []
+      description:
+        Partner-server-only renewal with no query fields, Origin or Cookie headers. Send no body or an
+        empty JSON object. Returns a fresh capability, never the previous token. Tokens expire within 10
+        minutes or the purchase expiry, whichever is sooner, and are not buyer identity.
+      responses:
+        '201':
+          description:
+            Fresh purchase-scoped access. Earlier capabilities remain bounded by their expiry and current
+            credential authority.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchaseAccess'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/quotes:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: quotePurchase
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - currency
+                - method
+              properties:
+                currency:
+                  type: string
+                  pattern: ^[A-Z]{3}$
+                method:
+                  type: string
+                  enum:
+                    - manual
+                    - paystack
+                    - stripe
+      description:
+        Creates a durable draft using current canonical inventory, coupons, payment eligibility and
+        signed workspace commercial terms. No order or payment is created. A new command identity replaces the
+        previous unaccepted quote and releases its seat holds. Retrying the same identity returns its original
+        response, including its original expiry, and does not reactivate a replaced quote. Browser requests
+        require the purchase origin and quotes.create capability. Responses use Cache-Control no-store.
+      responses:
+        '200':
+          description:
+            Authoritative expiring quote. Minor-unit amounts are exact strings. Settlement amounts are NGN;
+            total_minor uses the selected charged currency. Foreign conversion charges are included in
+            total_minor. provider_fee_minor is an NGN payment-method charge, separate from workspace markup.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - reference
+                      - expires_at
+                      - currency
+                      - total_minor
+                      - settlement_currency
+                      - settlement_total_minor
+                      - discount_minor
+                      - markup_minor
+                      - provider_fee_minor
+                      - method
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      reference:
+                        type: string
+                        format: uuid
+                        description: Opaque quote reference.
+                      expires_at:
+                        type: string
+                        format: date-time
+                      currency:
+                        type: string
+                        pattern: ^[A-Z]{3}$
+                      settlement_currency:
+                        type: string
+                        enum:
+                          - NGN
+                      method:
+                        type: string
+                        enum:
+                          - manual
+                          - paystack
+                          - stripe
+                      total_minor:
+                        type: string
+                        pattern: ^(0|[1-9][0-9]{0,18})$
+                      settlement_total_minor:
+                        type: string
+                        pattern: ^(0|[1-9][0-9]{0,18})$
+                      discount_minor:
+                        type: string
+                        pattern: ^(0|[1-9][0-9]{0,18})$
+                      markup_minor:
+                        type: string
+                        pattern: ^(0|[1-9][0-9]{0,18})$
+                      provider_fee_minor:
+                        type: string
+                        pattern: ^(0|[1-9][0-9]{0,18})$
+        '409':
+          description: Purchase closed or command identity reused for another request.
+        '422':
+          description:
+            Card amount exceeds the configured maximum, insufficient stock, purchase limit or unavailable
+            event. card_limit_exceeded includes currency, maximum_minor and bank_transfer_available in
+            error.fields. insufficient_stock includes available_quantity, requested_quantity and kind (ticket
+            or addon). Checkout review codes include cart_empty, invalid_cart_item, item_missing,
+            item_unavailable, event_unavailable, event_booking_disabled, event_past, purchase_limit,
+            seat_selection_required, seat_quantity_mismatch, seat_unavailable and addon_fulfilment_required.
+            Coupon codes include coupon_invalid_or_ambiguous, coupon_invalid_code, coupon_not_found,
+            coupon_not_started, coupon_ended, coupon_used_up, coupon_buyer_limit, coupon_min_order,
+            coupon_no_discount, coupon_empty_cart, coupon_wrong_event, coupon_wrong_scope,
+            coupon_expiry_required, coupon_voucher_unavailable, coupon_balance_unavailable,
+            coupon_scope_unclassified, coupon_unavailable, coupon_stacking_not_allowed and multiple_event_coupons.
+            checkout_review_required asks the buyer to review the selection if no more specific code is available.
+            Review fields may include available_quantity, requested_quantity and item_type (ticket or uniform).
+            Field values are strings. Native cart and database identifiers are not returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payments/{order}:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+    get:
+      operationId: readPurchasePayment
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      description: Reads authoritative committed payment and fulfilment state through the exact
+        purchase/project/environment/customer/cart/accepted-quote relationship. Rechecks current credential
+        and owner-grant authority. Browser capabilities require the purchase origin and payments.read
+        permission; confirmation-only capabilities cannot poll payment. No cookies or Shows login. This
+        endpoint cannot collect or confirm payment, and returns no provider instructions, secrets or customer
+        details. Responses use Cache-Control no-store.
+      responses:
+        '200':
+          description:
+            Frozen charged currency and exact minor-unit total, including zero-total orders. An absent
+            payment attempt has null attempt_state.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchasePaymentStatus'
+        '404':
+          description: Purchase order unavailable in the current project and environment.
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payment-capabilities:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: issueOfficialPaymentAccess
+      security:
+        - ProjectCredential: []
+      description:
+        Partner server only. Authorize your own customer before issuing access. Returns a short-lived
+        token for the official Shows surface, not for the partner origin. An optional committed order permits
+        resuming payment and confirmation after selection expiry without granting new quote or order creation.
+        Current credential, product grant and registered addresses are checked. No cookies. Never place the
+        token in a URL or persistent browser storage. Official access carries current validated project
+        logo/primary colour; request and loader options cannot override branding.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                order:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '200':
+          description: POST the token to frame_url for embedding or hosted_url for full-page payment.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - token
+                      - expires_at
+                      - purchase
+                      - frame_url
+                      - hosted_url
+                      - api_origin
+                    properties:
+                      token:
+                        type: string
+                        maxLength: 8192
+                      expires_at:
+                        type: string
+                        format: date-time
+                      purchase:
+                        type: string
+                        format: uuid
+                      frame_url:
+                        type: string
+                        format: uri
+                      hosted_url:
+                        type: string
+                        format: uri
+                      api_origin:
+                        type: string
+                        format: uri
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/confirmation-capabilities:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: issueOfficialConfirmationAccess
+      security:
+        - ProjectCredential: []
+      description:
+        Partner server only. Authorize the customer before issuing access to an existing purchase/order.
+        The short-lived bearer is restricted to the configured Shows origin and only confirmation reads,
+        canonical delivery country reads and post-confirmation address submission. Pending, confirmed and
+        terminal committed payments are supported after selection expiry. No payment, quote, transfer or
+        selection actions are permitted. Tokens are submitted by POST, never in URLs or persistent browser
+        storage. Current validated project logo/primary colour is included in the signed handoff.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - order
+              properties:
+                order:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '200':
+          description: POST the token and order to frame_url for embedding or hosted_url for full-page confirmation.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - token
+                      - expires_at
+                      - purchase
+                      - frame_url
+                      - hosted_url
+                      - api_origin
+                    properties:
+                      token:
+                        type: string
+                        maxLength: 8192
+                      expires_at:
+                        type: string
+                        format: date-time
+                      purchase:
+                        type: string
+                        format: uuid
+                      frame_url:
+                        type: string
+                        format: uri
+                      hosted_url:
+                        type: string
+                        format: uri
+                      api_origin:
+                        type: string
+                        format: uri
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/delivery-options:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    get:
+      operationId: readConfirmationDeliveryOptions
+      security:
+        - ProjectCredential: []
+        - PaymentCapability: []
+      description:
+        Reads canonical delivery country choices for a bound purchase. Official confirmation widget
+        access requires the exact Shows origin. This route returns no payment settings, provider instructions
+        or customer data.
+      responses:
+        '200':
+          description: Canonical location choices used by the shared delivery validator.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - delivery_countries
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      delivery_countries:
+                        $ref: '#/components/schemas/PurchasePaymentOptions/properties/delivery_countries'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payment-options:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    get:
+      operationId: readOfficialPaymentOptions
+      security:
+        - ProjectCredential: []
+        - PaymentCapability: []
+      description:
+        Purchase-bound canonical payment settings and delivery country choices. An official browser token
+        requires the exact Shows origin. Normal storefront and confirmation-only capabilities cannot read this
+        route. Quotes recheck method availability.
+      responses:
+        '200':
+          description: Payment metadata without provider secrets or bank instructions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchasePaymentOptions'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payments/{order}/simulate:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+    post:
+      operationId: simulateSandboxPayment
+      security:
+        - ProjectCredential: []
+        - PaymentCapability: []
+      description:
+        Sandbox purchases:write with a server credential or an official sandbox payment capability at its
+        signed Shows origin. Simulates confirmed or failed on a frozen canonical payment attempt using the
+        existing payment and fulfilment commands. Live, storefront and confirmation capabilities are denied.
+        No posted amount, currency, provider, payment ID or customer identity is accepted. Retry with the same
+        Idempotency-Key and body after an unknown outcome. Real provider transports are disabled in sandbox.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - outcome
+              properties:
+                outcome:
+                  type: string
+                  enum:
+                    - confirmed
+                    - failed
+                    - pending
+                    - cancelled
+                    - expired
+      responses:
+        '200':
+          description:
+            Frozen charged currency and exact minor-unit total, including zero-total orders. An absent
+            payment attempt has null attempt_state.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchasePaymentStatus'
+        '404':
+          description: Purchase order unavailable in the current project and environment.
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payments/{order}/action:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 100
+    post:
+      operationId: prepareOfficialPaymentAction
+      security:
+        - PaymentCapability: []
+      description:
+        Official Shows payment interface only. A project credential cannot retrieve provider actions or
+        manual payment instructions; it must obtain official payment access through the handoff endpoint. The
+        payment capability and exact official surface origin are required. Initiates or recovers the committed
+        provider attempt after the signed command commits, using the existing product adapters. Returns an
+        approved provider redirect or current manual instructions in live, and a simulation action in sandbox.
+        Partners cannot post payment confirmation. Closed or confirmed payments return action type none.
+      parameters:
+        - name: Origin
+          in: header
+          required: true
+          description: Exact official Shows surface origin encoded in the payment capability.
+          schema:
+            type: string
+            format: uri
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              maxProperties: 0
+      responses:
+        '200':
+          description: Committed state and bounded provider action.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchasePaymentAction'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/payments:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: initiatePayment
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - quote
+              properties:
+                quote:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Accepted immutable quote and committed payment state. Retrieve the official action separately.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                additionalProperties: false
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PurchasePaymentCreated'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/manual-report:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: reportManualTransfer
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - order
+              properties:
+                order:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '200':
+          description:
+            Checking state, or confirmed if Shows has already verified the payment. Reporting never confirms
+            a payment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - order
+                      - state
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      order:
+                        type: string
+                        minLength: 1
+                        maxLength: 100
+                      state:
+                        type: string
+                        enum:
+                          - checking
+                          - confirmed
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/purchases/{purchase}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - $ref: '#/components/parameters/Purchase'
+    post:
+      operationId: cancelPurchase
+      security:
+        - ProjectCredential: []
+        - PurchaseCapability: []
+        - PaymentCapability: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - order
+              properties:
+                order:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '200':
+          description: Authoritative cancellation; confirmed payments cannot be reversed by this action.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - purchase
+                      - order
+                      - state
+                    properties:
+                      purchase:
+                        type: string
+                        format: uuid
+                      order:
+                        type: string
+                        minLength: 1
+                        maxLength: 100
+                      state:
+                        type: string
+                        enum:
+                          - cancelled
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/earnings:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: getEarningsSummary
+      description:
+        Server-only orders:read. Exact NGN allocations and linked reversals for accepted external orders
+        attributed to the current workspace, project, environment and owner grant. Captured allocations are
+        not wallet credits or withdrawable balances. No pagination; optional submission range uses the same
+        UTC boundaries as order listing.
+      parameters:
+        - name: submitted_after
+          in: query
+          description:
+            Inclusive submission lower bound. Explicit UTC offset and whole seconds required; normalized to
+            UTC.
+          schema:
+            type: string
+            format: date-time
+        - name: submitted_before
+          in: query
+          description:
+            Exclusive submission upper bound. Explicit UTC offset and whole seconds required. Must follow
+            submitted_after when both are supplied.
+          schema:
+            type: string
+            format: date-time
+        - name: q
+          in: query
+          description: Literal case-insensitive search on reference, customer, event and item.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: event
+          in: query
+          description: Exact public event reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: customer
+          in: query
+          description: Exact public customer reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '200':
+          description: Exact attributed earnings summary. Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PartnerEarningsSummary'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/orders:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: listOrders
+      description:
+        Server-only orders:read. Attributed typed external orders with customer contact, accepted event
+        and item names, quantities, exact earnings and ticket status. Ascending by default or order=newest.
+        Each page rechecks current project and organisation authority. Cursors are positions, not access
+        capabilities.
+      parameters:
+        - name: submitted_after
+          in: query
+          description:
+            Inclusive submission lower bound. Explicit UTC offset and whole seconds required; normalized to
+            UTC. Keep the same filters when continuing a cursor.
+          schema:
+            type: string
+            format: date-time
+        - name: submitted_before
+          in: query
+          description:
+            Exclusive submission upper bound. Explicit UTC offset and whole seconds required. Must follow
+            submitted_after when both are supplied.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          description: oldest (default) or newest first. Keep the same value when continuing a cursor.
+          schema:
+            type: string
+            enum:
+              - oldest
+              - newest
+            default: oldest
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+        - name: q
+          in: query
+          description: Literal case-insensitive search on reference, customer, event and item.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: event
+          in: query
+          description: Exact public event reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: customer
+          in: query
+          description: Exact public customer reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '200':
+          description: Bounded attributed order page. Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - items
+                      - next_cursor
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 50
+                        items:
+                          $ref: '#/components/schemas/PartnerOrder'
+                      next_cursor:
+                        type: string
+                        nullable: true
+                        maxLength: 2048
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/orders/{order}:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    get:
+      operationId: getOrder
+      description:
+        Server-only orders:read. Current attribution and accepted quote checks apply even after purchase
+        expiry. Includes the accepted contact snapshot, captured order items, confirmation state and saved
+        physical delivery details. No provider tokens, QR secrets or raw numeric database identities.
+      responses:
+        '200':
+          description: Attributed order details. Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PartnerOrderDetail'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/orders/{order}/issued-items:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    get:
+      operationId: listIssuedOrderItems
+      description:
+        Server-only orders:read. Canonical issued ticket and add-on records attributed to this order,
+        workspace, project and environment. References do not grant access, download, scanner or mutation
+        authority. Cancelled and refunded issued records remain inspectable. No attendee contacts, QR payloads
+        or raw numeric identities.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+      responses:
+        '200':
+          description:
+            Bounded issued-record page. Cache-Control no-store. Tickets precede add-ons, with stable
+            issued-record ordering within each kind.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PartnerIssuedItemPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/orders/{order}/history:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+      - name: order
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+    get:
+      operationId: listOrderHistory
+      description:
+        Server-only orders:read. Canonical transitions in ascending aggregate version, using the same
+        public event projection as webhooks. Every page checks current order attribution and owner authority.
+        Internal actors, reasons, metadata, contacts and provider values are excluded. Event IDs and versions
+        are stable across history and webhook reads; gaps in the global version sequence are normal.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+      responses:
+        '200':
+          description:
+            Bounded canonical history page. Cache-Control no-store. No synthetic state changes or inferred
+            timestamps.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PartnerOrderHistoryPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/sales/groups:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: listSalesGroups
+      description:
+        Server-only orders:read. Counts paid orders and their quantities by event or external customer
+        reference. Earnings use immutable NGN allocations and linked reversals. Unpaid orders have zero
+        captured earnings. A customer reference is scoped to this project and environment. Different charged
+        currencies are never summed.
+      parameters:
+        - name: group
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - event
+              - customer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+        - name: q
+          in: query
+          description: Literal case-insensitive search on reference, customer, event and item.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: event
+          in: query
+          description: Exact public event reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: customer
+          in: query
+          description: Exact public customer reference.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+        - name: submitted_after
+          in: query
+          description:
+            Inclusive submission lower bound. Explicit UTC offset and whole seconds required; normalized to
+            UTC. Keep the same filters when continuing a cursor.
+          schema:
+            type: string
+            format: date-time
+        - name: submitted_before
+          in: query
+          description:
+            Exclusive submission upper bound. Explicit UTC offset and whole seconds required. Must follow
+            submitted_after when both are supplied.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Authorised report. Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SalesGroupPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /products/{product}/earnings/statement:
+    parameters:
+      - $ref: '#/components/parameters/Product'
+    get:
+      operationId: getEarningStatement
+      description: Server-only orders:read. Calendar financial activity in Africa/Lagos. Credits use
+        commissionincome creation time; reversals use recorded allocation time, including refunds of orders
+        from earlier months. Opening and closing figures are cumulative net earnings, not wallet balances.
+        Withdrawals are excluded. The first page freezes a recorded-at cutoff in the context-bound cursor.
+        Keep the same month and authority for every page.
+      parameters:
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+          description: Nigeria calendar month from 2000-01 through 9998-12.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 2048
+            pattern: ^[A-Za-z0-9_-]+$
+      responses:
+        '200':
+          description: Authorised report. Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/EarningStatement'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    ProjectCredential:
+      type: http
+      scheme: bearer
+      bearerFormat: public-id.secret
+    PurchaseCapability:
+      type: http
+      scheme: bearer
+      bearerFormat: purchase-capability
+    PaymentCapability:
+      type: http
+      scheme: bearer
+      bearerFormat: shows-payment-capability+jwt
+  parameters:
+    Product:
+      name: product
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-z][a-z0-9-]{0,63}$
+    Purchase:
+      name: purchase
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Quoted current purchase version, between 1 and 18446744073709551615.
+      schema:
+        type: string
+        pattern: ^"[1-9][0-9]{0,19}"$
+  responses:
+    Error:
+      description: Stable error code, safe localized message, field errors and correlation identity
+      headers:
+        X-Request-ID:
+          description: Server-generated request ID, also returned on successful responses. Use it to find the request in the project's Usage log.
+          schema:
+            type: string
+            format: uuid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    PaymentEstimates:
+      type: object
+      additionalProperties: false
+      required:
+        - purchase
+        - version
+        - currency
+        - settlement_currency
+        - settlement_subtotal_minor
+        - discount_minor
+        - markup_minor
+        - checked_at
+        - methods
+      properties:
+        purchase:
+          type: string
+          format: uuid
+        version:
+          type: string
+          pattern: ^[1-9][0-9]{0,19}$
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        settlement_currency:
+          type: string
+          enum:
+            - NGN
+        settlement_subtotal_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        discount_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        markup_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        checked_at:
+          type: string
+          format: date-time
+        methods:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - method
+              - available
+              - unavailable_reason
+              - subtotal_minor
+              - fee_minor
+              - total_minor
+            properties:
+              method:
+                type: string
+                enum:
+                  - manual
+                  - paystack
+                  - stripe
+              available:
+                type: boolean
+              unavailable_reason:
+                type: string
+                nullable: true
+                enum:
+                  - payment_mode
+                  - manual_account
+                  - manual_window
+                  - card_limit
+                  - null
+              subtotal_minor:
+                type: string
+                nullable: true
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              fee_minor:
+                type: string
+                nullable: true
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              total_minor:
+                type: string
+                nullable: true
+                pattern: ^(0|[1-9][0-9]{0,18})$
+    PurchasePaymentOptions:
+      type: object
+      additionalProperties: false
+      required:
+        - purchase
+        - delivery_countries
+        - base_currency
+        - settlement_currency
+        - currencies
+        - foreign_currency_enabled
+        - payment_configuration
+      properties:
+        summary:
+          description: Event and item names and quantities. Committed orders use accepted snapshots.
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - event_name
+              - name
+              - kind
+              - quantity
+            properties:
+              session:
+                $ref: '#/components/schemas/BookedSession'
+              current_session:
+                $ref: '#/components/schemas/CurrentSession'
+              event_name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+        purchase:
+          type: string
+          format: uuid
+        delivery_countries:
+          type: array
+          minItems: 1
+          maxItems: 300
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+        base_currency:
+          $ref: '#/components/schemas/ProductMetadata/properties/base_currency'
+        settlement_currency:
+          $ref: '#/components/schemas/ProductMetadata/properties/settlement_currency'
+        currencies:
+          $ref: '#/components/schemas/ProductMetadata/properties/currencies'
+        foreign_currency_enabled:
+          $ref: '#/components/schemas/ProductMetadata/properties/foreign_currency_enabled'
+        payment_configuration:
+          $ref: '#/components/schemas/ProductMetadata/properties/payment_configuration'
+    PurchasePaymentStatus:
+      type: object
+      additionalProperties: false
+      required:
+        - purchase
+        - order
+        - payment_state
+        - fulfilment_state
+        - checkout_state
+        - attempt_state
+        - currency
+        - scale
+        - total_minor
+      properties:
+        purchase:
+          type: string
+          format: uuid
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        payment_state:
+          type: string
+          enum:
+            - awaiting_payment
+            - confirmed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+        fulfilment_state:
+          type: string
+          enum:
+            - pending
+            - processing
+            - partial
+            - fulfilled
+            - refund_required
+            - failed
+        checkout_state:
+          type: string
+          enum:
+            - open
+            - order_created
+            - rejected
+            - expired
+            - payment_pending
+            - cancelled
+            - completed
+            - payment_attempt_failed
+            - completed_late
+            - paid_after_cancellation
+        attempt_state:
+          type: string
+          nullable: true
+          enum:
+            - created
+            - provider_pending
+            - confirmed
+            - failed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+            - null
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        total_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+          description:
+            Exact nonnegative integer no greater than 9223372036854775807. Do not parse as a floating-point
+            number.
+    PurchasePaymentCreated:
+      type: object
+      additionalProperties: false
+      required:
+        - purchase
+        - order
+        - payment_state
+        - fulfilment_state
+        - checkout_state
+        - attempt_state
+        - currency
+        - scale
+        - total_minor
+        - quote
+      properties:
+        purchase:
+          type: string
+          format: uuid
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        payment_state:
+          type: string
+          enum:
+            - awaiting_payment
+            - confirmed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+        fulfilment_state:
+          type: string
+          enum:
+            - pending
+            - processing
+            - partial
+            - fulfilled
+            - refund_required
+            - failed
+        checkout_state:
+          type: string
+          enum:
+            - open
+            - order_created
+            - rejected
+            - expired
+            - payment_pending
+            - cancelled
+            - completed
+            - payment_attempt_failed
+            - completed_late
+            - paid_after_cancellation
+        attempt_state:
+          type: string
+          nullable: true
+          enum:
+            - created
+            - provider_pending
+            - confirmed
+            - failed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+            - null
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        total_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        quote:
+          type: string
+          format: uuid
+    PurchasePaymentAction:
+      type: object
+      additionalProperties: false
+      required:
+        - purchase
+        - order
+        - payment_state
+        - fulfilment_state
+        - checkout_state
+        - attempt_state
+        - currency
+        - scale
+        - total_minor
+        - action
+      properties:
+        purchase:
+          type: string
+          format: uuid
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        payment_state:
+          type: string
+          enum:
+            - awaiting_payment
+            - confirmed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+        fulfilment_state:
+          type: string
+          enum:
+            - pending
+            - processing
+            - partial
+            - fulfilled
+            - refund_required
+            - failed
+        checkout_state:
+          type: string
+          enum:
+            - open
+            - order_created
+            - rejected
+            - expired
+            - payment_pending
+            - cancelled
+            - completed
+            - payment_attempt_failed
+            - completed_late
+            - paid_after_cancellation
+        attempt_state:
+          type: string
+          nullable: true
+          enum:
+            - created
+            - provider_pending
+            - confirmed
+            - failed
+            - expired
+            - cancelled
+            - mismatch
+            - manual_review
+            - null
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        total_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        action:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required:
+                - type
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - none
+            - type: object
+              additionalProperties: false
+              required:
+                - type
+                - provider
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - sandbox
+                provider:
+                  type: string
+                  enum:
+                    - manual
+                    - paystack
+                    - stripe
+            - type: object
+              additionalProperties: false
+              required:
+                - type
+                - url
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - redirect
+                url:
+                  type: string
+                  format: uri
+            - type: object
+              additionalProperties: false
+              required:
+                - type
+                - reference
+                - account
+                - ussd
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - manual
+                reference:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                account:
+                  type: object
+                  additionalProperties: false
+                  required:
+                    - bank_name
+                    - account_name
+                    - account_number
+                  properties:
+                    bank_name:
+                      type: string
+                      minLength: 1
+                      maxLength: 190
+                    account_name:
+                      type: string
+                      minLength: 1
+                      maxLength: 190
+                    account_number:
+                      type: string
+                      pattern: ^[0-9]+$
+                      maxLength: 50
+                ussd:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - bank_label
+                      - button_label
+                      - code
+                    properties:
+                      bank_label:
+                        type: string
+                        minLength: 1
+                        maxLength: 100
+                      button_label:
+                        type: string
+                        minLength: 1
+                        maxLength: 100
+                      code:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                        pattern: ^[0-9*#.]+$
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+        - correlation_id
+        - request_id
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        correlation_id:
+          type: string
+          format: uuid
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+    Money:
+      type: object
+      additionalProperties: false
+      required:
+        - currency
+        - scale
+        - minor
+      properties:
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]*)$
+    InventorySnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - event
+        - checked_at
+        - items
+        - next_cursor
+      properties:
+        session:
+          type: string
+          pattern: '^occ_[a-f0-9]{32}$'
+        session_revision:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+        event:
+          type: string
+          minLength: 1
+          maxLength: 200
+        checked_at:
+          type: string
+          format: date-time
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - reference
+              - kind
+              - name
+              - description
+              - price
+              - available_quantity
+              - purchase_limit
+              - fulfilment_method
+              - seating
+            properties:
+              reference:
+                type: string
+                pattern: ^(ticket|addon):[1-9][0-9]{0,9}$
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              description:
+                type: string
+                maxLength: 255
+              price:
+                $ref: '#/components/schemas/Money'
+              available_quantity:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+              purchase_limit:
+                type: integer
+                nullable: true
+                minimum: 1
+                maximum: 2147483647
+              fulfilment_method:
+                type: string
+                nullable: true
+                enum:
+                  - collection
+                  - delivery
+                  - null
+                description:
+                  Null for tickets. Add-ons require an organiser-selected collection or delivery method before
+                  Developer sales.
+              collection_instructions:
+                $ref: '#/components/schemas/CollectionInstructions'
+              seating:
+                type: object
+                nullable: true
+                additionalProperties: false
+                required:
+                  - rows
+                  - seats_per_row
+                  - naming
+                  - selection_allowed
+                properties:
+                  rows:
+                    type: integer
+                    minimum: 1
+                    maximum: 65535
+                  seats_per_row:
+                    type: integer
+                    minimum: 1
+                    maximum: 65535
+                  naming:
+                    type: string
+                    enum:
+                      - Alpha
+                      - Numeric
+                  selection_allowed:
+                    type: boolean
+    SeatSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - event
+        - inventory
+        - checked_at
+        - items
+        - next_cursor
+      properties:
+        session:
+          type: string
+          pattern: '^occ_[a-f0-9]{32}$'
+        session_revision:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+        event:
+          type: string
+          minLength: 1
+          maxLength: 200
+        inventory:
+          type: string
+          pattern: ^ticket:[1-9][0-9]{0,9}$
+        checked_at:
+          type: string
+          format: date-time
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+        items:
+          type: array
+          maxItems: 250
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - label
+              - row
+              - seat
+              - available
+            properties:
+              label:
+                type: string
+                minLength: 1
+                maxLength: 20
+              row:
+                type: integer
+                minimum: 0
+                maximum: 65535
+              seat:
+                type: integer
+                minimum: 0
+                maximum: 65535
+              available:
+                type: boolean
+    ProductMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - base_currency
+        - settlement_currency
+        - currencies
+        - foreign_currency_enabled
+        - payment_configuration
+      properties:
+        base_currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        settlement_currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        foreign_currency_enabled:
+          type: boolean
+        payment_configuration:
+          type: object
+          additionalProperties: false
+          description:
+            Public canonical payment settings for presentation, not a guarantee that a purchase can use a
+            method. Quote creation must recheck current amount-dependent limits, configured methods, manual
+            window rules, accounts and currency. Fees and limits are exact settlement-currency minor-unit
+            strings. No provider secrets or bank account details.
+          required:
+            - currency
+            - mode
+            - card_max_minor
+            - card_fee_minor
+            - manual_fee_minor
+            - manual_account_available
+            - manual_window
+          properties:
+            currency:
+              type: string
+              pattern: ^[A-Z]{3}$
+            mode:
+              type: string
+              enum:
+                - hybrid
+                - manual_only
+                - card_only
+            card_max_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            card_fee_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            manual_fee_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            manual_account_available:
+              type: boolean
+            manual_window:
+              type: object
+              additionalProperties: false
+              required:
+                - enabled
+                - start
+                - end
+                - timezone
+              properties:
+                enabled:
+                  type: boolean
+                start:
+                  type: string
+                  pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+                end:
+                  type: string
+                  pattern: ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$
+                timezone:
+                  type: string
+                  enum:
+                    - Africa/Lagos
+        currencies:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - symbol
+              - decimals
+              - display
+            properties:
+              code:
+                type: string
+                pattern: ^[A-Z]{3}$
+              symbol:
+                type: string
+                minLength: 1
+                maxLength: 24
+              decimals:
+                type: integer
+                minimum: 0
+                maximum: 3
+              display:
+                type: string
+                enum:
+                  - symbol
+                  - code
+    DiscoveredEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - name
+        - category
+        - status
+        - starts_at
+        - ends_at
+        - sales_end_at
+        - updated_at
+        - duration
+        - event_type
+        - description
+        - description_truncated
+        - organiser_name
+        - image_urls
+        - availability
+        - price_from
+        - display_price_from
+        - currency
+        - location
+        - page_url
+        - image_url
+      properties:
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 200
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        category:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          type: string
+          enum:
+            - Active
+            - Private
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+          description: Canonical www event end including its duration
+        sales_end_at:
+          type: string
+          format: date-time
+          description:
+            Equals ends_at. Sales remain open while the event is ongoing and close at its calculated end
+            time. Availability can end earlier when stock is exhausted or the event is withdrawn.
+        updated_at:
+          type: string
+          format: date-time
+          description: Last catalogue or inventory change, including clock-driven hold expiry
+        duration:
+          type: string
+          maxLength: 200
+        event_type:
+          type: string
+          enum:
+            - venue
+            - online
+        description:
+          type: string
+          maxLength: 65535
+          description: Public plain text; list summaries are limited to 1000 characters and details to 65535 UTF-8 bytes
+        description_truncated:
+          type: boolean
+        organiser_name:
+          type: string
+          minLength: 1
+          maxLength: 255
+        image_urls:
+          type: array
+          maxItems: 5
+          uniqueItems: true
+          items:
+            type: string
+            format: uri
+            maxLength: 4096
+        availability:
+          type: string
+          enum:
+            - on_sale
+            - sold_out
+            - not_on_sale
+        price_from:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+            - currency
+            - scale
+            - minor
+          description:
+            Lowest currently buyable ticket price in native currency. Null when no ticket can be bought.
+            Excludes checkout fees and agency earnings.
+          properties:
+            currency:
+              type: string
+              pattern: ^[A-Z]{3}$
+            scale:
+              type: integer
+              minimum: 0
+              maximum: 3
+            minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+        display_price_from:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+            - currency
+            - scale
+            - minor
+          description:
+            Indicative conversion using www raw display rates. Null unless display_currency is supplied and
+            an offer exists. A checkout quote determines the actual charge.
+          properties:
+            currency:
+              type: string
+              pattern: ^[A-Z]{3}$
+            scale:
+              type: integer
+              minimum: 0
+              maximum: 3
+            minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+        paid_price_from:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+            - currency
+            - scale
+            - minor
+          description:
+            Lowest currently buyable paid ticket price in native currency. Null when no paid ticket is available.
+            Excludes checkout fees and agency earnings.
+          properties:
+            currency:
+              type: string
+              pattern: ^[A-Z]{3}$
+            scale:
+              type: integer
+              minimum: 0
+              maximum: 3
+            minor:
+              type: string
+              pattern: ^[1-9][0-9]{0,18}$
+        display_paid_price_from:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+            - currency
+            - scale
+            - minor
+          description:
+            Indicative conversion using www raw display rates. Null unless display_currency is supplied and
+            a paid ticket is available. A checkout quote determines the actual charge.
+          properties:
+            currency:
+              type: string
+              pattern: ^[A-Z]{3}$
+            scale:
+              type: integer
+              minimum: 0
+              maximum: 3
+            minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        location:
+          type: object
+          additionalProperties: false
+          required:
+            - venue
+            - address
+            - city
+            - state
+            - country
+          properties:
+            venue:
+              type: string
+              maxLength: 200
+            address:
+              type: string
+              maxLength: 550
+            city:
+              type: string
+              maxLength: 200
+            state:
+              type: string
+              maxLength: 200
+            country:
+              type: string
+              maxLength: 200
+        page_url:
+          type: string
+          format: uri
+          nullable: true
+          maxLength: 4096
+        image_url:
+          type: string
+          format: uri
+          nullable: true
+          maxLength: 4096
+    PartnerPurchaseRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - environment
+        - state
+        - version
+        - expires_at
+        - customer_bound
+        - item_count
+      properties:
+        reference:
+          type: string
+          format: uuid
+        environment:
+          type: string
+          enum:
+            - live
+            - sandbox
+        state:
+          $ref: '#/components/schemas/Purchase/properties/state'
+        version:
+          $ref: '#/components/schemas/Purchase/properties/version'
+        expires_at:
+          $ref: '#/components/schemas/Purchase/properties/expires_at'
+        customer_bound:
+          type: boolean
+        item_count:
+          type: integer
+          minimum: 1
+          maximum: 100
+        record:
+          $ref: '#/components/schemas/SalesRecord'
+        created_at:
+          type: string
+          format: date-time
+    PartnerPurchasePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - next_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PartnerPurchaseRecord'
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+    PartnerOrderHistoryPage:
+      type: object
+      additionalProperties: false
+      required:
+        - order
+        - purchase
+        - items
+        - next_cursor
+      properties:
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        purchase:
+          type: string
+          format: uuid
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/OrderTransitionEvent'
+    WebhookTestEvent:
+      type: object
+      additionalProperties: false
+      description:
+        Sent once by "Send test" in the portal, signed like an order event. Acknowledge it with any 2xx
+        response and apply no business effect. It is not recorded as a delivery.
+      required:
+        - id
+        - type
+        - schema_version
+        - environment
+        - project
+        - occurred_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - webhook.test
+        schema_version:
+          type: integer
+          enum:
+            - 1
+        environment:
+          type: string
+          enum:
+            - live
+            - sandbox
+        project:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$
+    OrderTransitionEvent:
+      description: Historical order transition returned by the order-history API, including refund transitions. Current webhook notifications use OrderTransitionWebhook or refund.updated instead.
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - schema_version
+        - source
+        - product
+        - environment
+        - workspace
+        - project
+        - occurred_at
+        - aggregate
+        - data
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+            - order.transitioned
+        schema_version:
+          type: integer
+          enum:
+            - 1
+        source:
+          type: string
+          enum:
+            - www-ticketing
+        product:
+          type: string
+          enum:
+            - ticketing
+        environment:
+          type: string
+          enum:
+            - live
+            - sandbox
+        workspace:
+          type: string
+          format: uuid
+        project:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+          pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$
+        aggregate:
+          type: object
+          additionalProperties: false
+          required:
+            - type
+            - reference
+            - version
+          properties:
+            type:
+              type: string
+              enum:
+                - order
+            reference:
+              type: string
+              minLength: 1
+              maxLength: 100
+            version:
+              type: string
+              pattern: ^[1-9][0-9]{0,18}$
+              description: Exact canonical version, at most 9223372036854775807. Keep as a string.
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - purchase
+            - entity
+            - dimension
+            - previous_state
+            - state
+          properties:
+            purchase:
+              type: string
+              format: uuid
+            entity:
+              type: string
+              enum:
+                - order
+                - order_event
+                - payment
+                - refund_request
+                - checkout_attempt
+            dimension:
+              type: string
+              enum:
+                - payment
+                - fulfilment
+                - refund
+                - checkout
+              description:
+                Order changes use payment or fulfilment; event bookings use fulfilment; payments use payment;
+                refund requests use refund; checkout attempts use checkout.
+            previous_state:
+              type: string
+              nullable: true
+              pattern: ^[a-z][a-z0-9_]{0,31}$
+            state:
+              type: string
+              pattern: ^[a-z][a-z0-9_]{0,31}$
+    PartnerIssuedItemPage:
+      type: object
+      additionalProperties: false
+      required:
+        - order
+        - purchase
+        - items
+        - next_cursor
+      properties:
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        purchase:
+          type: string
+          format: uuid
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - kind
+              - reference
+              - name
+              - quantity
+              - status
+              - seat
+              - fulfilment_method
+            properties:
+              session:
+                $ref: '#/components/schemas/BookedSession'
+              current_session:
+                $ref: '#/components/schemas/CurrentSession'
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              reference:
+                type: string
+                minLength: 1
+                maxLength: 255
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+                description: Tickets have quantity one; an add-on reference identifies its issued quantity batch.
+              status:
+                type: string
+                minLength: 1
+                maxLength: 100
+              seat:
+                type: string
+                nullable: true
+                maxLength: 20
+                description: Null for unseated tickets and add-ons.
+              fulfilment_method:
+                type: string
+                nullable: true
+                enum:
+                  - collection
+                  - delivery
+                  - null
+                description: Null for tickets.
+              collection_instructions:
+                $ref: '#/components/schemas/CollectionInstructions'
+              downloaded:
+                type: boolean
+              checked_in:
+                type: boolean
+    EventSessionPage:
+      type: object
+      additionalProperties: false
+      required: [event, schedule_revision, page, pages, next_page, items]
+      properties:
+        event:
+          type: string
+          maxLength: 200
+        schedule_revision:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+        page:
+          type: integer
+          minimum: 1
+          maximum: 50000
+        pages:
+          type: integer
+          minimum: 0
+          maximum: 50000
+        next_page:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 50000
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [reference, revision, starts_at, ends_at, timezone, sales_open, location]
+            properties:
+              reference:
+                type: string
+                pattern: '^occ_[a-f0-9]{32}$'
+              revision:
+                type: integer
+                minimum: 1
+                maximum: 4294967295
+              starts_at:
+                type: string
+                format: date-time
+              ends_at:
+                type: string
+                format: date-time
+              timezone:
+                type: string
+                minLength: 1
+                maxLength: 100
+              sales_open:
+                type: boolean
+              location:
+                type: object
+                additionalProperties: false
+                required: [venue, city, state, country]
+                properties:
+                  venue:
+                    type: string
+                    maxLength: 1000
+                  city:
+                    type: string
+                    maxLength: 1000
+                  state:
+                    type: string
+                    maxLength: 1000
+                  country:
+                    type: string
+                    maxLength: 1000
+    ConfirmationSummary:
+      type: array
+      maxItems: 100
+      description: Accepted order items and booked dates, including tickets before issuance. Empty when no item evidence is retained.
+      items:
+        $ref: '#/components/schemas/PurchasePaymentOptions/properties/summary/items'
+    CurrentSession:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Current published timing and lifecycle for the same accepted session. Null means current schedule evidence is unavailable. Pending proposals are excluded.
+      required: [reference, revision, timezone, starts_at, ends_at, state]
+      properties:
+        reference:
+          type: string
+          pattern: '^occ_[a-f0-9]{32}$'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 100
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [scheduled, cancelled, ended, archived]
+    BookedSession:
+      type: object
+      nullable: true
+      additionalProperties: false
+      description: Accepted session timing. Null when no session snapshot was retained. Never replaced with current event dates.
+      required: [reference, revision, timezone, starts_at, ends_at]
+      properties:
+        reference:
+          type: string
+          pattern: '^occ_[a-f0-9]{32}$'
+        revision:
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+        timezone:
+          type: string
+          minLength: 1
+          maxLength: 100
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+    CollectionInstructions:
+      type: string
+      nullable: true
+      maxLength: 1000
+      description:
+        Organiser instructions captured for collection add-ons. Null for tickets and delivery items.
+        Historical bookings are not backfilled.
+    EarningPayoutProgress:
+      type: object
+      additionalProperties: false
+      description:
+        Counts of this order's earning allocations by canonical www payout state. At most 100 allocations
+        in total. Paid records retain historical payout evidence after a later reversal. Awaiting payout does
+        not assert account-wide withdrawal eligibility.
+      required:
+        - awaiting_accounting
+        - held
+        - awaiting_payout
+        - processing
+        - paid
+        - reversed
+      properties:
+        awaiting_accounting:
+          type: integer
+          minimum: 0
+          maximum: 100
+        held:
+          type: integer
+          minimum: 0
+          maximum: 100
+        awaiting_payout:
+          type: integer
+          minimum: 0
+          maximum: 100
+        processing:
+          type: integer
+          minimum: 0
+          maximum: 100
+        paid:
+          type: integer
+          minimum: 0
+          maximum: 100
+        reversed:
+          type: integer
+          minimum: 0
+          maximum: 100
+    PartnerEarningsSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - workspace
+        - project
+        - environment
+        - submitted_after
+        - submitted_before
+        - orders
+        - currency
+        - scale
+        - captured_minor
+        - reversed_minor
+        - net_minor
+      properties:
+        workspace:
+          type: string
+          format: uuid
+        project:
+          type: string
+          format: uuid
+        environment:
+          type: string
+          enum:
+            - live
+            - sandbox
+        submitted_after:
+          type: string
+          format: date-time
+          nullable: true
+        submitted_before:
+          type: string
+          format: date-time
+          nullable: true
+        orders:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+          description: Number of attributed paid orders, including paid orders without an earning allocation. Orders awaiting payment are not counted.
+        currency:
+          type: string
+          enum:
+            - NGN
+        scale:
+          type: integer
+          enum:
+            - 2
+        captured_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        reversed_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        net_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+          description: Captured minus reversed allocations. Not an available balance.
+    PartnerOrder:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - purchase
+        - submitted_at
+        - payment_state
+        - fulfilment_state
+        - refund_state
+        - currency
+        - scale
+        - total_minor
+        - refunded_minor
+      properties:
+        reference:
+          type: string
+          maxLength: 100
+        purchase:
+          type: string
+          format: uuid
+        submitted_at:
+          type: string
+          format: date-time
+        payment_state:
+          type: string
+          maxLength: 32
+        fulfilment_state:
+          type: string
+          maxLength: 32
+        refund_state:
+          type: string
+          nullable: true
+          maxLength: 32
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        total_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        refunded_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        record:
+          $ref: '#/components/schemas/SalesRecord'
+    PartnerOrderDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - purchase
+        - submitted_at
+        - payment_state
+        - fulfilment_state
+        - refund_state
+        - currency
+        - scale
+        - total_minor
+        - refunded_minor
+        - earnings
+        - customer
+        - confirmation
+        - items
+        - deliveries
+      properties:
+        reference:
+          type: string
+          maxLength: 100
+        purchase:
+          type: string
+          format: uuid
+        submitted_at:
+          type: string
+          format: date-time
+        payment_state:
+          type: string
+          maxLength: 32
+        fulfilment_state:
+          type: string
+          maxLength: 32
+        refund_state:
+          type: string
+          nullable: true
+          maxLength: 32
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+        scale:
+          type: integer
+          minimum: 0
+          maximum: 3
+        total_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        refunded_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        earnings:
+          type: object
+          nullable: true
+          additionalProperties: false
+          description:
+            Frozen order earnings and linked allocation reversals. Net is not a withdrawable wallet balance.
+            Null for orders without a Developer financial snapshot.
+          required:
+            - mode
+            - basis_points
+            - currency
+            - scale
+            - captured_minor
+            - reversed_minor
+            - net_minor
+            - payout
+          properties:
+            payout:
+              $ref: '#/components/schemas/EarningPayoutProgress'
+            mode:
+              type: string
+              enum:
+                - none
+                - commission
+                - markup
+            basis_points:
+              type: integer
+              minimum: 0
+              maximum: 10000
+            currency:
+              type: string
+              enum:
+                - NGN
+            scale:
+              type: integer
+              enum:
+                - 2
+            captured_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            reversed_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            net_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+        customer:
+          $ref: '#/components/schemas/PartnerCustomerInput'
+        confirmation:
+          type: object
+          additionalProperties: false
+          required:
+            - purchase
+            - order
+            - confirmed
+            - payment_state
+            - fulfilment_state
+            - delivery_state
+            - addons
+          properties:
+            summary:
+              $ref: '#/components/schemas/ConfirmationSummary'
+            purchase:
+              type: string
+              format: uuid
+            order:
+              type: string
+              maxLength: 100
+            confirmed:
+              type: boolean
+            payment_state:
+              type: string
+              maxLength: 32
+            fulfilment_state:
+              type: string
+              maxLength: 32
+            delivery_state:
+              type: string
+              enum:
+                - unavailable
+                - details_required
+                - complete
+            addons:
+              type: array
+              maxItems: 100
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - name
+                  - quantity
+                  - method
+                  - delivery_details_required
+                properties:
+                  name:
+                    type: string
+                    maxLength: 255
+                  quantity:
+                    type: integer
+                    minimum: 1
+                    maximum: 1000
+                  method:
+                    type: string
+                    enum:
+                      - collection
+                      - delivery
+                  delivery_details_required:
+                    type: boolean
+                  session:
+                    $ref: '#/components/schemas/BookedSession'
+                  current_session:
+                    $ref: '#/components/schemas/CurrentSession'
+                  collection_instructions:
+                    $ref: '#/components/schemas/CollectionInstructions'
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - kind
+              - name
+              - quantity
+              - fulfilled_quantity
+              - refunded_quantity
+              - fulfilment_method
+            properties:
+              session:
+                $ref: '#/components/schemas/BookedSession'
+              current_session:
+                $ref: '#/components/schemas/CurrentSession'
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              name:
+                type: string
+                maxLength: 255
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+              fulfilled_quantity:
+                type: integer
+                minimum: 0
+                maximum: 1000
+              refunded_quantity:
+                type: integer
+                minimum: 0
+                maximum: 1000
+              fulfilment_method:
+                type: string
+                nullable: true
+                enum:
+                  - collection
+                  - delivery
+                  - null
+              collection_instructions:
+                $ref: '#/components/schemas/CollectionInstructions'
+        deliveries:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - name
+              - quantity
+              - details
+            properties:
+              name:
+                type: string
+                maxLength: 255
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+              details:
+                type: object
+                additionalProperties: false
+                required:
+                  - recipient_name
+                  - phone
+                  - address
+                  - country
+                  - state
+                  - city
+                  - postcode
+                  - notes
+                properties:
+                  recipient_name:
+                    type: string
+                    maxLength: 100
+                  phone:
+                    type: string
+                    maxLength: 100
+                  address:
+                    type: string
+                    maxLength: 255
+                  country:
+                    type: string
+                    maxLength: 100
+                  state:
+                    type: string
+                    maxLength: 100
+                  city:
+                    type: string
+                    maxLength: 100
+                  postcode:
+                    type: string
+                    maxLength: 32
+                  notes:
+                    type: string
+                    maxLength: 255
+        record:
+          $ref: '#/components/schemas/SalesRecord'
+    PartnerCustomerInput:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - first_name
+        - last_name
+        - email
+        - phone
+      description:
+        Partner-supplied contact details. Reference is scoped to workspace and environment. No Shows
+        account, email matching or email verification. UTF-8 byte limits apply to fields.
+      properties:
+        reference:
+          type: string
+          minLength: 1
+          maxLength: 200
+        first_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        last_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 190
+        phone:
+          type: string
+          minLength: 1
+          maxLength: 100
+    PurchaseInput:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - origin
+        - customer
+      properties:
+        customer:
+          $ref: '#/components/schemas/PartnerCustomerInput'
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - event
+              - inventory
+              - kind
+              - quantity
+            properties:
+              session:
+                type: string
+                pattern: '^occ_[a-f0-9]{32}$'
+                description: Required when an event has several bookable sessions. Omission must never choose another date silently.
+              session_revision:
+                type: integer
+                minimum: 1
+                maximum: 4294967295
+              event:
+                type: string
+                maxLength: 200
+              inventory:
+                type: string
+                maxLength: 17
+                pattern: ^(ticket|addon):[1-9][0-9]{0,9}$
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+              seats:
+                type: array
+                maxItems: 1000
+                uniqueItems: true
+                items:
+                  type: string
+                  maxLength: 100
+        coupon:
+          type: string
+          maxLength: 100
+          description: One coupon code per purchase. Use one general coupon or one applicable event coupon. Codes are revalidated when the purchase is prepared.
+        referral:
+          type: string
+          maxLength: 100
+        origin:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Exact registered HTTPS origin.
+        return_url:
+          type: string
+          format: uri
+          maxLength: 2048
+    PurchaseSelectionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - origin
+      properties:
+        items:
+          $ref: '#/components/schemas/PurchaseInput/properties/items'
+        origin:
+          $ref: '#/components/schemas/PurchaseInput/properties/origin'
+        return_url:
+          $ref: '#/components/schemas/PurchaseInput/properties/return_url'
+        coupon:
+          $ref: '#/components/schemas/PurchaseInput/properties/coupon'
+        referral:
+          $ref: '#/components/schemas/PurchaseInput/properties/referral'
+    PurchaseDeliveryInput:
+      type: object
+      additionalProperties: false
+      required:
+        - order
+        - delivery
+      properties:
+        order:
+          type: string
+          minLength: 1
+          maxLength: 100
+        delivery:
+          type: object
+          additionalProperties: false
+          required:
+            - recipient_name
+            - phone
+            - address
+            - country
+            - state
+            - city
+          properties:
+            recipient_name:
+              type: string
+              minLength: 1
+              maxLength: 100
+            phone:
+              type: string
+              minLength: 1
+              maxLength: 100
+            address:
+              type: string
+              minLength: 1
+              maxLength: 255
+            country:
+              type: string
+              minLength: 1
+              maxLength: 100
+              description: Canonical Shows country name.
+            state:
+              type: string
+              minLength: 1
+              maxLength: 100
+            city:
+              type: string
+              minLength: 1
+              maxLength: 100
+            postcode:
+              type: string
+              maxLength: 32
+            notes:
+              type: string
+              maxLength: 255
+    PurchaseAccess:
+      type: object
+      additionalProperties: false
+      required:
+        - token
+        - expires_at
+      properties:
+        token:
+          type: string
+          maxLength: 8192
+        expires_at:
+          type: string
+          format: date-time
+    PurchaseCreation:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - environment
+        - state
+        - version
+        - expires_at
+        - customer_bound
+        - items
+        - origin
+        - return_url
+        - browser_capability
+      properties:
+        reference:
+          $ref: '#/components/schemas/Purchase/properties/reference'
+        environment:
+          $ref: '#/components/schemas/Purchase/properties/environment'
+        state:
+          $ref: '#/components/schemas/Purchase/properties/state'
+        version:
+          $ref: '#/components/schemas/Purchase/properties/version'
+        expires_at:
+          $ref: '#/components/schemas/Purchase/properties/expires_at'
+        customer_bound:
+          $ref: '#/components/schemas/Purchase/properties/customer_bound'
+        coupon:
+          $ref: '#/components/schemas/Purchase/properties/coupon'
+        items:
+          $ref: '#/components/schemas/Purchase/properties/items'
+        origin:
+          $ref: '#/components/schemas/Purchase/properties/origin'
+        return_url:
+          $ref: '#/components/schemas/Purchase/properties/return_url'
+        order_reference:
+          $ref: '#/components/schemas/Purchase/properties/order_reference'
+        browser_capability:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required:
+            - token
+            - expires_at
+          properties:
+            token:
+              $ref: '#/components/schemas/PurchaseAccess/properties/token'
+            expires_at:
+              $ref: '#/components/schemas/PurchaseAccess/properties/expires_at'
+    Purchase:
+      type: object
+      additionalProperties: false
+      required:
+        - reference
+        - environment
+        - state
+        - version
+        - expires_at
+        - customer_bound
+        - items
+        - origin
+        - return_url
+      properties:
+        reference:
+          type: string
+          format: uuid
+        environment:
+          type: string
+          enum:
+            - live
+            - sandbox
+        state:
+          type: string
+          enum:
+            - awaiting_buyer
+            - awaiting_checkout
+            - ready
+            - quoted
+            - payment_pending
+            - confirmed
+            - completed
+            - cancelled
+            - expired
+        version:
+          type: string
+          pattern: ^[1-9][0-9]{0,19}$
+        expires_at:
+          type: string
+          format: date-time
+        customer_bound:
+          type: boolean
+        items:
+          $ref: '#/components/schemas/PurchaseInput/properties/items'
+        origin:
+          type: string
+          format: uri
+          maxLength: 2048
+        coupon:
+          type: string
+          nullable: true
+          description: Selected coupon code. Eligibility and the discount are confirmed by a quote.
+        return_url:
+          type: string
+          nullable: true
+          format: uri
+          maxLength: 2048
+        order_reference:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 100
+          description:
+            Committed public order reference on full purchase reads, or null before acceptance. May be absent
+            on older responses. Not included in purchase record pages.
+    SalesRecord:
+      type: object
+      additionalProperties: false
+      required:
+        - customer
+        - items
+        - quantity
+        - earnings
+        - receipt_state
+        - issued_tickets
+        - downloaded_tickets
+        - checked_in_tickets
+      properties:
+        customer:
+          type: object
+          additionalProperties: false
+          required:
+            - reference
+            - first_name
+            - last_name
+            - email
+          properties:
+            reference:
+              type: string
+              minLength: 1
+              maxLength: 200
+            first_name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            last_name:
+              type: string
+              minLength: 1
+              maxLength: 200
+            email:
+              type: string
+              format: email
+              maxLength: 200
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - event
+              - event_name
+              - name
+              - kind
+              - quantity
+              - refunded_quantity
+            properties:
+              session:
+                $ref: '#/components/schemas/BookedSession'
+              current_session:
+                $ref: '#/components/schemas/CurrentSession'
+              event:
+                type: string
+                minLength: 1
+                maxLength: 200
+              event_name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 1000
+              refunded_quantity:
+                type: integer
+                minimum: 0
+                maximum: 1000
+        quantity:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        earnings:
+          type: object
+          additionalProperties: false
+          required:
+            - currency
+            - scale
+            - captured_minor
+            - reversed_minor
+            - net_minor
+          properties:
+            currency:
+              type: string
+              enum:
+                - NGN
+            scale:
+              type: integer
+              enum:
+                - 2
+            captured_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            reversed_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+            net_minor:
+              type: string
+              pattern: ^(0|[1-9][0-9]{0,18})$
+          nullable: true
+        receipt_state:
+          type: string
+          enum:
+            - not_queued
+            - queued
+            - sending
+            - sent
+            - failed
+            - uncertain
+          description: sent means accepted by SMTP, not proof of inbox delivery.
+        issued_tickets:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        downloaded_tickets:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        checked_in_tickets:
+          type: integer
+          minimum: 0
+          maximum: 100000
+    SalesGroupPage:
+      type: object
+      additionalProperties: false
+      required:
+        - group
+        - currency
+        - scale
+        - items
+        - next_cursor
+      properties:
+        group:
+          type: string
+          enum:
+            - event
+            - customer
+        currency:
+          type: string
+          enum:
+            - NGN
+        scale:
+          type: integer
+          enum:
+            - 2
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - reference
+              - name
+              - orders
+              - quantity
+              - refunded_quantity
+              - captured_minor
+              - reversed_minor
+              - net_minor
+            properties:
+              reference:
+                type: string
+                minLength: 1
+                maxLength: 200
+              name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              orders:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              quantity:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              refunded_quantity:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              captured_minor:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              reversed_minor:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+              net_minor:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+    EarningStatement:
+      type: object
+      additionalProperties: false
+      required:
+        - month
+        - timezone
+        - currency
+        - scale
+        - opening_minor
+        - credited_minor
+        - reversed_minor
+        - closing_minor
+        - items
+        - next_cursor
+      properties:
+        month:
+          type: string
+          pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
+        timezone:
+          type: string
+          enum:
+            - Africa/Lagos
+        currency:
+          type: string
+          enum:
+            - NGN
+        scale:
+          type: integer
+          enum:
+            - 2
+        opening_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        credited_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        reversed_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        closing_minor:
+          type: string
+          pattern: ^(0|[1-9][0-9]{0,18})$
+        items:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - reference
+              - occurred_at
+              - order
+              - purchase
+              - event
+              - event_name
+              - item_name
+              - item_kind
+              - kind
+              - amount_minor
+            properties:
+              reference:
+                type: string
+                minLength: 1
+                maxLength: 255
+              occurred_at:
+                type: string
+                format: date-time
+              order:
+                type: string
+                minLength: 1
+                maxLength: 100
+              purchase:
+                type: string
+                format: uuid
+              event:
+                type: string
+                minLength: 1
+                maxLength: 200
+              event_name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              item_name:
+                type: string
+                minLength: 1
+                maxLength: 255
+              item_kind:
+                type: string
+                enum:
+                  - ticket
+                  - addon
+              kind:
+                type: string
+                enum:
+                  - credit
+                  - reversal
+              amount_minor:
+                type: string
+                pattern: ^(0|[1-9][0-9]{0,18})$
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 2048
+
+    AgencyAlertEvent:
+      {
+        'oneOf':
+          [
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['purchase.expired'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['purchase'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 100 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['purchase', 'state'],
+                      'properties':
+                        {
+                          'purchase': { 'type': 'string', 'format': 'uuid' },
+                          'state': { 'type': 'string', 'enum': ['expired'] },
+                        },
+                    },
+                },
+            },
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['refund.updated'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['order'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 100 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'allOf':
+                        [
+                          { '$ref': '#/components/schemas/OrderTransitionEvent/properties/data' },
+                          {
+                            'type': 'object',
+                            'properties':
+                              {
+                                'entity': { 'type': 'string', 'enum': ['refund_request'] },
+                                'dimension': { 'type': 'string', 'enum': ['refund'] },
+                              },
+                          },
+                        ],
+                    },
+                },
+            },
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['event.updated'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['event'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['event', 'state'],
+                      'properties':
+                        {
+                          'event': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'state': { 'type': 'string', 'enum': ['updated'] },
+                        },
+                    },
+                },
+            },
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['event.cancelled'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['event'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['event', 'state'],
+                      'properties':
+                        {
+                          'event': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'state': { 'type': 'string', 'enum': ['cancelled'] },
+                        },
+                    },
+                },
+            },
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['inventory.sold_out'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['event'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['event', 'state'],
+                      'properties':
+                        {
+                          'event': { 'type': 'string', 'minLength': 1, 'maxLength': 200 },
+                          'state': { 'type': 'string', 'enum': ['sold_out'] },
+                        },
+                    },
+                },
+            },
+            {
+              'type': 'object',
+              'additionalProperties': false,
+              'required':
+                [
+                  'id',
+                  'type',
+                  'schema_version',
+                  'source',
+                  'product',
+                  'environment',
+                  'workspace',
+                  'project',
+                  'occurred_at',
+                  'aggregate',
+                  'data',
+                ],
+              'properties':
+                {
+                  'id': { 'type': 'string', 'format': 'uuid' },
+                  'type': { 'type': 'string', 'enum': ['earnings.paid'] },
+                  'schema_version': { 'type': 'integer', 'enum': [1] },
+                  'source': { 'type': 'string', 'enum': ['www-ticketing'] },
+                  'product': { 'type': 'string', 'enum': ['ticketing'] },
+                  'environment': { 'type': 'string', 'enum': ['live', 'sandbox'] },
+                  'workspace': { 'type': 'string', 'format': 'uuid' },
+                  'project': { 'type': 'string', 'format': 'uuid' },
+                  'occurred_at': { 'type': 'string', 'format': 'date-time' },
+                  'aggregate':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['type', 'reference', 'version'],
+                      'properties':
+                        {
+                          'type': { 'type': 'string', 'enum': ['payout'] },
+                          'reference': { 'type': 'string', 'minLength': 1, 'maxLength': 100 },
+                          'version': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                  'data':
+                    {
+                      'type': 'object',
+                      'additionalProperties': false,
+                      'required': ['payout', 'currency', 'scale', 'amount_minor'],
+                      'properties':
+                        {
+                          'payout': { 'type': 'string', 'format': 'uuid' },
+                          'currency': { 'type': 'string', 'enum': ['NGN'] },
+                          'scale': { 'type': 'integer', 'enum': [2] },
+                          'amount_minor': { 'type': 'string', 'pattern': '^[1-9][0-9]{0,18}$' },
+                        },
+                    },
+                },
+            },
+          ],
+      }
+    ProductWebhookEvent:
+      oneOf:
+        - $ref: '#/components/schemas/OrderTransitionWebhook'
+        - $ref: '#/components/schemas/AgencyAlertEvent'
+    OrderTransitionWebhook:
+      description: Current order.transitioned notification. Refund changes use refund.updated only. Move refund handlers to refund.updated before deploying the 16 October 2026 release.
+      allOf:
+        - $ref: '#/components/schemas/OrderTransitionEvent'
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                entity:
+                  type: string
+                  enum:
+                    - order
+                    - order_event
+                    - payment
+                    - checkout_attempt
+                dimension:
+                  type: string
+                  enum:
+                    - payment
+                    - fulfilment
+                    - checkout
