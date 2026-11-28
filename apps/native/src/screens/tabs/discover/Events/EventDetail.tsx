@@ -1,8 +1,14 @@
 import { isDefinedError, type ORPCError } from "@orpc/client";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { format } from "date-fns/format";
 import * as WebBrowser from "expo-web-browser";
+import { Skeleton } from "heroui-native/skeleton";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -23,6 +29,7 @@ import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
 import { toInstant } from "#/utils/toInstant";
+import { listedEvent, usePrefetchSessionInventory } from "./eventCache";
 import {
   formatPrice,
   type TicketChoice,
@@ -277,8 +284,12 @@ function TicketsSection({
       </View>
 
       {pending ? (
-        <View className="items-center py-4">
-          <ActivityIndicator />
+        // Shaped like a ticket card, so the real one replaces it in place.
+        <View accessibilityLabel="Loading tickets" className="px-4">
+          <View className="flex-row items-center justify-between rounded-2xl border border-border px-4 py-4">
+            <Skeleton className="h-4 w-36 rounded-md" />
+            <Skeleton className="h-4 w-16 rounded-md" />
+          </View>
         </View>
       ) : error ? (
         <View className="flex-row items-center justify-between px-4">
@@ -492,8 +503,16 @@ export function EventDetailScreen() {
     undefined
   );
 
-  const eventQuery = useQuery(orpc.events.get.queryOptions({ input: { id } }));
+  const queryClient = useQueryClient();
+  const eventQuery = useQuery({
+    ...orpc.events.get.queryOptions({ input: { id } }),
+    // Draw what the list already knows (name, image, venue, date) at once;
+    // dates and tickets follow when the full event arrives.
+    placeholderData: () => listedEvent(queryClient, id),
+  });
   const event = eventQuery.data;
+  const eventLoading = eventQuery.isPlaceholderData;
+  usePrefetchSessionInventory(id, eventLoading ? undefined : event?.sessions);
   const selectedSessionId = sessionId ?? event?.sessions[0]?.id ?? null;
   const selectedSession = event?.sessions.find(
     (candidate) => candidate.id === selectedSessionId
@@ -507,7 +526,7 @@ export function EventDetailScreen() {
         revision: selectedSession?.revision ?? undefined,
       },
     }),
-    enabled: event !== undefined,
+    enabled: event !== undefined && !eventLoading,
     placeholderData: keepPreviousData,
   });
   // `shownInventory` may still be the previous date's while this one loads;
@@ -599,7 +618,7 @@ export function EventDetailScreen() {
           inventory={shownInventory}
           onChange={setChoice}
           onRetry={() => inventoryQuery.refetch()}
-          pending={inventoryQuery.isPending}
+          pending={eventLoading || inventoryQuery.isPending}
           stale={stale}
         />
 
