@@ -40,11 +40,11 @@ const ScreenHeader = ({ title, left, right, className }: ScreenHeaderProps) => {
       <View className="flex-1 items-center justify-center">
         {/* One line, always. The title is sometimes a name the app does not
             control — a giveaway, an article — and without this a long one wraps
-            and grows the bar, pushing the screen down with it. */}
-        <Text
-          className="font-medium text-base text-white capitalize"
-          numberOfLines={1}
-        >
+            and grows the bar, pushing the screen down with it. Titles render
+            as written: auto-capitalising turned "Terms of Use" into "Terms Of
+            Use" and an event called "Three-day food festival" into
+            "Three-Day Food Festival". */}
+        <Text className="font-medium text-base text-white" numberOfLines={1}>
           {title}
         </Text>
       </View>
