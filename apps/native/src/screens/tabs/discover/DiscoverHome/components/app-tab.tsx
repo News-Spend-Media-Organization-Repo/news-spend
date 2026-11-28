@@ -13,6 +13,7 @@ import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
+import { flattenPages } from "#/utils/flattenPages";
 import { AppItem } from "./app-item";
 import {
   PullToRefreshIndicator,
@@ -68,7 +69,7 @@ export const AppTab = () => {
     }, [refetch])
   );
   const appsData = useMemo(
-    () => data?.pages.flatMap((page) => page.docs) || [],
+    () => flattenPages(data?.pages, (page) => page.docs),
     [data]
   );
 

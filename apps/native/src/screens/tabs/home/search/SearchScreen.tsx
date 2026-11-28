@@ -22,6 +22,7 @@ import {
 } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { useSafeBack } from "#/navigation/useSafeBack";
+import { flattenPages } from "#/utils/flattenPages";
 import {
   addRecentSearch,
   RECENT_SEARCHES_KEY,
@@ -326,7 +327,7 @@ export default function SearchScreen() {
   } = useInfiniteQuery(queryOptions);
 
   const docs = useMemo(
-    () => (data?.pages.flatMap((page) => page.docs) ?? []) as NewsDoc[],
+    () => flattenPages(data?.pages, (page) => page.docs) as NewsDoc[],
     [data]
   );
   const totalDocs = data?.pages[0]?.totalDocs ?? 0;

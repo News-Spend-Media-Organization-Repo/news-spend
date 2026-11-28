@@ -11,18 +11,18 @@ import {
 } from "@tanstack/react-query";
 import { Separator } from "heroui-native/separator";
 import { Spinner } from "heroui-native/spinner";
-import { ArrowLeftIcon, HeartIcon } from "#/lib/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import WebView from "react-native-webview";
-
 import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
+import { ArrowLeftIcon, HeartIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { useFavoriteStores } from "#/state/favoriteStoreState";
+import { flattenPages } from "#/utils/flattenPages";
 
 const ShopDetails = () => {
   const route = useRoute();
@@ -48,9 +48,9 @@ const ShopDetails = () => {
           queryClient.getQueryData<InfiniteData<RouterOutputs["store"]["all"]>>(
             qKey
           );
-        return cacheData?.pages
-          .flatMap((page) => page.docs)
-          ?.find((s) => s.slug === slug);
+        return flattenPages(cacheData?.pages, (page) => page.docs).find(
+          (s) => s.slug === slug
+        );
       },
       initialDataUpdatedAt: () => {
         const qKey = orpc.store.all.infiniteKey({

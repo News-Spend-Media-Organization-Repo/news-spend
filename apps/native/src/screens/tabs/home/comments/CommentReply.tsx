@@ -37,6 +37,7 @@ import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { queryClient } from "#/lib/tanstackQuery";
 import { useSafeBack } from "#/navigation/useSafeBack";
 import { startReply } from "#/state/commentState";
+import { flattenPages } from "#/utils/flattenPages";
 import { BackArrow, CommentUnavailable } from "./CommentUnavailable";
 import { isNotFoundError } from "./isNotFoundError";
 
@@ -103,9 +104,9 @@ function CommentReplies() {
         initialPageParam: undefined,
       })
     );
-    const found = comments?.pages
-      .flatMap((page) => page.docs)
-      .find((comment) => comment.id === targetId);
+    const found = flattenPages(comments?.pages, (page) => page.docs).find(
+      (comment) => comment.id === targetId
+    );
     if (!found) {
       return;
     }
@@ -170,8 +171,9 @@ function CommentReplies() {
 
   // The notification's target comment is pinned under the root header, so
   // drop it from the regular list to avoid rendering it twice.
-  const allPages = (
-    replies.data?.pages.flatMap((page) => page.docs) ?? []
+  const allPages = flattenPages(
+    replies.data?.pages,
+    (page) => page.docs
   ).filter((item) => !showHighlight || item.id !== highlightCommentId);
   const { isRefetchingByUser, refetchByUser } = useRefreshByUser(
     replies.refetch

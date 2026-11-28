@@ -13,6 +13,7 @@ import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { useTabBarHeight } from "#/state/route-state";
 import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
+import { flattenPages } from "#/utils/flattenPages";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
 import NewsItem from "../NewsItem";
 import NewsItemPlaceholder from "../NewsItemPlaceholder";
@@ -114,7 +115,7 @@ const NewsCategory = ({
   };
 
   const keyExtractor = useCallback((item) => item._id ?? item.id, []);
-  const flattenedNews = data?.pages.flatMap((page) => page.docs);
+  const flattenedNews = flattenPages(data?.pages, (page) => page.docs);
   flattenedNewsRef.current = flattenedNews;
 
   // Register this tab's ad slots in order so a rebuilt feed (new random ids)
