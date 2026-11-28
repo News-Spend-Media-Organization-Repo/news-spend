@@ -6,13 +6,20 @@ import {
 } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns/format";
-import { useEffect } from "react";
-import { ActivityIndicator, ScrollView, View } from "react-native";
+import { type ReactNode, useEffect } from "react";
+import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
+import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
+import {
+  ArrowCounterClockwiseIcon,
+  CheckCircleIcon,
+  XCircleIcon,
+} from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
+import { useTabBarHeight } from "#/state/route-state";
 import { toInstant } from "#/utils/toInstant";
 import { formatNaira } from "./EventRow";
 
@@ -60,7 +67,7 @@ function OrderLoadFailure({
     return (
       <View className="flex-1 items-center justify-center gap-2 px-6">
         <Text className="font-semibold text-lg">Sign in to see this order</Text>
-        <Text className="text-center text-sm text-subtle-text">
+        <Text className="text-center text-muted text-sm">
           This order is tied to your account.
         </Text>
         <Button className="mt-2" onPress={onSignIn}>
@@ -77,7 +84,7 @@ function OrderLoadFailure({
       <Text className="font-semibold text-lg">
         {notFound ? "Order not found" : "We couldn't load this order"}
       </Text>
-      <Text className="text-center text-sm text-subtle-text">
+      <Text className="text-center text-muted text-sm">
         {notFound
           ? "This order may belong to another account."
           : "Check your connection and try again."}
@@ -91,8 +98,171 @@ function OrderLoadFailure({
   );
 }
 
+type StatusProps = {
+  tone: "progress" | "success" | "neutral" | "danger";
+  icon?: typeof CheckCircleIcon;
+  title: string;
+  body?: string | null;
+};
+
+const TONE = {
+  progress: { box: "bg-surface border border-border", ink: "text-foreground" },
+  success: { box: "bg-success-soft", ink: "text-success-soft-foreground" },
+  neutral: { box: "bg-surface border border-border", ink: "text-foreground" },
+  danger: { box: "bg-danger-soft", ink: "text-danger-soft-foreground" },
+} as const;
+
+/**
+ * The order's state at the top of the screen: the one thing the buyer came
+ * back to learn, stated before any detail.
+ */
+function OrderStatus({ tone, icon, title, body }: StatusProps) {
+  const { box, ink } = TONE[tone];
+
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      className={`flex-row items-start gap-3 rounded-2xl px-4 py-4 ${box}`}
+    >
+      {icon ? (
+        <Icon className={ink} name={icon} size={24} weight="fill" />
+      ) : (
+        <ActivityIndicator />
+      )}
+      <View className="flex-1 gap-1">
+        <Text className={`font-semibold text-base ${ink}`}>{title}</Text>
+        {body ? <Text className="text-muted text-sm">{body}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function statusFor(order: Order): StatusProps {
+  switch (order.state) {
+    case "pending":
+      return {
+        tone: "progress",
+        title: "Confirming your payment with Shows",
+        body: "This updates on its own. You can leave this screen and come back.",
+      };
+    case "paid":
+      return {
+        tone: "success",
+        icon: CheckCircleIcon,
+        title: "Your tickets are confirmed",
+      };
+    case "refunded":
+      return {
+        tone: "neutral",
+        icon: ArrowCounterClockwiseIcon,
+        title:
+          order.refundedMinor > 0
+            ? `Refunded ${formatNaira(order.refundedMinor)}`
+            : "This order was refunded",
+        body: "The tickets on this order are no longer valid.",
+      };
+    default: {
+      const closed = closedCopy(order.state);
+      return {
+        tone: order.state === "failed" ? "danger" : "neutral",
+        icon: XCircleIcon,
+        title: closed?.title ?? "This order is closed",
+        body: closed?.body ?? null,
+      };
+    }
+  }
+}
+
+function Row({
+  label,
+  children,
+  strong = false,
+}: {
+  label: string;
+  children: ReactNode;
+  strong?: boolean;
+}) {
+  const weight = strong ? "font-semibold" : "";
+  return (
+    <View className="flex-row items-start justify-between gap-4 py-2">
+      <Text className={`text-sm ${strong ? "" : "text-muted"} ${weight}`}>
+        {label}
+      </Text>
+      <Text className={`flex-1 text-right text-sm ${weight}`}>{children}</Text>
+    </View>
+  );
+}
+
+/** What was bought: shown in every state, so a pending order is not a blank. */
+function OrderSummary({ order }: { order: Order }) {
+  const sessionAt = order.sessionAt ? toInstant(order.sessionAt) : null;
+  const when =
+    sessionAt && Number.isFinite(sessionAt.getTime())
+      ? format(sessionAt, "EEE d MMM yyyy · h:mm a")
+      : null;
+  const tickets = order.items.reduce((sum, item) => sum + item.quantity, 0);
+
+  return (
+    <View className="rounded-2xl border border-border bg-surface px-4 py-2">
+      {order.eventName ? <Row label="Event">{order.eventName}</Row> : null}
+      {when ? <Row label="Date">{when}</Row> : null}
+      {order.items.map((item) => (
+        <Row
+          key={item.type}
+          label={`${item.quantity} × ${formatNaira(item.unitPriceMinor)}`}
+        >
+          {formatNaira(item.unitPriceMinor * item.quantity)}
+        </Row>
+      ))}
+      <View className="my-1 border-border border-t" />
+      <Row
+        label={`Total · ${tickets} ${tickets === 1 ? "ticket" : "tickets"}`}
+        strong
+      >
+        {formatNaira(order.amountMinor ?? 0)}
+      </Row>
+      <View className="flex-row items-center justify-between gap-4 py-2">
+        <Text className="text-muted text-sm">Reference</Text>
+        <Text className="flex-1 text-right text-sm tabular-nums" selectable>
+          {order.reference}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The next step, pinned above the tab bar like the event's checkout bar:
+ * back to the event to buy again after a dead end, or to see it after a sale.
+ */
+function OrderActions({
+  order,
+  onOpenEvent,
+}: {
+  order: Order;
+  onOpenEvent: () => void;
+}) {
+  const tabBarHeight = useTabBarHeight();
+  if (!order.eventId || order.state === "pending") {
+    return null;
+  }
+  const retry = closedCopy(order.state) !== null;
+
+  return (
+    <View
+      className="border-border border-t bg-background px-4 pt-3"
+      style={{ paddingBottom: Platform.OS === "ios" ? tabBarHeight + 8 : 12 }}
+    >
+      <Button onPress={onOpenEvent} variant={retry ? "primary" : "secondary"}>
+        <Button.Label>{retry ? "Try again" : "View event"}</Button.Label>
+      </Button>
+    </View>
+  );
+}
+
 export function OrderScreen() {
   const { reference } = useRoute("Order").params;
+  const navigation = useNavigation("Order");
   // Sign-in lives in the root stack; this screen's own navigator has no such
   // screen.
   const rootNavigation = useNavigation();
@@ -142,103 +312,37 @@ export function OrderScreen() {
     );
   }
 
-  const closed = closedCopy(order.state);
-
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title="Order" />
+      <ScreenHeader title={order.eventName ?? "Order"} />
 
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerClassName="gap-4 px-4 pt-5"
+        contentContainerStyle={{ paddingBottom: 24 }}
       >
-        <View className="gap-1 px-4 py-4">
-          <Text className="font-semibold text-xl">
-            {order.eventName ?? "Your order"}
-          </Text>
-          <Text className="text-gray-50 text-xs">Ref {order.reference}</Text>
-        </View>
+        <OrderStatus {...statusFor(order)} />
 
-        {order.state === "pending" ? (
-          <View className="items-center gap-2 px-6 py-10">
-            <ActivityIndicator />
-            <Text className="text-center font-semibold text-lg">
-              Confirming your payment with Shows
+        {order.state === "paid" && order.pointsAwarded > 0 ? (
+          <View className="rounded-2xl bg-s-75 px-4 py-3">
+            <Text className="font-semibold text-base text-s-500">
+              +{order.pointsAwarded} Dream Points
             </Text>
-            <Text className="text-center text-sm text-subtle-text">
-              This screen updates on its own. You can leave it open.
-            </Text>
+            <Text className="text-sm">Added to your balance.</Text>
           </View>
         ) : null}
 
-        {order.state === "paid" ? (
-          <View className="gap-3 px-4">
-            <Text className="font-semibold text-lg">
-              Your tickets are confirmed
-            </Text>
-
-            {order.sessionAt ? (
-              <Text className="text-sm">
-                {format(toInstant(order.sessionAt), "EEEE d MMMM · h:mm a")}
-              </Text>
-            ) : null}
-
-            <View className="border-gray-200 border-t">
-              {order.items.map((item) => (
-                <View
-                  className="flex-row items-center justify-between border-gray-200 border-b py-2"
-                  key={item.type}
-                >
-                  <Text className="text-sm">
-                    {item.quantity} × {formatNaira(item.unitPriceMinor)}
-                  </Text>
-                  <Text className="font-semibold text-sm">
-                    {formatNaira(item.unitPriceMinor * item.quantity)}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <View className="flex-row items-center justify-between">
-              <Text className="font-semibold text-sm">Total</Text>
-              <Text className="font-semibold text-sm">
-                {formatNaira(order.amountMinor ?? 0)}
-              </Text>
-            </View>
-
-            {order.pointsAwarded > 0 ? (
-              <View className="rounded-lg bg-s-75 px-3 py-2">
-                <Text className="font-semibold text-s-500">
-                  +{order.pointsAwarded} Dream Points
-                </Text>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {order.state === "refunded" ? (
-          <View className="gap-2 px-4">
-            <Text className="font-semibold text-lg">
-              This order was refunded
-            </Text>
-            {order.refundedMinor > 0 ? (
-              <Text className="font-semibold text-s-500">
-                Refunded {formatNaira(order.refundedMinor)}
-              </Text>
-            ) : null}
-            <Text className="text-sm text-subtle-text">
-              The tickets on this order are no longer valid.
-            </Text>
-          </View>
-        ) : null}
-
-        {closed ? (
-          <View className="gap-2 px-4">
-            <Text className="font-semibold text-lg">{closed.title}</Text>
-            <Text className="text-sm text-subtle-text">{closed.body}</Text>
-          </View>
-        ) : null}
+        <OrderSummary order={order} />
       </ScrollView>
+
+      <OrderActions
+        onOpenEvent={() => {
+          if (order.eventId) {
+            navigation.navigate("EventDetail", { id: order.eventId });
+          }
+        }}
+        order={order}
+      />
     </Screen>
   );
 }

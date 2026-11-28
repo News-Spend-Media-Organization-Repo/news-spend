@@ -20,6 +20,7 @@ const mockTrack = jest.fn();
 const mockOpenAuth = jest.fn();
 const mockEventRefetch = jest.fn();
 const mockInventoryRefetch = jest.fn();
+const mockPrefetch = jest.fn();
 
 let mockUser: { isAnonymous?: boolean } | null = { isAnonymous: false };
 let mockFocused = true;
@@ -156,6 +157,10 @@ jest.mock("@tanstack/react-query", () => ({
     };
   },
   useMutation: () => ({ mutateAsync: mockCheckout, isPending: false }),
+  useQueryClient: () => ({
+    getQueriesData: () => [],
+    prefetchQuery: mockPrefetch,
+  }),
 }));
 
 jest.mock("#/lib/orpc", () => ({
@@ -247,6 +252,37 @@ describe("OrderScreen", () => {
     await render(<OrderScreen />);
 
     expect(screen.getByText("Confirming your payment with Shows")).toBeTruthy();
+  });
+
+  it("shows what was bought while the payment is still confirming", async () => {
+    await render(<OrderScreen />);
+
+    // The line total and the order total.
+    expect(screen.getAllByText("₦10,000")).toHaveLength(2);
+    expect(screen.getByText("Total · 2 tickets")).toBeTruthy();
+    expect(screen.getByText("ref-1")).toBeTruthy();
+    // Nothing to do yet: no button competes with the wait.
+    expect(screen.queryByText("View event")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("sends a buyer back to the event to try again after a dead end", async () => {
+    mockOrder = order({ state: "expired" });
+
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("This checkout expired")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(mockNavigate).toHaveBeenCalledWith("EventDetail", { id: "evt-1" });
+  });
+
+  it("offers the event, not a retry, once tickets are confirmed", async () => {
+    mockOrder = order({ state: "paid" });
+
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("View event")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
   });
 
   it("shows the points once the order is paid, without a fake open", async () => {
