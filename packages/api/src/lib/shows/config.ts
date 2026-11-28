@@ -20,6 +20,8 @@ export type ShowsConfig = {
   returnUrl: string;
   /** Absent means the live host; set for a proxy or a sandbox host. */
   baseUrl?: string;
+  /** Per-request timeout; defaults to 10 seconds. Webhooks pass less. */
+  timeoutMs?: number;
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
 };

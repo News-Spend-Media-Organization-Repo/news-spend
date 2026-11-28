@@ -4,6 +4,7 @@ import {
   createCheckout,
   getEvent,
   getInventory,
+  getOrder,
   getPurchase,
   getSessions,
   listEvents,
@@ -115,7 +116,7 @@ describe("showsRequest", () => {
     );
   });
 
-  it("encodes the query and drops undefined values", async () => {
+  it("encodes the query and drops null or undefined values", async () => {
     const { calls, fetchImpl } = fakeFetch([{ body: { data: [] } }]);
 
     await showsRequest(
@@ -127,6 +128,7 @@ describe("showsRequest", () => {
           limit: 20,
           free: false,
           cursor: undefined,
+          page: null,
         },
       }
     );
@@ -295,7 +297,31 @@ describe("typed calls", () => {
           },
         },
       },
-      { body: { reference: "p-1" } },
+      {
+        body: {
+          data: {
+            reference: "p-1",
+            state: "confirmed",
+            order_reference: "o-1",
+          },
+        },
+      },
+      {
+        body: {
+          data: {
+            reference: "o-1",
+            purchase: "p-1",
+            payment_state: "confirmed",
+            fulfilment_state: "pending",
+            refund_state: "completed",
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: "425000",
+            submitted_at: "2026-11-23T10:15:00.000Z",
+          },
+        },
+      },
     ]);
     const config = cfg({ credential: "c", fetchImpl });
 
@@ -335,7 +361,8 @@ describe("typed calls", () => {
       },
       "uuid-1"
     );
-    await getPurchase(config, "p-1");
+    const purchase = await getPurchase(config, "p-1");
+    const order = await getOrder(config, "o-1");
 
     expect(calls.map((call) => call.url)).toEqual([
       "https://api.shows.ng/v1/products/ticketing/events?q=jazz&starts_after=2026-01-01&starts_before=2026-02-01&on_sale=true&changed_since=2026-01-15",
@@ -343,8 +370,23 @@ describe("typed calls", () => {
       "https://api.shows.ng/v1/products/ticketing/events/e%201/sessions",
       "https://api.shows.ng/v1/products/ticketing/events/e%201/inventory?session=s-1&session_revision=rev-7",
       "https://api.shows.ng/v1/products/ticketing/checkouts",
-      "https://api.shows.ng/v1/purchases/p-1",
+      "https://api.shows.ng/v1/products/ticketing/purchases/p-1",
+      "https://api.shows.ng/v1/products/ticketing/orders/o-1",
     ]);
+    expect(purchase).toEqual({
+      reference: "p-1",
+      state: "confirmed",
+      orderReference: "o-1",
+    });
+    expect(order).toEqual({
+      reference: "o-1",
+      purchase: "p-1",
+      paymentState: "confirmed",
+      refundState: "completed",
+      currency: "NGN",
+      totalMinor: 850_000,
+      refundedMinor: 425_000,
+    });
     expect(page).toEqual({ items: [], nextCursor: "next" });
     expect(event.reference).toBe("e-1");
     expect(sessions).toEqual({ items: [], scheduleRevision: 3 });
@@ -377,6 +419,30 @@ describe("typed calls", () => {
         },
       ],
     });
+  });
+
+  it("scales an order's amount to the app's scale-2 minor units", async () => {
+    const { fetchImpl } = fakeFetch([
+      {
+        body: {
+          data: {
+            reference: "o-1",
+            purchase: "p-1",
+            payment_state: "confirmed",
+            refund_state: null,
+            currency: "NGN",
+            scale: 0,
+            total_minor: "5000",
+            refunded_minor: "0",
+          },
+        },
+      },
+    ]);
+
+    const order = await getOrder(cfg({ fetchImpl }), "o-1");
+
+    expect(order.totalMinor).toBe(500_000);
+    expect(order.refundedMinor).toBe(0);
   });
 });
 
