@@ -68,8 +68,10 @@ export { InfoIcon } from "phosphor-react-native/src/icons/Info";
 export { LightningIcon } from "phosphor-react-native/src/icons/Lightning";
 export { LockKeyIcon } from "phosphor-react-native/src/icons/LockKey";
 export { MagnifyingGlassIcon } from "phosphor-react-native/src/icons/MagnifyingGlass";
+export { MapPinIcon } from "phosphor-react-native/src/icons/MapPin";
 export { MegaphoneIcon } from "phosphor-react-native/src/icons/Megaphone";
 export { MessengerLogoIcon } from "phosphor-react-native/src/icons/MessengerLogo";
+export { MinusIcon } from "phosphor-react-native/src/icons/Minus";
 export { MinusCircleIcon } from "phosphor-react-native/src/icons/MinusCircle";
 export { MonitorIcon } from "phosphor-react-native/src/icons/Monitor";
 export { MusicNoteIcon } from "phosphor-react-native/src/icons/MusicNote";
@@ -81,6 +83,7 @@ export { PencilSimpleLineIcon } from "phosphor-react-native/src/icons/PencilSimp
 export { PhoneCallIcon } from "phosphor-react-native/src/icons/PhoneCall";
 export { PlayIcon } from "phosphor-react-native/src/icons/Play";
 export { PlayCircleIcon } from "phosphor-react-native/src/icons/PlayCircle";
+export { PlusIcon } from "phosphor-react-native/src/icons/Plus";
 export { PlusCircleIcon } from "phosphor-react-native/src/icons/PlusCircle";
 export { QuestionIcon } from "phosphor-react-native/src/icons/Question";
 export { RocketIcon } from "phosphor-react-native/src/icons/Rocket";

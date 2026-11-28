@@ -177,6 +177,8 @@ jest.mock("valtio", () => ({
   useSnapshot: () => ({ user: mockUser }),
 }));
 jest.mock("#/state/auth", () => ({ authState: {} }));
+jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
+jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 
 jest.mock("expo-web-browser", () => ({
   openAuthSessionAsync: (...args: unknown[]) => mockOpenAuth(...args),
@@ -402,7 +404,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(mockCheckout).not.toHaveBeenCalled();
     expect(mockOpenAuth).not.toHaveBeenCalled();
@@ -420,7 +422,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText(
@@ -437,7 +439,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -462,7 +464,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -477,7 +479,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     await waitFor(() =>
       expect(mockNavigate).toHaveBeenCalledWith("Order", {
@@ -502,7 +504,7 @@ describe("EventDetail checkout", () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText(
@@ -524,7 +526,7 @@ describe("EventDetail checkout", () => {
 
     await fireEvent.press(screen.getByText("Regular"));
     await fireEvent.press(screen.getByLabelText("More tickets"));
-    await fireEvent.press(screen.getByText("Continue"));
+    await fireEvent.press(screen.getByText("Get tickets"));
 
     expect(
       await screen.findByText("Those tickets are no longer available")
@@ -533,14 +535,22 @@ describe("EventDetail checkout", () => {
     expect(screen.queryByLabelText("Fewer tickets")).toBeNull();
   });
 
+  it("starts with the only ticket type selected", async () => {
+    await render(<EventDetailScreen />);
+
+    // No tap on "Regular": with one tier there is nothing to choose.
+    expect(screen.getByText(/1 ticket$/)).toBeTruthy();
+    expect(screen.getByLabelText("More tickets")).toBeTruthy();
+  });
+
   it("shows the order total and keeps the quantity on a re-tap", async () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
     await fireEvent.press(screen.getByLabelText("More tickets"));
 
-    expect(screen.getByText("Total")).toBeTruthy();
     expect(screen.getByText("₦10,000")).toBeTruthy();
+    expect(screen.getByText(/2 tickets/)).toBeTruthy();
 
     // Tapping the tier already chosen must not reset it to one.
     await fireEvent.press(screen.getByText("Regular"));
