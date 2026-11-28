@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { createHmac } from "node:crypto";
 
+import type { ShowsConfig } from "../../lib/shows/config";
 import { createFakePayload } from "../../test-utils";
 import { applyEvent, showsWebhookHandler } from "./webhook";
 
@@ -8,15 +9,17 @@ import { applyEvent, showsWebhookHandler } from "./webhook";
  * Shows' webhook entrypoint. Status codes are a retry protocol: 2xx for
  * anything we have finished dealing with (including "not something we act
  * on"), 401 only for a bad signature, 405 for the wrong method, 503 when the
- * secret is missing, and 5xx only for a fault on our side.
+ * secret is missing or Shows cannot be read yet, and 5xx only for a fault on
+ * our side.
  *
  * Every request here is signed from a fixed secret and a fixed timestamp, so
  * the window is exercised without sleeping.
  */
 
-const SECRET = "whsec_shows_test";
+const SECRET = Buffer.alloc(32, 11).toString("base64url");
 const KEY_ID = "key_test_1";
 const ENDPOINT = "http://x/api/events/shows";
+const PURCHASE = "purchase_1";
 
 function currentTimestamp(): string {
   return String(Math.floor(Date.now() / 1000));
@@ -29,20 +32,22 @@ function envelope(overrides: Record<string, unknown> = {}) {
     schema_version: "1",
     environment: "sandbox",
     project: "proj_test",
-    occurred_at: "2026-11-17T12:00:00.000Z",
-    aggregate: { type: "order", id: "ord_1", version: 2 },
-    data: { reference: "ref_1", amountMinor: 850_000 },
+    occurred_at: "2026-11-17T12:00:00Z",
+    aggregate: { type: "order", reference: "ord_1", version: "2" },
+    data: {
+      purchase: PURCHASE,
+      entity: "order",
+      dimension: "payment",
+      previous_state: "pending",
+      state: "confirmed",
+    },
     ...overrides,
   };
 }
 
-function sign(
-  rawBody: string,
-  timestamp = currentTimestamp(),
-  secret = SECRET
-) {
-  const digest = createHmac("sha256", secret)
-    .update(`${timestamp}.${rawBody}`, "utf-8")
+function sign(rawBody: string, timestamp = currentTimestamp()) {
+  const digest = createHmac("sha256", Buffer.from(SECRET, "base64url"))
+    .update(`v1.${timestamp}.${KEY_ID}.${rawBody}`, "utf-8")
     .digest("hex");
   return `v1=${digest}`;
 }
@@ -54,6 +59,7 @@ function request({
   timestamp = currentTimestamp(),
   keyId = KEY_ID,
   signature,
+  test = false,
 }: {
   body?: unknown;
   raw?: string;
@@ -61,12 +67,16 @@ function request({
   timestamp?: string;
   keyId?: string | null;
   signature?: string | null;
+  test?: boolean;
 } = {}): Request {
   const rawBody = raw ?? JSON.stringify(body);
   const result = new Headers({ "Content-Type": "application/json" });
   result.set("Shows-Webhook-Timestamp", timestamp);
   if (keyId !== null) {
     result.set("Shows-Webhook-Key-Id", keyId);
+  }
+  if (test) {
+    result.set("Shows-Webhook-Test", "true");
   }
   const value = signature === undefined ? sign(rawBody, timestamp) : signature;
   if (value !== null) {
@@ -77,6 +87,81 @@ function request({
     method,
     headers: result,
     ...(method === "POST" ? { body: rawBody } : {}),
+  });
+}
+
+type Reply = { status?: number; body?: unknown; throws?: unknown };
+
+/** A Shows config answering purchase and order reads from canned replies. */
+function fakeShows(replies: { purchase?: Reply; order?: Reply } = {}): {
+  config: ShowsConfig;
+  calls: string[];
+} {
+  const calls: string[] = [];
+  const purchase = replies.purchase ?? {
+    body: {
+      data: {
+        reference: PURCHASE,
+        state: "confirmed",
+        order_reference: "ord_1",
+      },
+    },
+  };
+  const order = replies.order ?? {
+    body: {
+      data: {
+        reference: "ord_1",
+        purchase: PURCHASE,
+        payment_state: "confirmed",
+        refund_state: null,
+        currency: "NGN",
+        scale: 2,
+        total_minor: "850000",
+        refunded_minor: "0",
+      },
+    },
+  };
+
+  const fetchImpl = ((input: Parameters<typeof fetch>[0]) => {
+    const url = String(input);
+    calls.push(url);
+    const reply = url.includes("/orders/") ? order : purchase;
+    if (reply.throws) {
+      throw reply.throws;
+    }
+    return Response.json(reply.body ?? {}, { status: reply.status ?? 200 });
+  }) as unknown as typeof fetch;
+
+  return {
+    calls,
+    config: {
+      credential: "test-credential",
+      origin: "https://cms.newspend.com",
+      returnUrl: "https://cms.newspend.com/events/return",
+      baseUrl: "https://shows.test",
+      fetchImpl,
+    },
+  };
+}
+
+function paidPayload() {
+  return createFakePayload({
+    collections: {
+      "ticket-orders": [
+        {
+          id: "order-1",
+          user: "user-1",
+          reference: PURCHASE,
+          state: "pending",
+          eventId: "event-1",
+          eventName: "Lagos Live",
+          amountMinor: 850_000,
+          refundedMinor: 0,
+          pointsAwarded: 0,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    },
   });
 }
 
@@ -163,10 +248,18 @@ describe("showsWebhookHandler", () => {
 
   it("answers 401 for a signed body with the wrong secret", async () => {
     let applied = 0;
+    // A plausible-looking but differently keyed signature.
+    const other = Buffer.alloc(32, 12).toString("base64url");
+    const timestamp = currentTimestamp();
+    const digest = createHmac("sha256", Buffer.from(other, "base64url"))
+      .update(
+        `v1.${timestamp}.${KEY_ID}.${JSON.stringify(envelope())}`,
+        "utf-8"
+      )
+      .digest("hex");
+
     const response = await showsWebhookHandler(
-      request({
-        signature: sign(JSON.stringify(envelope()), currentTimestamp(), "no"),
-      }),
+      request({ timestamp, signature: `v1=${digest}` }),
       () => {
         applied += 1;
         return "ignored";
@@ -206,12 +299,26 @@ describe("showsWebhookHandler", () => {
   it("acknowledges webhook.test without applying anything", async () => {
     let applied = 0;
     const response = await showsWebhookHandler(
-      request({ body: envelope({ type: "webhook.test" }) }),
+      request({ body: envelope({ type: "webhook.test", data: null }) }),
       () => {
         applied += 1;
         return "ignored";
       }
     );
+
+    expect(response.status).toBe(200);
+    expect(applied).toBe(0);
+    await expect(response.json()).resolves.toMatchObject({
+      acknowledged: true,
+    });
+  });
+
+  it("acknowledges a synthetic send without applying anything", async () => {
+    let applied = 0;
+    const response = await showsWebhookHandler(request({ test: true }), () => {
+      applied += 1;
+      return "ignored";
+    });
 
     expect(response.status).toBe(200);
     expect(applied).toBe(0);
@@ -333,66 +440,121 @@ describe("showsWebhookHandler", () => {
     }
   });
 
-  it("applies a paid order transition and awards points", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "pending",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 0,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      },
+  it("logs only the event id and type", async () => {
+    const original = console.info;
+    const calls: unknown[][] = [];
+    console.info = (...args: unknown[]) => {
+      calls.push(args);
+    };
+    const raw = JSON.stringify(envelope());
+    const signature = sign(raw);
+
+    try {
+      const response = await showsWebhookHandler(
+        request({ raw, signature }),
+        () => "ignored"
+      );
+
+      expect(response.status).toBe(200);
+      const meta = calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+      expect(Object.keys(meta ?? {}).sort()).toEqual(["id", "type"]);
+      // The body and the signature must never reach a log line.
+      for (const call of calls) {
+        const serialized = JSON.stringify(call);
+        expect(serialized).not.toContain(raw);
+        expect(serialized).not.toContain(signature);
+      }
+    } finally {
+      console.info = original;
+    }
+  });
+});
+
+describe("applyEvent", () => {
+  it("settles a paid order from the order read and awards points once", async () => {
+    const payload = paidPayload();
+    const { config, calls } = fakeShows();
+
+    await expect(
+      applyEvent(envelope() as never, payload as never, config)
+    ).resolves.toBe("applied");
+    await expect(
+      applyEvent(envelope() as never, payload as never, config)
+    ).resolves.toBe("applied");
+
+    expect(calls).toHaveLength(4);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      amountMinor: 850_000,
+      orderReference: "ord_1",
+      pointsAwarded: 250,
     });
-
-    const result = await applyEvent(
-      envelope({
-        data: {
-          purchase: "ref_1",
-          amount_minor: 850_000,
-          state: "paid",
-          order_version: "1",
-        },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
     expect(
       payload.docs("activities").filter((row) => row.action === "eventTicket")
     ).toHaveLength(1);
   });
 
-  it("asks for a retry when a paid reference cannot be resolved", async () => {
-    const payload = createFakePayload();
+  it("reads the purchase only while no order is committed", async () => {
+    const payload = paidPayload();
+    const { config, calls } = fakeShows({
+      purchase: {
+        body: {
+          data: {
+            reference: PURCHASE,
+            state: "payment_pending",
+            order_reference: null,
+          },
+        },
+      },
+    });
 
-    const result = await applyEvent(
-      envelope({
-        data: { purchase: "ref_unknown", amount_minor: 850_000, state: "paid" },
-      }) as never,
-      payload as never
-    );
+    await expect(
+      applyEvent(envelope() as never, payload as never, config)
+    ).resolves.toBe("ignored");
 
-    expect(result).toBe("failed");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain(`/purchases/${PURCHASE}`);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      lastSyncedAt: expect.any(String),
+    });
   });
 
-  it("refuses to act on a paid event with no reference or amount", async () => {
+  it("asks Shows to retry when it cannot be reached", async () => {
+    const payload = paidPayload();
+    const { config } = fakeShows({
+      purchase: { throws: new Error("Shows is down") },
+    });
+
+    await expect(
+      applyEvent(envelope() as never, payload as never, config)
+    ).resolves.toBe("failed");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("pending");
+  });
+
+  it("acknowledges a purchase this app does not know", async () => {
     const payload = createFakePayload();
 
     await expect(
+      applyEvent(envelope() as never, payload as never, fakeShows().config)
+    ).resolves.toBe("ignored");
+  });
+
+  it("expires a pending purchase", async () => {
+    const payload = paidPayload();
+
+    await expect(
       applyEvent(
-        envelope({ data: { state: "paid" } }) as never,
-        payload as never
+        envelope({
+          type: "purchase.expired",
+          aggregate: { type: "purchase", reference: PURCHASE },
+          data: { purchase: PURCHASE, state: "expired" },
+        }) as never,
+        payload as never,
+        fakeShows().config
       )
-    ).resolves.toBe("failed");
+    ).resolves.toBe("applied");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("expired");
   });
 
   it("expires only pending orders", async () => {
@@ -402,7 +564,7 @@ describe("showsWebhookHandler", () => {
           {
             id: "order-1",
             user: "user-1",
-            reference: "ref_1",
+            reference: PURCHASE,
             state: "paid",
             amountMinor: 850_000,
             refundedMinor: 0,
@@ -415,13 +577,78 @@ describe("showsWebhookHandler", () => {
     const result = await applyEvent(
       envelope({
         type: "purchase.expired",
-        data: { purchase: "ref_1" },
+        aggregate: { type: "purchase", reference: PURCHASE },
+        data: { purchase: PURCHASE, state: "expired" },
       }) as never,
-      payload as never
+      payload as never,
+      fakeShows().config
     );
 
     expect(result).toBe("ignored");
     expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("records and reverses a refund from the order read", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          {
+            id: "order-1",
+            user: "user-1",
+            reference: PURCHASE,
+            state: "paid",
+            eventId: "event-1",
+            eventName: "Lagos Live",
+            amountMinor: 850_000,
+            refundedMinor: 0,
+            pointsAwarded: 250,
+            pointsReversed: 0,
+          },
+        ],
+      },
+    });
+    const { config } = fakeShows({
+      order: {
+        body: {
+          data: {
+            reference: "ord_1",
+            purchase: PURCHASE,
+            payment_state: "confirmed",
+            refund_state: "completed",
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: "425000",
+          },
+        },
+      },
+    });
+    const refund = envelope({
+      type: "refund.updated",
+      aggregate: { type: "order", reference: "ord_1", version: "1" },
+      data: {
+        purchase: PURCHASE,
+        entity: "refund_request",
+        dimension: "refund",
+        previous_state: "pending",
+        state: "completed",
+      },
+    });
+
+    await expect(
+      applyEvent(refund as never, payload as never, config)
+    ).resolves.toBe("applied");
+    await expect(
+      applyEvent(refund as never, payload as never, config)
+    ).resolves.toBe("ignored");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      refundedMinor: 425_000,
+      pointsReversed: 125,
+    });
+    expect(
+      payload.docs("activities").filter((row) => row.action === "pointReversal")
+    ).toHaveLength(1);
   });
 
   it("cancels an event's paid orders without reversing points", async () => {
@@ -465,10 +692,11 @@ describe("showsWebhookHandler", () => {
     const result = await applyEvent(
       envelope({
         type: "event.cancelled",
-        aggregate: { type: "event", id: "event-1", version: 2 },
-        data: { event_id: "event-1" },
+        aggregate: { type: "event", reference: "event-1", version: "2" },
+        data: { event: "event-1", state: "cancelled" },
       }) as never,
-      payload as never
+      payload as never,
+      fakeShows().config
     );
 
     expect(result).toBe("applied");
@@ -478,169 +706,6 @@ describe("showsWebhookHandler", () => {
     expect(
       payload.docs("activities").filter((row) => row.action === "pointReversal")
     ).toHaveLength(0);
-  });
-
-  it("records and reverses a refund", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "paid",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 250,
-            pointsReversed: 0,
-          },
-        ],
-      },
-    });
-
-    const refund = envelope({
-      type: "refund.updated",
-      aggregate: { type: "refund", id: "refund-1", version: 1 },
-      data: { purchase: "ref_1", amount_minor: 425_000, refund_id: "refund-1" },
-    });
-
-    await expect(applyEvent(refund as never, payload as never)).resolves.toBe(
-      "applied"
-    );
-    await expect(applyEvent(refund as never, payload as never)).resolves.toBe(
-      "ignored"
-    );
-
-    expect(payload.docs("ticket-orders")[0]?.refundedMinor).toBe(425_000);
-    expect(payload.docs("ticket-orders")[0]?.pointsReversed).toBe(125);
-    expect(
-      payload.docs("activities").filter((row) => row.action === "pointReversal")
-    ).toHaveLength(1);
-  });
-
-  it("reverses a refund total reported on a paid transition", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "paid",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 250,
-            pointsReversed: 0,
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        data: {
-          purchase: "ref_1",
-          amount_minor: 850_000,
-          state: "paid",
-          refunded_minor: 425_000,
-          order_version: "2",
-        },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
-    expect(payload.docs("ticket-orders")[0]).toMatchObject({
-      state: "paid",
-      refundedMinor: 425_000,
-      pointsReversed: 125,
-    });
-    expect(
-      payload.docs("activities").filter((row) => row.action === "pointReversal")
-    ).toHaveLength(1);
-  });
-
-  it("does not pay a transition that reports a full refund", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "pending",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 0,
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        data: {
-          purchase: "ref_1",
-          amount_minor: 850_000,
-          state: "paid",
-          refunded_minor: 850_000,
-          order_version: "1",
-        },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
-    expect(payload.docs("activities")).toHaveLength(0);
-    expect(payload.docs("ticket-orders")[0]).toMatchObject({
-      state: "refunded",
-      refundedMinor: 850_000,
-      pointsAwarded: 0,
-    });
-  });
-
-  it("derives a refund id when the event carries none", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "paid",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 250,
-            pointsReversed: 0,
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        type: "refund.updated",
-        aggregate: { type: "order", id: "ord_1", version: 2 },
-        data: { purchase: "ref_1", amount_minor: 425_000 },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
-    expect(payload.docs("ticket-orders")[0]?.pointsReversed).toBe(125);
-    expect(
-      payload.docs("activities").filter((row) => row.action === "pointReversal")
-    ).toMatchObject([
-      { point: -125, providerRef: "shows:refund:ref_1:refund:425000" },
-    ]);
   });
 
   it("caps one cancellation delivery and asks for a retry", async () => {
@@ -661,177 +726,24 @@ describe("showsWebhookHandler", () => {
     });
     const cancelled = envelope({
       type: "event.cancelled",
-      aggregate: { type: "event", id: "event-1", version: 2 },
-      data: { event_id: "event-1" },
+      aggregate: { type: "event", reference: "event-1", version: "2" },
+      data: { event: "event-1", state: "cancelled" },
     });
 
     // A full budget means Shows must redeliver; the next delivery resumes.
     await expect(
-      applyEvent(cancelled as never, payload as never)
+      applyEvent(cancelled as never, payload as never, fakeShows().config)
     ).resolves.toBe("failed");
     expect(
       payload.docs("ticket-orders").filter((row) => row.state === "cancelled")
     ).toHaveLength(500);
 
     await expect(
-      applyEvent(cancelled as never, payload as never)
+      applyEvent(cancelled as never, payload as never, fakeShows().config)
     ).resolves.toBe("applied");
     expect(
       payload.docs("ticket-orders").filter((row) => row.state === "cancelled")
     ).toHaveLength(600);
-  });
-
-  it("does not let a cancelled transition overwrite the order amount", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "paid",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 250,
-            pointsReversed: 0,
-          },
-        ],
-      },
-    });
-
-    await expect(
-      applyEvent(
-        envelope({
-          data: {
-            purchase: "ref_1",
-            amount_minor: 0,
-            state: "cancelled",
-            order_version: "2",
-          },
-        }) as never,
-        payload as never
-      )
-    ).resolves.toBe("applied");
-    expect(payload.docs("ticket-orders")[0]).toMatchObject({
-      state: "cancelled",
-      amountMinor: 850_000,
-    });
-
-    // The preserved total still prices the proportional reversal.
-    await expect(
-      applyEvent(
-        envelope({
-          type: "refund.updated",
-          aggregate: { type: "refund", id: "refund-1", version: 1 },
-          data: { purchase: "ref_1", amount_minor: 425_000 },
-        }) as never,
-        payload as never
-      )
-    ).resolves.toBe("applied");
-    expect(payload.docs("ticket-orders")[0]?.pointsReversed).toBe(125);
-  });
-
-  it("accepts a numeric-string amount", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "pending",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 100_000,
-            refundedMinor: 0,
-            pointsAwarded: 0,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        data: {
-          purchase: "ref_1",
-          amount_minor: "850000",
-          state: "paid",
-          order_version: "1",
-        },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
-    expect(
-      payload
-        .docs("activities")
-        .filter((row) => row.action === "eventTicket")[0]?.point
-    ).toBe(250);
-  });
-
-  it("takes the refund id from the aggregate when data omits it", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "paid",
-            eventId: "event-1",
-            eventName: "Lagos Live",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 250,
-            pointsReversed: 0,
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        type: "refund.updated",
-        aggregate: { type: "refund", id: "refund-9", version: 1 },
-        data: { purchase: "ref_1", amount_minor: 425_000 },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("applied");
-    expect(payload.docs("ticket-orders")[0]?.pointsReversed).toBe(125);
-  });
-
-  it("ignores an order state it does not act on", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "ticket-orders": [
-          {
-            id: "order-1",
-            user: "user-1",
-            reference: "ref_1",
-            state: "pending",
-            amountMinor: 850_000,
-            refundedMinor: 0,
-            pointsAwarded: 0,
-          },
-        ],
-      },
-    });
-
-    const result = await applyEvent(
-      envelope({
-        data: { purchase: "ref_1", amount_minor: 850_000, state: "pending" },
-      }) as never,
-      payload as never
-    );
-
-    expect(result).toBe("ignored");
-    expect(payload.docs("ticket-orders")[0]?.state).toBe("pending");
   });
 
   it("cancels every paid order for an event, past the first page", async () => {
@@ -854,10 +766,11 @@ describe("showsWebhookHandler", () => {
     const result = await applyEvent(
       envelope({
         type: "event.cancelled",
-        aggregate: { type: "event", id: "event-1", version: 2 },
-        data: { event_id: "event-1" },
+        aggregate: { type: "event", reference: "event-1", version: "2" },
+        data: { event: "event-1", state: "cancelled" },
       }) as never,
-      payload as never
+      payload as never,
+      fakeShows().config
     );
 
     expect(result).toBe("applied");
@@ -866,43 +779,62 @@ describe("showsWebhookHandler", () => {
     ).toHaveLength(150);
   });
 
-  it("ignores inventory events", async () => {
+  it("ignores an order transition it does not act on", async () => {
+    const payload = paidPayload();
+    const { config } = fakeShows({
+      purchase: {
+        body: {
+          data: {
+            reference: PURCHASE,
+            state: "ready",
+            order_reference: null,
+          },
+        },
+      },
+    });
+
+    const result = await applyEvent(
+      envelope({
+        data: {
+          purchase: PURCHASE,
+          entity: "checkout_attempt",
+          dimension: "checkout",
+          previous_state: "pending",
+          state: "ready",
+        },
+      }) as never,
+      payload as never,
+      config
+    );
+
+    expect(result).toBe("ignored");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("pending");
+  });
+
+  it("ignores inventory and earnings events", async () => {
     const payload = createFakePayload();
 
     await expect(
       applyEvent(
-        envelope({ type: "inventory.sold_out" }) as never,
-        payload as never
+        envelope({
+          type: "inventory.sold_out",
+          aggregate: { type: "event", reference: "event-1", version: "2" },
+          data: { event: "event-1", state: "sold_out" },
+        }) as never,
+        payload as never,
+        fakeShows().config
       )
     ).resolves.toBe("ignored");
-  });
-
-  it("logs only the event id and type", async () => {
-    const original = console.info;
-    const calls: unknown[][] = [];
-    console.info = (...args: unknown[]) => {
-      calls.push(args);
-    };
-    const raw = JSON.stringify(envelope());
-    const signature = sign(raw);
-
-    try {
-      const response = await showsWebhookHandler(
-        request({ raw, signature }),
-        () => "ignored"
-      );
-
-      expect(response.status).toBe(200);
-      const meta = calls.at(-1)?.[1] as Record<string, unknown> | undefined;
-      expect(Object.keys(meta ?? {}).sort()).toEqual(["id", "type"]);
-      // The body and the signature must never reach a log line.
-      for (const call of calls) {
-        const serialized = JSON.stringify(call);
-        expect(serialized).not.toContain(raw);
-        expect(serialized).not.toContain(signature);
-      }
-    } finally {
-      console.info = original;
-    }
+    await expect(
+      applyEvent(
+        envelope({
+          type: "earnings.paid",
+          aggregate: { type: "payout", reference: "payout-1", version: "1" },
+          data: { payout: "payout-1" },
+        }) as never,
+        payload as never,
+        fakeShows().config
+      )
+    ).resolves.toBe("ignored");
   });
 });
