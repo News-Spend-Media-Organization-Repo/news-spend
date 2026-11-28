@@ -6,6 +6,7 @@ import {
 } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns/format";
+import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { ScreenHeader } from "#/components";
@@ -140,11 +141,19 @@ function OrderStatus({ tone, icon, title, body }: StatusProps) {
 function statusFor(order: Order): StatusProps {
   switch (order.state) {
     case "pending":
-      return {
-        tone: "progress",
-        title: "Confirming your payment with Shows",
-        body: "This updates on its own. You can leave this screen and come back.",
-      };
+      // Shows has not confirmed anything yet. While the checkout link still
+      // works, the buyer may simply have closed it early, so say both.
+      return order.resumeCheckout
+        ? {
+            tone: "progress",
+            title: "Waiting for Shows",
+            body: `If you didn't finish checking out, continue below before ${format(toInstant(order.resumeCheckout.expiresAt), "h:mm a")}. Paid already? This updates on its own.`,
+          }
+        : {
+            tone: "progress",
+            title: "Confirming your payment with Shows",
+            body: "This updates on its own. You can leave this screen and come back.",
+          };
     case "paid":
       return {
         tone: "success",
@@ -238,12 +247,15 @@ function OrderSummary({ order }: { order: Order }) {
 function OrderActions({
   order,
   onOpenEvent,
+  onResume,
 }: {
   order: Order;
   onOpenEvent: () => void;
+  onResume: (url: string) => void;
 }) {
   const tabBarHeight = useTabBarHeight();
-  if (!order.eventId || order.state === "pending") {
+  const resume = order.state === "pending" ? order.resumeCheckout : null;
+  if (!(resume || (order.eventId && order.state !== "pending"))) {
     return null;
   }
   const retry = closedCopy(order.state) !== null;
@@ -253,9 +265,15 @@ function OrderActions({
       className="border-border border-t bg-background px-4 pt-3"
       style={{ paddingBottom: Platform.OS === "ios" ? tabBarHeight + 8 : 12 }}
     >
-      <Button onPress={onOpenEvent} variant={retry ? "primary" : "secondary"}>
-        <Button.Label>{retry ? "Try again" : "View event"}</Button.Label>
-      </Button>
+      {resume ? (
+        <Button onPress={() => onResume(resume.url)}>
+          <Button.Label>Continue checkout</Button.Label>
+        </Button>
+      ) : (
+        <Button onPress={onOpenEvent} variant={retry ? "primary" : "secondary"}>
+          <Button.Label>{retry ? "Try again" : "View event"}</Button.Label>
+        </Button>
+      )}
     </View>
   );
 }
@@ -340,6 +358,12 @@ export function OrderScreen() {
           if (order.eventId) {
             navigation.navigate("EventDetail", { id: order.eventId });
           }
+        }}
+        onResume={async (url) => {
+          // Shows resumes the same purchase; the return is only a signal, so
+          // the order is read again rather than trusted.
+          await WebBrowser.openBrowserAsync(url);
+          refetch();
         }}
         order={order}
       />
