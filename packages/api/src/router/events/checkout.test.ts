@@ -800,6 +800,60 @@ describe("eventsRouter.order", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("offers the stored checkout while a pending order can still finish", async () => {
+    const fresh = "2026-11-17T09:59:50.000Z";
+    const { calls, ctx } = setup({
+      orders: [
+        order({
+          state: "pending",
+          lastSyncedAt: fresh,
+          checkoutUrl: "https://shows.test/checkout/1",
+          checkoutExpiresAt: "2026-11-17T10:10:00.000Z",
+        }),
+        order({
+          id: "order-2",
+          reference: "ref-2",
+          state: "pending",
+          lastSyncedAt: fresh,
+          checkoutUrl: "https://shows.test/checkout/2",
+          checkoutExpiresAt: "2026-11-17T09:50:00.000Z",
+        }),
+        order({
+          id: "order-3",
+          reference: "ref-3",
+          state: "paid",
+          checkoutUrl: "https://shows.test/checkout/3",
+          checkoutExpiresAt: "2026-11-17T10:10:00.000Z",
+        }),
+      ],
+    });
+
+    const open = await call(
+      eventsRouter.order,
+      { reference: "ref-1" },
+      { context: ctx }
+    );
+    expect(open.resumeCheckout).toEqual({
+      url: "https://shows.test/checkout/1",
+      expiresAt: "2026-11-17T10:10:00.000Z",
+    });
+
+    const expired = await call(
+      eventsRouter.order,
+      { reference: "ref-2" },
+      { context: ctx }
+    );
+    expect(expired.resumeCheckout).toBeNull();
+
+    const paid = await call(
+      eventsRouter.order,
+      { reference: "ref-3" },
+      { context: ctx }
+    );
+    expect(paid.resumeCheckout).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
   it("applies the reported state and returns the refreshed row", async () => {
     const { calls, ctx, payload } = setup({
       orders: [

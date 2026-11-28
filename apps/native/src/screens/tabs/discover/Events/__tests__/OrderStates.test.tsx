@@ -18,6 +18,7 @@ const mockCheckout = jest.fn();
 const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 const mockOpenAuth = jest.fn();
+const mockOpenBrowser = jest.fn();
 const mockEventRefetch = jest.fn();
 const mockInventoryRefetch = jest.fn();
 const mockPrefetch = jest.fn();
@@ -71,6 +72,7 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   refundedMinor: 0,
   pointsAwarded: 0,
   createdAt: "2026-11-17T10:00:00.000Z",
+  resumeCheckout: null,
   ...overrides,
 });
 
@@ -189,6 +191,7 @@ jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 
 jest.mock("expo-web-browser", () => ({
   openAuthSessionAsync: (...args: unknown[]) => mockOpenAuth(...args),
+  openBrowserAsync: (...args: unknown[]) => mockOpenBrowser(...args),
 }));
 
 jest.mock("#/components", () => ({ ScreenHeader: () => null }));
@@ -264,6 +267,28 @@ describe("OrderScreen", () => {
     // Nothing to do yet: no button competes with the wait.
     expect(screen.queryByText("View event")).toBeNull();
     expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("lets a buyer who closed checkout early continue it", async () => {
+    mockOpenBrowser.mockResolvedValue({ type: "dismiss" });
+    mockOrder = order({
+      resumeCheckout: {
+        url: "https://shows.test/checkout/1",
+        expiresAt: "2026-11-17T10:15:00.000Z",
+      },
+    });
+
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("Waiting for Shows")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Continue checkout"));
+    await waitFor(() =>
+      expect(mockOpenBrowser).toHaveBeenCalledWith(
+        "https://shows.test/checkout/1"
+      )
+    );
+    // The return is only a signal: the order is read again.
+    await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
   });
 
   it("sends a buyer back to the event to try again after a dead end", async () => {

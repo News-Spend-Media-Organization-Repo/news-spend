@@ -501,6 +501,31 @@ function mapOrder(order: TicketOrder) {
     refundedMinor: order.refundedMinor ?? 0,
     pointsAwarded: order.pointsAwarded ?? 0,
     createdAt: order.createdAt,
+    resumeCheckout: resumableCheckout(order, Date.now()),
+  };
+}
+
+/**
+ * The buyer's own hosted checkout while it can still be finished: a pending
+ * order whose stored link has not expired. Shows resumes the same purchase
+ * from it, so a buyer who closed the page early is not stuck waiting.
+ */
+function resumableCheckout(
+  order: TicketOrder,
+  now: number
+): { url: string; expiresAt: string } | null {
+  if (order.state !== "pending" || !order.checkoutUrl) {
+    return null;
+  }
+  const expires = order.checkoutExpiresAt
+    ? Date.parse(order.checkoutExpiresAt)
+    : Number.NaN;
+  if (!Number.isFinite(expires) || expires <= now) {
+    return null;
+  }
+  return {
+    url: order.checkoutUrl,
+    expiresAt: order.checkoutExpiresAt as string,
   };
 }
 

@@ -317,10 +317,21 @@ export async function showsWebhookHandler(
     (expectedEnvironment && envelope.environment !== expectedEnvironment) ||
     (expectedProject && envelope.project !== expectedProject)
   ) {
+    // The received ids are not secret, and without them a misconfigured
+    // SHOWS_PROJECT_ID silently drops every real event (28 Nov 2026: it held
+    // an API key id, so every paid and expired webhook was ignored).
     console.warn("[events] Shows webhook ignored", {
       id: envelope.id,
       type: envelope.type,
       reason: "environment or project mismatch",
+      received: {
+        environment: envelope.environment,
+        project: envelope.project,
+      },
+      expected: {
+        environment: expectedEnvironment ?? null,
+        project: expectedProject ?? null,
+      },
     });
     return json({ message: "Ignored", acknowledged: true }, 200);
   }
