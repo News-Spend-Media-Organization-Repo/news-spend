@@ -35,6 +35,7 @@ import { routeState, useTabBarHeight } from "#/state/route-state";
 import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
 import { PERSISTED_QUERY_MAX_AGE_MS } from "#/utils/clientPersister";
+import { flattenPages } from "#/utils/flattenPages";
 import HomeListHeader from "../HomeListHeader";
 import HomeListSkeleton from "../HomeListSkeleton";
 import NewsItem from "../NewsItem";
@@ -212,7 +213,9 @@ const Latest = memo(
     );
 
     const flattenedNews = useMemo(() => {
-      const docs = news?.pages.flatMap((page) => page.docs);
+      const docs = news
+        ? flattenPages(news.pages, (page) => page.docs)
+        : undefined;
       if (!docs) {
         return docs;
       }

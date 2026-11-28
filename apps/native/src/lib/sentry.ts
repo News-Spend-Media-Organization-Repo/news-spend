@@ -8,7 +8,8 @@ export let navigationIntegration: ReturnType<
 >;
 
 const SSL_HANDSHAKE_RE = /SSLHandshakeException/i;
-const API_CONNECT_RE = /Failed to connect to api\.newsspend\.com/i;
+const API_CONNECT_RE =
+  /Failed to connect to api\.newsspend\.com|Unable to resolve host "api\.newsspend\.com"/i;
 
 /**
  * Transient errors that recover on their own — reporting them as issues is

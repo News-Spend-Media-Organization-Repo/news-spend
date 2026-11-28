@@ -45,8 +45,13 @@ const FilteredInput = z.object({
   status: StatusEnum.optional(),
   type: z.array(TypeEnum).optional(),
   adSize: AdSizeEnum.optional(),
-  limit: z.number().min(1).max(100).optional(),
-  page: z.number().min(1).optional(),
+  // `nullish`, not `optional`: the app's persisted query cache stores an
+  // infinite query's `initialPageParam` as JSON, where `undefined` becomes
+  // `null`, and every later refetch sends that back as `page: null`.
+  // Rejecting it turned every restored Android/iOS feed into a 400
+  // (NEWSPEND-API-S).
+  limit: z.number().min(1).max(100).nullish(),
+  page: z.number().min(1).nullish(),
   video: z.boolean().optional().default(false),
 });
 

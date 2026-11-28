@@ -17,6 +17,7 @@ import { notificationDataPath } from "#/navigation/linking";
 import { useSafeBack } from "#/navigation/useSafeBack";
 import { authState } from "#/state/auth";
 import { useInboxSeen } from "#/state/inbox-seen";
+import { flattenPages } from "#/utils/flattenPages";
 import { type InboxItem, NotificationRow } from "./NotificationRow";
 
 type InboxFilter = "all" | "news" | "replies";
@@ -162,8 +163,7 @@ export default function NotificationsInbox() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const items = (data?.pages.flatMap((page) => page.docs) ??
-      []) as InboxItem[];
+    const items = flattenPages(data?.pages, (page) => page.docs) as InboxItem[];
     const today: InboxItem[] = [];
     const earlier: InboxItem[] = [];
     const now = new Date();

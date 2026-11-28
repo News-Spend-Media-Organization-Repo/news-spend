@@ -108,6 +108,22 @@ describe("partnerContentRouter.filtered", () => {
     expect(result.docs[0]?.id).toBe("a");
   });
 
+  it("accepts the null page a restored infinite-query cache sends", async () => {
+    const payload = createFakePayload({
+      collections: { "partner-content": [content()] },
+    });
+    const ctx = mockContext({ payload });
+
+    const result = await call(
+      partnerContentRouter.filtered,
+      { page: null, limit: null },
+      { context: ctx }
+    );
+
+    expect(result.page).toBe(1);
+    expect(result.docs).toHaveLength(1);
+  });
+
   it("builds where with placement array filter", async () => {
     const payload = createFakePayload({
       collections: {
