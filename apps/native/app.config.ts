@@ -55,9 +55,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug as string,
     version: VERSION,
 
-    runtimeVersion: {
-      policy: "appVersion",
-    },
+    // Pinned, not { policy: "appVersion" }: 2.7.3 differs from 2.7.2 only by
+    // an Info.plist key (the status bar), so both binaries run the same JS
+    // and one OTA must keep reaching both. Bump this by hand to the new
+    // version whenever a native dependency or native config changes.
+    runtimeVersion: "2.7.2",
 
     updates: {
       checkAutomatically: "ON_LOAD",
