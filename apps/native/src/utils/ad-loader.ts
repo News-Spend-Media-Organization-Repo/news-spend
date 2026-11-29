@@ -71,11 +71,19 @@ const ACTIONABLE_FAILURE_SAMPLE_RATE = 0.1;
  * future real event — rather than filing an issue each (E2/EA: ~1,600
  * events/month of normal AdMob behaviour).
  *
+ * The device being unable to reach Google at all is expected too: "Unable to
+ * resolve host googleads.g.doubleclick.net" means it is offline, on a private
+ * DNS that blocks ads, or behind an ad blocker, which no build of ours can fix.
+ *
  * Anything else (request timeouts, SDK init failures, unknown SDK errors) is
  * actionable and sampled below.
  */
 const EXPECTED_FAILURE_RE =
-  /no-fill|no ad to show|too many recently failed|video ad, rejected|repeat ad/i;
+  /no-fill|no ad to show|too many recently failed|video ad, rejected|repeat ad|unable to resolve host|no address associated with hostname|network (?:is )?unavailable|not connected to the internet|internet connection appears to be offline/i;
+
+/** Whether one attempt's failure is an expected outcome rather than a bug. */
+export const isExpectedAdFailure = (failure: string) =>
+  EXPECTED_FAILURE_RE.test(failure);
 
 /** One shared promise per (tab, id) — concurrent callers (an eager preload
  * walk and a slot mounting before that preload finished) await the same
@@ -268,7 +276,7 @@ async function loadWithRetries(
   // issue per slot. Now only actionable failures (timeouts, init failures,
   // unknown SDK errors) report, sampled; expected inventory outcomes leave a
   // breadcrumb for context instead.
-  const actionable = failures.some((f) => !EXPECTED_FAILURE_RE.test(f));
+  const actionable = failures.some((f) => !isExpectedAdFailure(f));
   if (actionable && Math.random() < ACTIONABLE_FAILURE_SAMPLE_RATE) {
     Sentry.captureMessage("gAd failed after all retries", {
       level: "warning",
