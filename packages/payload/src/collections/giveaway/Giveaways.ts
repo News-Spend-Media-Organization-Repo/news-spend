@@ -1028,8 +1028,9 @@ export const Giveaways: CollectionConfig = {
       collection: "giveaway-winners",
       on: "giveaway",
       admin: {
+        allowCreate: false,
         description:
-          "Who won, once the draw has run. Open a winner to see their claim and fulfilment status.",
+          "Who won, once the draw has run. Winners come from the draw or the Manual winners panel, never from here. Open a winner to see their claim and fulfilment status.",
         defaultColumns: [
           "user",
           "tier",
