@@ -6,6 +6,7 @@ import { lazy } from "react";
 
 import ScreenHeader from "#/components/ScreenHeader";
 import NotFound from "#/screens/NotFound";
+import { FOR_YOU_ENABLED, useForYouEnabled } from "#/utils/featureFlags";
 
 /**
  * Non-initial screens are lazy-loaded so the heavy libraries they import
@@ -141,14 +142,18 @@ const detailScreenOptions = {
 } as const;
 
 export const sharedScreens = {
+  // Only reachable from For You, so registered only with
+  // `EXPO_PUBLIC_FOR_YOU_ENABLED`; off, their deep links are not either.
   Opportunity: createNativeStackScreen({
+    if: useForYouEnabled,
     screen: OpportunityScreen,
-    linking: { path: "/for-you/opportunity/:id" },
+    linking: FOR_YOU_ENABLED ? { path: "/for-you/opportunity/:id" } : undefined,
     options: { headerShown: false },
   }),
   ForYouPreferences: createNativeStackScreen({
+    if: useForYouEnabled,
     screen: ForYouPreferencesScreen,
-    linking: { path: "for-you/preferences" },
+    linking: FOR_YOU_ENABLED ? { path: "for-you/preferences" } : undefined,
     options: { headerShown: false },
   }),
   News: createNativeStackScreen({

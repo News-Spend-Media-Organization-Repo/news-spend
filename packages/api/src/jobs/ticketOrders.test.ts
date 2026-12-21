@@ -1,4 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
 
 import type { ShowsConfig } from "../lib/shows/config";
 import { createFakePayload } from "../test-utils";
@@ -93,6 +100,17 @@ function shows(
 }
 
 describe("reconcileTicketOrders", () => {
+  // The per-event cap looks back 30 days from the real clock, while these rows
+  // are dated from NOW. Without pinning the clock the capped rows age out of
+  // the window and the cap stops applying.
+  beforeEach(() => {
+    setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    setSystemTime();
+  });
+
   it("moves a pending order older than 30s to paid", async () => {
     const payload = createFakePayload({
       collections: { "ticket-orders": [order()] },

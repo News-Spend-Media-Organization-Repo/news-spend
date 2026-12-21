@@ -4,14 +4,28 @@ import ForYouScreen from "#/features/for-you/ForYouScreen";
 import LiveScreen from "#/features/for-you/LiveScreen";
 import { MoreTabPlaceholder } from "#/features/tabs/more/MoreSheet";
 import { emitHomeTabRepeatPress } from "#/state/home-tab-repeat-press";
+import {
+  FOR_YOU_ENABLED,
+  useForYouDisabled,
+  useForYouEnabled,
+} from "#/utils/featureFlags";
 import DiscoverStack from "./discover-stack";
 import NewsStack from "./home-stack";
+import SettingsStack from "./settings-stack";
+import ShopStack from "./shop-stack";
 
 import { TAB_PATHS } from "./tab-paths";
 
 // Dark navy backing the native bar (matches splash + p-500).
 const TAB_BAR_BACKGROUND = "#00233D";
 
+/**
+ * Live, For You and More are unfinished, so they are registered only with
+ * `EXPO_PUBLIC_FOR_YOU_ENABLED`, and Shop and Me are tabs only without it:
+ * five is the native tab ceiling, so with the flag on they move into the More
+ * sheet (see `index.tsx`). Declaration order is the bar order. A screen that is
+ * off also drops its deep-link path, so Shop and Me never register twice.
+ */
 export default createBottomTabNavigator({
   // No `tabBar` prop: with `implementation: "native"` that is what hides the
   // native UITabBarController / BottomNavigationView and renders a JS bar
@@ -47,8 +61,9 @@ export default createBottomTabNavigator({
       },
     },
     Live: {
+      if: useForYouEnabled,
       screen: LiveScreen,
-      linking: { path: "live" },
+      linking: FOR_YOU_ENABLED ? { path: "live" } : undefined,
       options: {
         tabBarIcon: () =>
           Platform.select({
@@ -58,8 +73,9 @@ export default createBottomTabNavigator({
       },
     },
     ForYou: {
+      if: useForYouEnabled,
       screen: ForYouScreen,
-      linking: { path: "for-you" },
+      linking: FOR_YOU_ENABLED ? { path: "for-you" } : undefined,
       options: {
         title: "For You",
         tabBarIcon: ({ focused }) =>
@@ -90,7 +106,49 @@ export default createBottomTabNavigator({
           }),
       },
     },
+    Shop: {
+      if: useForYouDisabled,
+      linking: FOR_YOU_ENABLED
+        ? undefined
+        : {
+            path: TAB_PATHS.Shop,
+            initialRouteName: "ShopHome",
+          },
+      screen: ShopStack,
+      options: {
+        tabBarIcon: ({ focused }) =>
+          Platform.select({
+            ios: {
+              type: "sfSymbol",
+              name: focused ? "cart.fill" : "cart",
+            },
+            android: { type: "materialSymbol", name: "shopping_cart" },
+          }),
+      },
+    },
+    Me: {
+      if: useForYouDisabled,
+      linking: FOR_YOU_ENABLED
+        ? undefined
+        : {
+            path: TAB_PATHS.Me,
+            initialRouteName: "SettingsHome",
+          },
+      screen: SettingsStack,
+      options: {
+        title: "Me",
+        tabBarIcon: ({ focused }) =>
+          Platform.select({
+            ios: {
+              type: "sfSymbol",
+              name: focused ? "person.fill" : "person",
+            },
+            android: { type: "materialSymbol", name: "person" },
+          }),
+      },
+    },
     More: {
+      if: useForYouEnabled,
       // A button, not a tab: selection is disabled natively on both platforms
       // (preventDefault on tabPress throws with the native bar), and the press
       // opens the More sheet over whatever tab is current. The `more` link

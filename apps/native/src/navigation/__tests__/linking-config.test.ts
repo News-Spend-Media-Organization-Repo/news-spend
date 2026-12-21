@@ -5,6 +5,7 @@ import {
   getStateFromPath,
 } from "@react-navigation/core";
 
+import { FOR_YOU_ENABLED } from "#/utils/featureFlags";
 import { sharedScreens } from "../shared-screens";
 import { TAB_PATHS } from "../tab-paths";
 
@@ -31,10 +32,17 @@ describe("deep link paths", () => {
     ["article/some-slug/comment/c1/c2", "CommentReply"],
     ["detail/some-slug", "ShopDetails"],
     ["profile", "Profile"],
-    ["for-you/opportunity/a73de845-2eee-42c3-afd6-252ea79f11a4", "Opportunity"],
-    ["for-you/preferences", "ForYouPreferences"],
   ])("%s resolves to %s", (path, name) => {
     expect(routeNames(path)).toEqual([name]);
+  });
+
+  // Registered only with EXPO_PUBLIC_FOR_YOU_ENABLED=1; otherwise the links
+  // must not resolve to the unfinished screens.
+  it.each([
+    ["for-you/opportunity/a73de845-2eee-42c3-afd6-252ea79f11a4", "Opportunity"],
+    ["for-you/preferences", "ForYouPreferences"],
+  ])("%s resolves to %s only with the For You flag on", (path, name) => {
+    expect(routeNames(path)?.includes(name) ?? false).toBe(FOR_YOU_ENABLED);
   });
 
   it("passes the slug through as a param", () => {
@@ -154,7 +162,13 @@ describe("notification destinations", () => {
       )
       .sort();
 
-    expect(appPaths).toEqual(APP_SCREENS.map(({ value }) => value).sort());
+    // The CMS picker is shared and not flagged, so it still lists the For You
+    // destinations; a build without them does not register those screens.
+    const offered = APP_SCREENS.map(({ value }) => value).filter(
+      (path) => FOR_YOU_ENABLED || !path.startsWith("for-you/")
+    );
+
+    expect(appPaths).toEqual(offered.sort());
   });
 });
 

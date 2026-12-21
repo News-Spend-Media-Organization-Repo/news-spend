@@ -31,6 +31,18 @@ const VENUE = /Eko Centre/;
 const FROM_PRICE = /From ₦/;
 
 describe("EventRow", () => {
+  // The fixtures are dated 1 Dec 2026 and the row compares them with the real
+  // clock, so without pinning it every test breaks once that date has passed.
+  beforeEach(() => {
+    jest
+      .spyOn(Date, "now")
+      .mockReturnValue(new Date("2026-11-30T12:00:00.000Z").getTime());
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it("renders the title, venue and from-price", async () => {
     await render(<EventRow event={event()} onPress={jest.fn()} />);
 

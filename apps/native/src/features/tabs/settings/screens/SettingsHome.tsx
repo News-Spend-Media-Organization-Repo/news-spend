@@ -37,6 +37,7 @@ import {
 import { orpc } from "#/lib/orpc";
 import { authState, logout } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
+import { FOR_YOU_ENABLED } from "#/utils/featureFlags";
 import { avatarColor } from "#/utils/index";
 import { RateAppSheet } from "./rate-app/RateAppSheet";
 
@@ -49,12 +50,16 @@ type SettingsItem = {
 };
 
 const settingsItems: SettingsItem[] = [
-  {
-    title: "For You Preferences",
-    icon: StarIcon,
-    screen: "ForYouPreferences",
-    authRequired: true,
-  },
+  ...(FOR_YOU_ENABLED
+    ? [
+        {
+          title: "For You Preferences",
+          icon: StarIcon,
+          screen: "ForYouPreferences",
+          authRequired: true,
+        },
+      ]
+    : []),
   {
     title: "Profile",
     icon: UserIcon,
