@@ -23,10 +23,14 @@ export type OrderView = {
 };
 
 /** A refund to the kobo: this is money owed back, so it is never rounded. */
-function refundAmount({ refundedMinor }: Order): string {
+export function refundAmount({ refundedMinor }: Order): string {
   const kobo = refundedMinor % 100;
   const naira = formatNaira(refundedMinor - kobo);
   return kobo === 0 ? naira : `${naira}.${String(kobo).padStart(2, "0")}`;
+}
+
+function refundNote(order: Order): string {
+  return order.refundedMinor > 0 ? ` Refunded ${refundAmount(order)}.` : "";
 }
 
 /** Never offers a way to buy: the event is not happening. */
@@ -67,7 +71,7 @@ function pendingView(order: Order): OrderView {
   if (order.paymentStage !== "unpaid") {
     return {
       title: "Shows is checking your payment",
-      body: "Bank transfers can take longer. If you've paid, please don't pay again.",
+      body: `Bank transfers can take longer. If you've paid, please don't pay again. We'll notify you when it's confirmed. You can find this order in My tickets.${refundNote(order)}`,
       muted: true,
       primary: "myTickets",
       secondary: order.eventCancelled ? null : "continuePayment",
@@ -81,9 +85,10 @@ function pendingView(order: Order): OrderView {
 
   const time = payByTime(order.payBy);
   const notHeld = "Tickets aren't held for you until you pay.";
+  const body = time ? `You can finish until ${time}. ${notHeld}` : notHeld;
   return {
     title: "Not paid yet",
-    body: time ? `You can finish until ${time}. ${notHeld}` : notHeld,
+    body: `${body}${refundNote(order)}`,
     muted: true,
     primary: "continuePayment",
     secondary: "changeTickets",

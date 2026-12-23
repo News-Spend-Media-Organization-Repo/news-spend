@@ -1,58 +1,49 @@
 import { isDefinedError, type ORPCError } from "@orpc/client";
 import {
+  CommonActions,
+  StackActions,
   useIsFocused,
   useNavigation,
   useRoute,
 } from "@react-navigation/native";
-import { useQuery } from "@tanstack/react-query";
-import { format } from "date-fns/format";
-import { type ReactNode, useEffect } from "react";
-import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  View,
+} from "react-native";
 import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
-import {
-  ArrowCounterClockwiseIcon,
-  CheckCircleIcon,
-  XCircleIcon,
-} from "#/lib/icons";
+import { contactSupport } from "#/features/tabs/settings/screens/support/faq/contactSupport";
+import { MapPinIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { useTabBarHeight } from "#/state/route-state";
-import { toInstant } from "#/utils/toInstant";
 import { formatNaira } from "./EventRow";
+import { formatEventDate } from "./eventDate";
 import { openCheckout } from "./openCheckout";
+import {
+  type OrderAction,
+  type OrderView,
+  orderView,
+  refundAmount,
+} from "./orderView";
+import { ticketsLabel } from "./selection";
+import { TicketCard } from "./TicketCard";
 
 /** The order is read every five seconds while Shows is still confirming it. */
 const POLL_MS = 5000;
+const RESUME_FAILED = "We couldn't open Shows. Please try again.";
 
 type Order = RouterOutputs["events"]["order"];
-
-/**
- * Copy for the states that end the order without tickets. `pending`, `paid`
- * and `refunded` carry details of their own and are rendered separately.
- */
-const CLOSED_COPY = {
-  expired: {
-    title: "This checkout expired",
-    body: "No payment was taken. Pick another ticket to try again.",
-  },
-  cancelled: {
-    title: "This order was cancelled",
-    body: "No payment was taken.",
-  },
-  failed: {
-    title: "This payment did not go through",
-    body: "No tickets were issued. You can try again from the event.",
-  },
-} as const;
-
-function closedCopy(state: Order["state"]) {
-  return state === "expired" || state === "cancelled" || state === "failed"
-    ? CLOSED_COPY[state]
-    : null;
-}
 
 /** First-load failure: not-found only when the API said so. */
 function OrderLoadFailure({
@@ -99,89 +90,6 @@ function OrderLoadFailure({
   );
 }
 
-type StatusProps = {
-  tone: "progress" | "success" | "neutral" | "danger";
-  icon?: typeof CheckCircleIcon;
-  title: string;
-  body?: string | null;
-};
-
-const TONE = {
-  progress: { box: "bg-surface border border-border", ink: "text-foreground" },
-  success: { box: "bg-success-soft", ink: "text-success-soft-foreground" },
-  neutral: { box: "bg-surface border border-border", ink: "text-foreground" },
-  danger: { box: "bg-danger-soft", ink: "text-danger-soft-foreground" },
-} as const;
-
-/**
- * The order's state at the top of the screen: the one thing the buyer came
- * back to learn, stated before any detail.
- */
-function OrderStatus({ tone, icon, title, body }: StatusProps) {
-  const { box, ink } = TONE[tone];
-
-  return (
-    <View
-      accessibilityLiveRegion="polite"
-      className={`flex-row items-start gap-3 rounded-2xl px-4 py-4 ${box}`}
-    >
-      {icon ? (
-        <Icon className={ink} name={icon} size={24} weight="fill" />
-      ) : (
-        <ActivityIndicator />
-      )}
-      <View className="flex-1 gap-1">
-        <Text className={`font-semibold text-base ${ink}`}>{title}</Text>
-        {body ? <Text className="text-muted text-sm">{body}</Text> : null}
-      </View>
-    </View>
-  );
-}
-
-function statusFor(order: Order): StatusProps {
-  switch (order.state) {
-    case "pending":
-      // Shows has not confirmed anything yet. While the checkout link still
-      // works, the buyer may simply have closed it early, so say both.
-      return order.resumeCheckout
-        ? {
-            tone: "progress",
-            title: "Waiting for Shows",
-            body: `If you didn't finish checking out, continue below before ${format(toInstant(order.resumeCheckout.expiresAt), "h:mm a")}. Paid already? This updates on its own.`,
-          }
-        : {
-            tone: "progress",
-            title: "Confirming your payment with Shows",
-            body: "This updates on its own. You can leave this screen and come back.",
-          };
-    case "paid":
-      return {
-        tone: "success",
-        icon: CheckCircleIcon,
-        title: "Your tickets are confirmed",
-      };
-    case "refunded":
-      return {
-        tone: "neutral",
-        icon: ArrowCounterClockwiseIcon,
-        title:
-          order.refundedMinor > 0
-            ? `Refunded ${formatNaira(order.refundedMinor)}`
-            : "This order was refunded",
-        body: "The tickets on this order are no longer valid.",
-      };
-    default: {
-      const closed = closedCopy(order.state);
-      return {
-        tone: order.state === "failed" ? "danger" : "neutral",
-        icon: XCircleIcon,
-        title: closed?.title ?? "This order is closed",
-        body: closed?.body ?? null,
-      };
-    }
-  }
-}
-
 function Row({
   label,
   children,
@@ -202,23 +110,83 @@ function Row({
   );
 }
 
-/** What was bought: shown in every state, so a pending order is not a blank. */
-function OrderSummary({ order }: { order: Order }) {
-  const sessionAt = order.sessionAt ? toInstant(order.sessionAt) : null;
-  const when =
-    sessionAt && Number.isFinite(sessionAt.getTime())
-      ? format(sessionAt, "EEE d MMM yyyy · h:mm a")
-      : null;
-  const tickets = order.items.reduce((sum, item) => sum + item.quantity, 0);
+function mapsUrl(venue: string | null, address: string | null): string {
+  const query = encodeURIComponent([venue, address].filter(Boolean).join(", "));
+  if (Platform.OS === "ios") {
+    return `maps:0,0?q=${query}`;
+  }
+  if (Platform.OS === "android") {
+    return `geo:0,0?q=${query}`;
+  }
+  return `https://maps.google.com/?q=${query}`;
+}
+
+function Directions({
+  venue,
+  address,
+}: {
+  venue: string | null;
+  address: string | null;
+}) {
+  if (!(venue || address)) {
+    return null;
+  }
 
   return (
-    <View className="rounded-2xl border border-border bg-surface px-4 py-2">
+    <Pressable
+      accessibilityLabel="Directions"
+      accessibilityRole="button"
+      className="min-h-11 flex-row items-center gap-3 rounded-2xl border border-border bg-background px-4 py-3"
+      onPress={() => {
+        Linking.openURL(mapsUrl(venue, address)).catch(() => null);
+      }}
+    >
+      <Icon name={MapPinIcon} size={20} />
+      <View className="flex-1 gap-0.5">
+        {venue ? (
+          <Text accessible={false} className="font-semibold text-sm">
+            {venue}
+          </Text>
+        ) : null}
+        {address ? (
+          <Text accessible={false} className="text-muted text-sm">
+            {address}
+          </Text>
+        ) : null}
+        <Text accessible={false} className="font-semibold text-sm">
+          Directions
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** What was bought: on screen in every state, with a refund whenever there is one. */
+function Receipt({
+  order,
+  onLayout,
+}: {
+  order: Order;
+  onLayout: (event: { nativeEvent: { layout: { y: number } } }) => void;
+}) {
+  const tickets = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const when = order.sessionAt
+    ? formatEventDate(order.sessionAt, order.timezone, "long")
+    : null;
+
+  return (
+    <View
+      className="rounded-2xl border border-border bg-background px-4 py-2"
+      onLayout={onLayout}
+      testID="order-receipt"
+    >
+      <Text className="py-2 font-semibold text-base">Receipt</Text>
       {order.eventName ? <Row label="Event">{order.eventName}</Row> : null}
       {when ? <Row label="Date">{when}</Row> : null}
       {order.items.map((item) => (
         <Row
           key={item.type}
-          label={`${item.quantity} × ${formatNaira(item.unitPriceMinor)}`}
+          label={`${item.quantity} × ${item.name ?? "Ticket"}`}
         >
           {formatNaira(item.unitPriceMinor * item.quantity)}
         </Row>
@@ -230,6 +198,11 @@ function OrderSummary({ order }: { order: Order }) {
       >
         {formatNaira(order.amountMinor ?? 0)}
       </Row>
+      {order.refundedMinor > 0 ? (
+        <Row label="Refund" strong>
+          {refundAmount(order)}
+        </Row>
+      ) : null}
       <View className="flex-row items-center justify-between gap-4 py-2">
         <Text className="text-muted text-sm">Reference</Text>
         <Text className="flex-1 text-right text-sm tabular-nums" selectable>
@@ -240,40 +213,56 @@ function OrderSummary({ order }: { order: Order }) {
   );
 }
 
-/**
- * The next step, pinned above the tab bar like the event's checkout bar:
- * back to the event to buy again after a dead end, or to see it after a sale.
- */
+const ACTION_LABEL: Record<OrderAction, string> = {
+  continuePayment: "Continue payment",
+  changeTickets: "Change tickets",
+  tryAgain: "Try again",
+  contactSupport: "Contact support",
+  myTickets: "My tickets",
+  receipt: "View receipt",
+};
+
+function actionLabel(action: OrderAction, view: OrderView): string {
+  return action === "continuePayment" && view.primary !== "continuePayment"
+    ? "Haven't paid yet? Continue payment"
+    : ACTION_LABEL[action];
+}
+
 function OrderActions({
-  order,
-  onOpenEvent,
-  onResume,
+  view,
+  notice,
+  onAction,
 }: {
-  order: Order;
-  onOpenEvent: () => void;
-  onResume: (url: string) => void;
+  view: OrderView;
+  notice: string | null;
+  onAction: (action: OrderAction) => void;
 }) {
   const tabBarHeight = useTabBarHeight();
-  const resume = order.state === "pending" ? order.resumeCheckout : null;
-  if (!(resume || (order.eventId && order.state !== "pending"))) {
-    return null;
-  }
-  const retry = closedCopy(order.state) !== null;
+  const secondary = view.secondary;
 
   return (
     <View
-      className="border-border border-t bg-background px-4 pt-3"
+      className="gap-2 border-border border-t bg-background px-4 pt-3"
       style={{ paddingBottom: Platform.OS === "ios" ? tabBarHeight + 8 : 12 }}
     >
-      {resume ? (
-        <Button onPress={() => onResume(resume.url)}>
-          <Button.Label>Continue checkout</Button.Label>
+      {notice ? (
+        <Text className="text-center text-muted text-sm">{notice}</Text>
+      ) : null}
+      <Button
+        className="h-auto min-h-12 py-3"
+        onPress={() => onAction(view.primary)}
+      >
+        <Button.Label>{actionLabel(view.primary, view)}</Button.Label>
+      </Button>
+      {secondary ? (
+        <Button
+          className="h-auto min-h-12 py-3"
+          onPress={() => onAction(secondary)}
+          variant="ghost"
+        >
+          <Button.Label>{actionLabel(secondary, view)}</Button.Label>
         </Button>
-      ) : (
-        <Button onPress={onOpenEvent} variant={retry ? "primary" : "secondary"}>
-          <Button.Label>{retry ? "Try again" : "View event"}</Button.Label>
-        </Button>
-      )}
+      ) : null}
     </View>
   );
 }
@@ -285,24 +274,60 @@ export function OrderScreen() {
   // screen.
   const rootNavigation = useNavigation();
   const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(
+    AppState.currentState !== "background" &&
+      AppState.currentState !== "inactive"
+  );
   const orderQuery = useQuery(
     orpc.events.order.queryOptions({ input: { reference } })
   );
+  const resumeMutation = useMutation(orpc.events.resume.mutationOptions());
   const order = orderQuery.data;
   const pending = order?.state === "pending";
   const { refetch } = orderQuery;
+  const resuming = useRef(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const receiptY = useRef<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // Poll while Shows is confirming, but only while this screen is the one
-  // being looked at: a background poll burns the order rate limit for nothing.
   useEffect(() => {
-    if (!(pending && isFocused)) {
+    const subscription = AppState.addEventListener("change", (next) => {
+      setAppActive(next === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
+  // Poll while Shows is confirming, only while this screen is focused and the
+  // app is in front. The next poll is timed from the last response so a slow
+  // request does not stack another on top of it.
+  useEffect(() => {
+    if (!(pending && isFocused && appActive)) {
       return;
     }
-    const interval = setInterval(() => {
-      refetch();
-    }, POLL_MS);
-    return () => clearInterval(interval);
-  }, [pending, isFocused, refetch]);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        if (cancelled) {
+          return;
+        }
+        try {
+          await refetch();
+        } finally {
+          if (!cancelled) {
+            schedule();
+          }
+        }
+      }, POLL_MS);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    };
+  }, [pending, isFocused, appActive, refetch]);
 
   if (orderQuery.isPending) {
     return (
@@ -330,6 +355,89 @@ export function OrderScreen() {
     );
   }
 
+  const view = orderView(order);
+  const date = order.sessionAt
+    ? formatEventDate(order.sessionAt, order.timezone, "card")
+    : null;
+  const day = order.sessionAt
+    ? formatEventDate(order.sessionAt, order.timezone, "day")
+    : null;
+  const tickets = order.items.length > 0 ? ticketsLabel(order.items) : null;
+
+  const openShows = async () => {
+    if (resuming.current) {
+      return;
+    }
+    resuming.current = true;
+    setNotice(null);
+    try {
+      const link = await resumeMutation.mutateAsync({ reference });
+      const opened = await openCheckout(link.checkoutUrl).then(
+        () => true,
+        () => false
+      );
+      if (!opened) {
+        setNotice(RESUME_FAILED);
+      }
+      await refetch().catch(() => null);
+    } catch {
+      setNotice(RESUME_FAILED);
+    } finally {
+      resuming.current = false;
+    }
+  };
+
+  const scrollToReceipt = () => {
+    const y = receiptY.current;
+    if (y !== null) {
+      scrollRef.current?.scrollTo({ y: Math.max(0, y - 16), animated: true });
+    }
+  };
+
+  const replaceWithGetTickets = () => {
+    if (!order.eventId) {
+      return;
+    }
+    navigation.dispatch(
+      StackActions.replace("GetTickets", {
+        id: order.eventId,
+        ...(order.sessionId ? { sessionId: order.sessionId } : {}),
+        quantities: Object.fromEntries(
+          order.items.map((item) => [item.type, item.quantity])
+        ),
+      })
+    );
+  };
+
+  const onAction = (action: OrderAction) => {
+    switch (action) {
+      case "continuePayment":
+        if (order.state === "pending" && !order.eventCancelled) {
+          openShows();
+        }
+        return;
+      case "receipt":
+        if (order.state === "paid" && !order.eventCancelled) {
+          openShows();
+        } else {
+          scrollToReceipt();
+        }
+        return;
+      case "changeTickets":
+      case "tryAgain":
+        replaceWithGetTickets();
+        return;
+      case "contactSupport":
+        contactSupport();
+        return;
+      case "myTickets":
+        navigation.dispatch(CommonActions.navigate("MyTickets"));
+        return;
+      default:
+        return;
+    }
+  };
+
   return (
     <Screen statusBarStyle="light">
       <ScreenHeader title={order.eventName ?? "Order"} />
@@ -338,35 +446,50 @@ export function OrderScreen() {
         className="flex-1"
         contentContainerClassName="gap-4 px-4 pt-5"
         contentContainerStyle={{ paddingBottom: 24 }}
+        ref={scrollRef}
       >
-        <OrderStatus {...statusFor(order)} />
+        <TicketCard
+          date={date}
+          day={day}
+          imageUrl={order.imageUrl}
+          muted={view.muted}
+          status={view.title}
+          tickets={tickets}
+          title={order.eventName ?? "Ticket"}
+          venue={order.venue}
+        >
+          <View className="gap-3 pt-2">
+            {view.body ? (
+              <Text className="text-muted text-sm">{view.body}</Text>
+            ) : null}
 
-        {order.state === "paid" && order.pointsAwarded > 0 ? (
-          <View className="rounded-2xl bg-s-75 px-4 py-3">
-            <Text className="font-semibold text-base text-s-500">
-              +{order.pointsAwarded} Dream Points
-            </Text>
-            <Text className="text-sm">Added to your balance.</Text>
+            {order.pointsReversed > 0 ? (
+              <View className="rounded-2xl bg-s-75 px-4 py-3">
+                <Text className="font-semibold text-base text-s-500">
+                  Dream Points from this ticket: Removed
+                </Text>
+              </View>
+            ) : order.state === "paid" && order.pointsAwarded > 0 ? (
+              <View className="rounded-2xl bg-s-75 px-4 py-3">
+                <Text className="font-semibold text-base text-s-500">
+                  +{order.pointsAwarded} Dream Points
+                </Text>
+                <Text className="text-sm">Added to your balance.</Text>
+              </View>
+            ) : null}
+
+            <Directions address={order.address} venue={order.venue} />
+            <Receipt
+              onLayout={(event) => {
+                receiptY.current = event.nativeEvent.layout.y;
+              }}
+              order={order}
+            />
           </View>
-        ) : null}
-
-        <OrderSummary order={order} />
+        </TicketCard>
       </ScrollView>
 
-      <OrderActions
-        onOpenEvent={() => {
-          if (order.eventId) {
-            navigation.navigate("EventDetail", { id: order.eventId });
-          }
-        }}
-        onResume={async (url) => {
-          // Shows resumes the same purchase; the return is only a signal, so
-          // the order is read again rather than trusted.
-          await openCheckout(url);
-          refetch();
-        }}
-        order={order}
-      />
+      <OrderActions notice={notice} onAction={onAction} view={view} />
     </Screen>
   );
 }

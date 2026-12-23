@@ -110,7 +110,7 @@ describe("orderView", () => {
   it("asks a buyer whose payment is being checked not to pay again", () => {
     const checking = {
       title: "Shows is checking your payment",
-      body: "Bank transfers can take longer. If you've paid, please don't pay again.",
+      body: "Bank transfers can take longer. If you've paid, please don't pay again. We'll notify you when it's confirmed. You can find this order in My tickets.",
       muted: true,
       primary: "myTickets",
       secondary: "continuePayment",
@@ -213,6 +213,20 @@ describe("orderView", () => {
     );
     expect(checking.title).toBe("Shows is checking your payment");
     expect(checking.secondary).toBeNull();
+  });
+
+  it.each([
+    [40, "₦0.40"],
+    [500_000, "₦5,000"],
+    [1_000_000, "₦10,000"],
+  ])("mentions a refund of %d kobo in every state that has one", (refundedMinor, amount) => {
+    for (const each of [...everyOrder(false), ...everyOrder(true)]) {
+      if (each.refundedMinor !== refundedMinor) {
+        continue;
+      }
+      const { title, body } = orderView(each);
+      expect(`${title} ${body}`).toContain(amount);
+    }
   });
 
   it("never claims that no payment was taken", () => {
