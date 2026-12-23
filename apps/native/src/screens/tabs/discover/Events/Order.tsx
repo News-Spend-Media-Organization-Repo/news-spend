@@ -334,8 +334,15 @@ export function OrderScreen() {
     // Offline, fail now: a paused request leaves the button locked.
     orpc.events.resume.mutationOptions({ networkMode: "always" })
   );
+  const definitiveError =
+    isDefinedError(orderQuery.error) &&
+    (orderQuery.error.code === "UNAUTHORIZED" ||
+      orderQuery.error.code === "NOT_FOUND");
   const failedWithSaved =
-    orderQuery.isError && !orderQuery.data && Boolean(saved);
+    orderQuery.isError &&
+    !orderQuery.data &&
+    Boolean(saved) &&
+    !definitiveError;
   const order = orderQuery.data ?? (failedWithSaved ? saved : undefined);
   const savedOnly =
     Boolean(saved) && (orderQuery.isPlaceholderData || failedWithSaved);
@@ -541,7 +548,7 @@ export function OrderScreen() {
       >
         {failedWithSaved ? (
           <Text className="text-center text-muted text-sm">
-            You're offline. Showing your saved ticket.
+            We couldn't refresh this ticket. Showing your saved copy.
           </Text>
         ) : null}
         <TicketCard

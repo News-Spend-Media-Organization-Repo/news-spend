@@ -4,6 +4,6 @@ import { StackActions } from "@react-navigation/native";
 export function openMyTicketsAction() {
   return StackActions.popTo("Tab", {
     screen: "Discover",
-    params: { screen: "MyTickets" },
+    params: { screen: "MyTickets", initial: false, pop: true },
   });
 }

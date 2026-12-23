@@ -246,13 +246,15 @@ describe("Order from a saved list row", () => {
     await act(async () => pending.reject(new Error("offline")));
   });
 
-  it("keeps the saved ticket and says it is offline when the request fails", async () => {
+  it("keeps the saved ticket and says it could not refresh when the request fails", async () => {
     seedSaved(savedOrder());
     mockOrder.mockRejectedValue(new Error("offline"));
     await render(tree());
 
     expect(
-      await screen.findByText("You're offline. Showing your saved ticket.")
+      await screen.findByText(
+        "We couldn't refresh this ticket. Showing your saved copy."
+      )
     ).toBeTruthy();
     expect(screen.getAllByText("Lagos Live").length).toBeGreaterThan(0);
     expect(
@@ -262,6 +264,25 @@ describe("Order from a saved list row", () => {
     expect(
       client.getQueryData(mockOrderQueryKey("ref-1", "user-a"))
     ).toBeUndefined();
+  });
+
+  it.each([
+    ["UNAUTHORIZED", "Sign in to see this order"],
+    ["NOT_FOUND", "Order not found"],
+  ])("shows the load failure instead of the saved ticket for %s", async (code, message) => {
+    seedSaved(savedOrder());
+    mockOrder.mockRejectedValue(
+      Object.assign(new Error(message), { code, defined: true })
+    );
+    await render(tree());
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.queryByText("Lagos Live")).toBeNull();
+    expect(
+      screen.queryByText(
+        "We couldn't refresh this ticket. Showing your saved copy."
+      )
+    ).toBeNull();
   });
 
   it("disables View receipt for a paid placeholder", async () => {
@@ -278,7 +299,9 @@ describe("Order from a saved list row", () => {
 
     await act(async () => pending.reject(new Error("offline")));
     expect(
-      await screen.findByText("You're offline. Showing your saved ticket.")
+      await screen.findByText(
+        "We couldn't refresh this ticket. Showing your saved copy."
+      )
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "View receipt" }).props

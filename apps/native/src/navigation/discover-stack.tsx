@@ -16,7 +16,7 @@ import { EVENTS_PATHS } from "./events-paths";
 export function DiscoverHeader({ navigation }: NativeStackHeaderProps) {
   return (
     <View className="flex-row items-center justify-between bg-p-500 px-2 pt-safe-offset-1 pb-2">
-      <Text className="ml-2 flex-1 font-bold text-background text-base uppercase">
+      <Text className="flex-1 font-bold text-background text-base uppercase">
         Points Mall
       </Text>
       <Pressable

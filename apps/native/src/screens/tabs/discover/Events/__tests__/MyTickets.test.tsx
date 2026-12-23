@@ -336,8 +336,47 @@ describe("MyTickets", () => {
     mockOrders.mockRejectedValue(new Error("network"));
     await show();
 
+    expect(
+      await screen.findByText(
+        "We couldn't refresh your tickets. Showing saved ones."
+      )
+    ).toBeTruthy();
     expect(await screen.findByLabelText(/^Lagos Live,/)).toBeTruthy();
     expect(screen.queryByText("We couldn't load your tickets")).toBeNull();
+  });
+
+  it("refreshes the Upcoming empty state on pull", async () => {
+    mockOrders.mockResolvedValue({ data: [], nextPage: null });
+    await show();
+    await screen.findByText("Your next ticket goes here");
+    mockOrders.mockClear();
+
+    const list = screen.getByTestId("my-tickets-list");
+    await act(async () => {
+      await list.props.refreshControl.props.onRefresh();
+    });
+
+    await waitFor(() =>
+      expect(mockOrders).toHaveBeenCalledWith({ when: "upcoming", page: 1 })
+    );
+  });
+
+  it("refreshes the Past empty state on pull", async () => {
+    mockOrders.mockResolvedValue({ data: [], nextPage: null });
+    await show();
+    await screen.findByText("Your next ticket goes here");
+    await fireEvent.press(screen.getByRole("button", { name: "Past" }));
+    await screen.findByText("Past tickets will show here.");
+    mockOrders.mockClear();
+
+    const list = screen.getByTestId("my-tickets-list");
+    await act(async () => {
+      await list.props.refreshControl.props.onRefresh();
+    });
+
+    await waitFor(() =>
+      expect(mockOrders).toHaveBeenCalledWith({ when: "past", page: 1 })
+    );
   });
 
   it("offers Retry when there is no cached order and loading fails", async () => {

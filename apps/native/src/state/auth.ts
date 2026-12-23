@@ -67,7 +67,7 @@ export const setAuthSession = (
 ) => {
   const previousId = authState.session?.user?.id ?? null;
   const nextId = session?.user?.id ?? null;
-  if (previousId !== nextId || status === "signOut") {
+  if (previousId !== null && previousId !== nextId) {
     clearCachedAccount();
   }
   authState.session = session;
@@ -75,11 +75,18 @@ export const setAuthSession = (
   authState.status = status;
 };
 
-const signOutLocally = () => {
-  clearCachedAccount();
+const resetAuthState = () => {
   authState.session = null;
   authState.user = null;
   authState.status = "signOut";
+};
+
+const signOutLocally = () => {
+  const previousId = authState.session?.user?.id ?? null;
+  if (previousId !== null) {
+    clearCachedAccount();
+  }
+  resetAuthState();
 };
 
 /**
@@ -186,9 +193,6 @@ export const logout = async () => {
             pushToken,
             userId,
           },
-          onSuccess(_context) {
-            signOutLocally();
-          },
         },
       });
       if (error) {
@@ -201,7 +205,8 @@ export const logout = async () => {
     //   description: `An error occurred while logging out`,
     // });
   } finally {
-    signOutLocally();
+    clearCachedAccount();
+    resetAuthState();
     storage.remove("NAVIGATION_STATE_V1");
     storage.remove("pushToken");
     // Server deletes the push-tokens row on sign-out, so the acknowledged

@@ -171,25 +171,35 @@ export function MyTicketsScreen() {
         </Button>
       </View>
     );
-  } else if (orders.length === 0) {
-    content =
-      when === "upcoming" ? (
-        <EmptyUpcoming
-          onFindEvent={() => navigation.navigate("DiscoverHome")}
-        />
-      ) : (
-        <EmptyPast />
-      );
   } else {
     content = (
       <FlatList
         contentContainerClassName="gap-4 px-4 pt-2"
-        contentContainerStyle={{ paddingBottom: tabBarHeight + 24 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingBottom: tabBarHeight + 24,
+        }}
         data={orders}
         keyExtractor={(order) => order.reference}
+        ListEmptyComponent={
+          when === "upcoming" ? (
+            <EmptyUpcoming
+              onFindEvent={() => navigation.navigate("DiscoverHome")}
+            />
+          ) : (
+            <EmptyPast />
+          )
+        }
         ListFooterComponent={
           isFetchingNextPage ? (
             <ActivityIndicator style={{ marginVertical: 16 }} />
+          ) : undefined
+        }
+        ListHeaderComponent={
+          isError && orders.length > 0 ? (
+            <Text className="text-center text-muted text-sm">
+              We couldn't refresh your tickets. Showing saved ones.
+            </Text>
           ) : undefined
         }
         onEndReached={() => {
@@ -212,6 +222,7 @@ export function MyTicketsScreen() {
             order={item}
           />
         )}
+        style={{ flex: 1 }}
         testID="my-tickets-list"
       />
     );

@@ -56,6 +56,9 @@ describe("My tickets navigation", () => {
     } as unknown as ComponentProps<typeof DiscoverHeader>;
     await render(<DiscoverHeader {...props} />);
 
+    expect(screen.getByText("Points Mall").props.className).not.toMatch(
+      /\bml-2\b/
+    );
     await fireEvent.press(screen.getByLabelText("My tickets"));
     expect(mockNavigate).toHaveBeenCalledWith("MyTickets");
   });
@@ -71,7 +74,7 @@ describe("My tickets navigation", () => {
         name: "Tab",
         params: {
           screen: "Discover",
-          params: { screen: "MyTickets" },
+          params: { screen: "MyTickets", initial: false, pop: true },
         },
       }),
     });
@@ -98,7 +101,7 @@ describe("My tickets navigation", () => {
     expect(next?.routes.map((route) => route.name)).toEqual(["Tab"]);
     expect(next?.routes[0]?.params).toEqual({
       screen: "Discover",
-      params: { screen: "MyTickets" },
+      params: { screen: "MyTickets", initial: false, pop: true },
     });
   });
 });

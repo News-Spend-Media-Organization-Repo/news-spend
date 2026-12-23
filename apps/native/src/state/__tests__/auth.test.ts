@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 jest.mock("@sentry/react-native", () => ({ setUser: jest.fn() }));
 jest.mock("#/lib/authClient", () => ({
-  authClient: { signOut: jest.fn() },
+  authClient: { getSession: jest.fn(), signOut: jest.fn() },
 }));
 jest.mock("#/lib/tanstackQuery", () => {
   const { QueryClient } = jest.requireActual("@tanstack/react-query");
@@ -15,7 +15,7 @@ jest.mock("#/utils/clientPersister", () => ({
   QUERY_CACHE_STORAGE_KEY: "reactQuery",
 }));
 
-import { authState, logout, setAuthSession } from "../auth";
+import { authState, hydrateAuth, logout, setAuthSession } from "../auth";
 
 const mockQueryClient = jest.requireMock("#/lib/tanstackQuery")
   .queryClient as QueryClient;
@@ -49,6 +49,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockQueryClient.clear();
   mockStorage.getString.mockReturnValue(null);
+  mockAuthClient.getSession.mockResolvedValue({ data: null, error: null });
   mockAuthClient.signOut.mockResolvedValue({ data: {}, error: null });
   authState.session = null;
   authState.user = null;
@@ -72,6 +73,11 @@ describe("clearing the cached account data", () => {
       orders: undefined,
       disk: true,
     });
+    expect(
+      mockStorage.remove.mock.calls.filter(
+        (call: unknown[]) => call[0] === "reactQuery"
+      )
+    ).toHaveLength(1);
     expect(authState.user).toBeNull();
   });
 
@@ -91,6 +97,50 @@ describe("clearing the cached account data", () => {
       disk: true,
     });
     expect(authState.user).toBeNull();
+  });
+
+  it("clears once when logout succeeds through its sign-out callback", async () => {
+    setAuthSession({ user: user("user-a") } as never, "signIn");
+    seedTickets();
+    jest.clearAllMocks();
+    mockAuthClient.signOut.mockImplementation(
+      async (options: { fetchOptions?: { onSuccess?: () => void } }) => {
+        options.fetchOptions?.onSuccess?.();
+        return { data: {}, error: null };
+      }
+    );
+
+    await logout();
+
+    expect(clearedState()).toEqual({
+      order: undefined,
+      orders: undefined,
+      disk: true,
+    });
+    expect(
+      mockStorage.remove.mock.calls.filter(
+        (call: unknown[]) => call[0] === "reactQuery"
+      )
+    ).toHaveLength(1);
+    expect(authState.user).toBeNull();
+  });
+
+  it("clears once when logout is called while already signed out", async () => {
+    seedTickets();
+    jest.clearAllMocks();
+
+    await logout();
+
+    expect(clearedState()).toEqual({
+      order: undefined,
+      orders: undefined,
+      disk: true,
+    });
+    expect(
+      mockStorage.remove.mock.calls.filter(
+        (call: unknown[]) => call[0] === "reactQuery"
+      )
+    ).toHaveLength(1);
   });
 
   it("clears when a session expires", () => {
@@ -131,5 +181,50 @@ describe("clearing the cached account data", () => {
     expect(mockQueryClient.getQueryData(ORDER_KEY)).toBeTruthy();
     expect(mockQueryClient.getQueryData(ORDERS_KEY)).toBeTruthy();
     expect(mockStorage.remove).not.toHaveBeenCalledWith("reactQuery");
+  });
+
+  it("keeps the cache when a signed-out visitor hydrates with no session", async () => {
+    seedTickets();
+    jest.clearAllMocks();
+
+    await hydrateAuth();
+
+    expect(mockQueryClient.getQueryData(ORDER_KEY)).toBeTruthy();
+    expect(mockQueryClient.getQueryData(ORDERS_KEY)).toBeTruthy();
+    expect(mockStorage.remove).not.toHaveBeenCalledWith("reactQuery");
+  });
+
+  it("clears once when sign-out is repeated", () => {
+    setAuthSession({ user: user("user-a") } as never, "signIn");
+    seedTickets();
+    jest.clearAllMocks();
+
+    setAuthSession(null, "signOut");
+    setAuthSession(null, "signOut");
+
+    expect(clearedState()).toEqual({
+      order: undefined,
+      orders: undefined,
+      disk: true,
+    });
+    expect(
+      mockStorage.remove.mock.calls.filter(
+        (call: unknown[]) => call[0] === "reactQuery"
+      )
+    ).toHaveLength(1);
+  });
+
+  it("clears when switching from one account to another", () => {
+    setAuthSession({ user: user("user-a") } as never, "signIn");
+    seedTickets();
+    jest.clearAllMocks();
+
+    setAuthSession({ user: user("user-b") } as never, "signIn");
+
+    expect(clearedState()).toEqual({
+      order: undefined,
+      orders: undefined,
+      disk: true,
+    });
   });
 });
