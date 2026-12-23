@@ -1,4 +1,5 @@
-import { Pressable, ScrollView } from "react-native";
+import { useRef } from "react";
+import { Pressable, ScrollView, type ScrollViewInstance } from "react-native";
 import { Text } from "#/components/heroui/text";
 import { formatEventDate } from "./eventDate";
 import { type EventSession, sessionBookable } from "./eventSales";
@@ -21,6 +22,29 @@ export function DatePicker({
   onSelect,
 }: Props) {
   const now = Date.now();
+  const scroller = useRef<ScrollViewInstance>(null);
+  const viewportWidth = useRef<number | null>(null);
+  const positions = useRef(new Map<string, { x: number; width: number }>());
+  const scrolledFor = useRef<string | null>(null);
+
+  const scrollToSelected = () => {
+    if (!selectedId || scrolledFor.current === selectedId) {
+      return;
+    }
+    const position = positions.current.get(selectedId);
+    const width = viewportWidth.current;
+    if (!position || width === null) {
+      return;
+    }
+    scrolledFor.current = selectedId;
+    if (position.x >= 0 && position.x + position.width <= width) {
+      return;
+    }
+    scroller.current?.scrollTo({
+      x: Math.max(0, position.x - 16),
+      animated: false,
+    });
+  };
 
   return (
     <ScrollView
@@ -28,6 +52,11 @@ export function DatePicker({
       accessibilityRole="radiogroup"
       contentContainerClassName="gap-2 px-4"
       horizontal
+      onLayout={(event) => {
+        viewportWidth.current = event.nativeEvent.layout.width;
+        scrollToSelected();
+      }}
+      ref={scroller}
       showsHorizontalScrollIndicator={false}
     >
       {sessions.map((session) => {
@@ -53,6 +82,11 @@ export function DatePicker({
             } ${open ? "" : "opacity-50"}`}
             disabled={disabled || !open}
             key={id}
+            onLayout={(event) => {
+              const { x, width } = event.nativeEvent.layout;
+              positions.current.set(id, { x, width });
+              scrollToSelected();
+            }}
             onPress={() => onSelect(session)}
           >
             <Text className={`text-xs ${ink}`}>

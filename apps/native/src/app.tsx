@@ -20,6 +20,7 @@ import AppOpenAd from "./components/Ads/AppOpenAd";
 import GiveawayReward from "./components/dialogs/GiveawayReward";
 import useCachedResources from "./hooks/useCachedResources";
 import { initializeAdsWhenPermitted } from "./lib/adsInit";
+import { shouldPersistQuery } from "./lib/persistedQueries";
 import { initSentry } from "./lib/sentry";
 import { queryClient } from "./lib/tanstackQuery";
 import { Navigation } from "./navigation";
@@ -182,6 +183,7 @@ export function App() {
         persister,
         buster: getCacheBuster(),
         maxAge: PERSISTED_QUERY_MAX_AGE_MS,
+        dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >
       <RestoredContent onReady={handleContentLayout}>

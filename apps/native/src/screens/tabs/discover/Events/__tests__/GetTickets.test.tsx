@@ -756,6 +756,27 @@ describe("leaving for Shows", () => {
     ]);
   });
 
+  it("drops every route above an order already in the stack", async () => {
+    mockOpenAuth.mockImplementation(async () => {
+      mockRoutes = [
+        ...mockRoutes,
+        { key: "order", name: "Order", params: { reference: "ref-1" } },
+        { key: "sign-in", name: "SignIn" },
+        { key: "details", name: "SomeSheet" },
+      ];
+      return { type: "success" };
+    });
+    await show();
+    await pay();
+
+    await waitFor(() => expect(mockDispatched).toHaveBeenCalledTimes(1));
+    const action = mockDispatched.mock.calls[0][0];
+    expect(action.type).toBe("RESET");
+    expect(
+      action.payload.routes.map((route: { key: string }) => route.key)
+    ).toEqual(["event", "order"]);
+  });
+
   it("only says checkout closed when there is no order to show", async () => {
     mockCheckout.mockResolvedValue({
       reference: "",
@@ -829,6 +850,97 @@ describe("leaving for Shows", () => {
     await wentToOrder();
     expect(mockCheckout.mock.calls[1]).toEqual(mockCheckout.mock.calls[0]);
   });
+
+  it("says to wait after too many attempts", async () => {
+    mockCheckout.mockRejectedValue(failure("TOO_MANY_REQUESTS"));
+    await show();
+    await pay();
+
+    expect(
+      await screen.findByText(
+        "Too many tries. Please wait a minute and try again."
+      )
+    ).toBeTruthy();
+  });
+
+  it("treats an unknown BAD_REQUEST as a failed start", async () => {
+    mockCheckout.mockRejectedValue(
+      failure("BAD_REQUEST", "Something the app does not know")
+    );
+    await show();
+    await pay();
+
+    expect(
+      await screen.findByText("We couldn't start checkout. Please try again.")
+    ).toBeTruthy();
+    expect(screen.queryByText("Who's the booking for?")).toBeNull();
+    expect(mockOpenAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe("a choice that changes before paying", () => {
+  beforeEach(() => {
+    stock.fri = [regular(), vip()];
+  });
+
+  it("closes the details sheet and sends nothing when Save and pay sees a new choice", async () => {
+    mockBookingDetails.mockResolvedValue({
+      email: "ada@example.com",
+      name: null,
+      needsName: true,
+      needsPhone: false,
+    });
+    await show();
+    await add("Regular");
+    await pay();
+    await screen.findByText("Who's the booking for?");
+
+    await add("Regular");
+    await fireEvent.changeText(
+      screen.getByLabelText("First and last name"),
+      "Ada Sample"
+    );
+    await fireEvent.press(screen.getByText("Save and pay"));
+
+    expect(
+      await screen.findByText(
+        "Your tickets changed. Check the total and try again."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText("Who's the booking for?")).toBeNull();
+    expect(mockCheckout).not.toHaveBeenCalled();
+  });
+
+  it("does not open the details sheet over a total that changed while it was requested", async () => {
+    const details = deferred<object>();
+    mockBookingDetails.mockReturnValue(details.promise);
+    await show();
+    await add("Regular");
+    await pay();
+    await waitFor(() => expect(mockBookingDetails).toHaveBeenCalled());
+
+    stock.fri = [regular({ priceMinor: 700_000 })];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["inventory"] });
+    });
+    await screen.findAllByText("₦7,000");
+    await act(async () =>
+      details.resolve({
+        email: "ada@example.com",
+        name: null,
+        needsName: true,
+        needsPhone: false,
+      })
+    );
+
+    expect(
+      await screen.findByText(
+        "Your tickets changed. Check the total and try again."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText("Who's the booking for?")).toBeNull();
+    expect(mockCheckout).not.toHaveBeenCalled();
+  });
 });
 
 describe("loading the event", () => {
@@ -840,12 +952,41 @@ describe("loading the event", () => {
     expect(await screen.findByText("Regular")).toBeTruthy();
   });
 
-  it("sells nothing for an event that is sold out", async () => {
-    mockGet.mockResolvedValue(event({ onSale: false }));
+  it.each([
+    ["Sold out", event({ onSale: false })],
+    [
+      "Ended",
+      event({
+        endsAt: new Date(Date.now() - 3_600_000).toISOString(),
+      }),
+    ],
+    ["Not on sale", event({ sessions: [session({ salesOpen: false })] })],
+  ])("disables the button and shows %s when the event is closed", async (label, closed) => {
+    mockGet.mockResolvedValue(closed);
     await render(tree());
 
-    expect((await screen.findAllByText("Sold out")).length).toBeGreaterThan(0);
-    await pay();
+    await screen.findAllByText(label);
+    const button = payButton(label);
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.queryByText("Pick tickets to continue")).toBeNull();
+    expect(screen.queryByText("Pay on Shows")).toBeNull();
+    expect(screen.queryByText("Get tickets")).toBeNull();
+    await pay(label);
+    expect(mockCheckout).not.toHaveBeenCalled();
+  });
+
+  it("disables the button and explains when the date has no revision", async () => {
+    mockGet.mockResolvedValue(
+      event({ sessions: [session({ revision: null })] })
+    );
+    await render(tree());
+
+    await screen.findByText("Regular");
+    const button = payButton("This date can't be booked right now");
+    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.queryByText("Pick tickets to continue")).toBeNull();
+    expect(screen.queryByText("Pay on Shows")).toBeNull();
+    await pay("This date can't be booked right now");
     expect(mockCheckout).not.toHaveBeenCalled();
   });
 });

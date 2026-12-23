@@ -95,14 +95,33 @@ export function GetTicketsScreen(_props: Props) {
   const { event, eventQuery, session, sessions, quantities, closed } = choice;
   const open = choice.settled && closed === null;
 
+  const tiers = choice.shownTiers ?? [];
+  const lines = tiers.flatMap((tier) => {
+    const quantity = quantities[tier.id];
+    return quantity ? [{ name: tier.name, quantity }] : [];
+  });
+  // While another date's prices load, no total on screen is the right one.
+  const total = open && lines.length > 0 ? totalMinor(quantities, tiers) : null;
+  const allFree =
+    tiers.length > 0 && tiers.every(({ priceMinor }) => priceMinor === 0);
+  const free = total === null ? allFree : total === 0;
+  const unavailable =
+    closed ??
+    (session && !session.revision
+      ? "This date can't be booked right now"
+      : null);
+  const disabled = total === null || unavailable !== null || !session?.revision;
+
   const checkout = useCheckout({
     eventId: params.id,
     session: open && session ? session : undefined,
     quantities,
+    total,
     onStockChanged: choice.recheckStock,
   });
   const { step, closeStep, details } = checkout;
   const starting = step === "starting";
+  const busy = disabled || starting;
 
   // A sheet over a choice that just changed would pay for something the buyer
   // has not seen, so it closes and the card explains.
@@ -129,17 +148,6 @@ export function GetTicketsScreen(_props: Props) {
       />
     );
   }
-
-  const tiers = choice.shownTiers ?? [];
-  const lines = tiers.flatMap((tier) => {
-    const quantity = quantities[tier.id];
-    return quantity ? [{ name: tier.name, quantity }] : [];
-  });
-  // While another date's prices load, no total on screen is the right one.
-  const total = open && lines.length > 0 ? totalMinor(quantities, tiers) : null;
-  const allFree =
-    tiers.length > 0 && tiers.every(({ priceMinor }) => priceMinor === 0);
-  const free = total === null ? allFree : total === 0;
 
   const startsAt = session?.startsAt ?? null;
   const date = startsAt
@@ -223,7 +231,9 @@ export function GetTicketsScreen(_props: Props) {
       <BottomBar
         notice={checkout.notice}
         summary={
-          total === null ? (
+          unavailable ? (
+            <Text className="text-muted text-sm">{unavailable}</Text>
+          ) : total === null ? (
             <Text className="text-muted text-sm">
               {checking ? "Checking prices…" : "Pick tickets to continue"}
             </Text>
@@ -237,17 +247,19 @@ export function GetTicketsScreen(_props: Props) {
         <Button
           accessibilityRole="button"
           accessibilityState={{
-            disabled: total === null || starting,
+            disabled: busy,
             busy: starting,
           }}
           className="h-auto min-h-12 min-w-36 py-3"
-          isDisabled={total === null || !session?.revision || starting}
+          isDisabled={busy}
           onPress={() => {
             checkout.pay();
           }}
         >
           {starting ? <ActivityIndicator color="white" /> : null}
-          <Button.Label>{free ? "Get tickets" : "Pay on Shows"}</Button.Label>
+          <Button.Label>
+            {unavailable ?? (free ? "Get tickets" : "Pay on Shows")}
+          </Button.Label>
         </Button>
       </BottomBar>
 

@@ -21,6 +21,36 @@ type Step = "idle" | "signIn" | "details" | "starting";
 const FAILED = "We couldn't start checkout. Please try again.";
 const TOO_MANY = "Too many tries. Please wait a minute and try again.";
 const CLOSED = "Checkout closed. You can try again whenever you're ready.";
+const CHANGED = "Your tickets changed. Check the total and try again.";
+
+type ChoiceSnapshot = {
+  sessionId: string;
+  revision: string;
+  quantities: string;
+  total: number | null;
+};
+
+function quantitiesKey(quantities: Quantities): string {
+  return JSON.stringify(
+    Object.entries(quantities).sort(([left], [right]) =>
+      left.localeCompare(right)
+    )
+  );
+}
+
+function sameChoice(
+  left: ChoiceSnapshot | null,
+  right: ChoiceSnapshot | null
+): boolean {
+  return Boolean(
+    left &&
+      right &&
+      left.sessionId === right.sessionId &&
+      left.revision === right.revision &&
+      left.quantities === right.quantities &&
+      left.total === right.total
+  );
+}
 
 /**
  * Which booking detail a checkout was refused for. Both use the BAD_REQUEST
@@ -38,6 +68,8 @@ type Args = {
   /** Left out until this date's own prices are known: nothing is sent. */
   session: EventSession | undefined;
   quantities: Quantities;
+  /** What the buyer is looking at: null until a date's prices are settled. */
+  total: number | null;
   /** Shows no longer sells the selection as asked. */
   onStockChanged: () => void;
 };
@@ -51,6 +83,7 @@ export function useCheckout({
   eventId,
   session,
   quantities,
+  total,
   onStockChanged,
 }: Args) {
   const navigation = useNavigation("GetTickets");
@@ -89,26 +122,48 @@ export function useCheckout({
     orpc.events.checkout.mutationOptions({ networkMode: "always" })
   );
 
+  const choiceNow = (): ChoiceSnapshot | null =>
+    session?.revision
+      ? {
+          sessionId: session.id,
+          revision: session.revision,
+          quantities: quantitiesKey(quantities),
+          total,
+        }
+      : null;
+  const latestChoice = useRef<ChoiceSnapshot | null>(null);
+  latestChoice.current = choiceNow();
+  const tappedChoice = useRef<ChoiceSnapshot | null>(null);
+
+  const closeForChange = () => {
+    tappedChoice.current = null;
+    setStep("idle");
+    setNotice(CHANGED);
+  };
+
   /**
    * The order takes this screen's place, so Back goes to the event. The return
    * link may have opened that order already; then only this screen is removed.
    */
   const showOrder = (reference: string) =>
     navigation.dispatch((state) => {
-      const opened = state.routes.find(
+      const openedIndex = state.routes.findIndex(
         ({ name, params }) =>
           name === "Order" &&
           (params as { reference?: string } | undefined)?.reference ===
             reference
       );
-      if (!opened) {
+      if (openedIndex === -1) {
         return StackActions.replace("Order", { reference });
       }
-      const routes = state.routes.filter(({ key }) => key !== routeKey);
+      const openedKey = state.routes[openedIndex]?.key;
+      const routes = state.routes
+        .slice(0, openedIndex + 1)
+        .filter(({ key }) => key !== routeKey);
       return CommonActions.reset({
         ...state,
         routes,
-        index: routes.indexOf(opened),
+        index: routes.findIndex(({ key }) => key === openedKey),
       });
     });
 
@@ -130,6 +185,10 @@ export function useCheckout({
     }
     const field = code === "BAD_REQUEST" ? refusedField(message) : null;
     if (field) {
+      if (!sameChoice(tappedChoice.current, latestChoice.current)) {
+        closeForChange();
+        return;
+      }
       const asked = booking ? fields : [];
       askFor(
         asked.includes(field) ? asked : [...asked, field],
@@ -156,7 +215,8 @@ export function useCheckout({
     if (inFlight.current) {
       return;
     }
-    if (!session?.revision || tickets.length === 0) {
+    const choice = choiceNow();
+    if (!(choice && session?.revision) || tickets.length === 0) {
       // Prices are being checked again: show that instead of a sheet over it.
       setStep("idle");
       return;
@@ -164,6 +224,14 @@ export function useCheckout({
     if (buyerId === null) {
       setStep("signIn");
       return;
+    }
+    if (booking) {
+      if (!sameChoice(tappedChoice.current, choice)) {
+        closeForChange();
+        return;
+      }
+    } else {
+      tappedChoice.current = choice;
     }
 
     inFlight.current = true;
@@ -174,6 +242,13 @@ export function useCheckout({
         // Without an answer, go on: checkout itself says what is missing.
         const details =
           bookingQuery.data ?? (await bookingQuery.refetch()).data;
+        if (!mounted.current) {
+          return;
+        }
+        if (!sameChoice(tappedChoice.current, latestChoice.current)) {
+          closeForChange();
+          return;
+        }
         if (details?.needsName || details?.needsPhone) {
           askFor(
             [
@@ -184,6 +259,10 @@ export function useCheckout({
           );
           return;
         }
+      }
+      if (!sameChoice(tappedChoice.current, latestChoice.current)) {
+        closeForChange();
+        return;
       }
 
       const checkout = await startCheckout.mutateAsync({
