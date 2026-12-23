@@ -344,6 +344,8 @@ describe("eventsRouter.get", () => {
         currency: "NGN",
         fromPriceMinor: null,
         revision: "1",
+        timezone: "Africa/Lagos",
+        salesOpen: true,
       },
     ]);
   });

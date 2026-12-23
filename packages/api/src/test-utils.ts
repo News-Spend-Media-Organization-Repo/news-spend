@@ -394,15 +394,23 @@ const operators: Record<
     !asArray(actual).some((a) =>
       toList(expected).some((v) => String(v) === String(a))
     ),
-  exists: (actual, expected) =>
-    (actual !== undefined && actual !== null) === Boolean(expected),
-  greater_than: (actual, expected) => compare(actual, expected) > 0,
-  greater_than_equal: (actual, expected) => compare(actual, expected) >= 0,
-  less_than: (actual, expected) => compare(actual, expected) < 0,
-  less_than_equal: (actual, expected) => compare(actual, expected) <= 0,
+  exists: (actual, expected) => !isMissing(actual) === Boolean(expected),
+  // As in SQL, a missing value is neither above nor below anything.
+  greater_than: (actual, expected) =>
+    !isMissing(actual) && compare(actual, expected) > 0,
+  greater_than_equal: (actual, expected) =>
+    !isMissing(actual) && compare(actual, expected) >= 0,
+  less_than: (actual, expected) =>
+    !isMissing(actual) && compare(actual, expected) < 0,
+  less_than_equal: (actual, expected) =>
+    !isMissing(actual) && compare(actual, expected) <= 0,
   like: contains,
   contains,
 };
+
+function isMissing(value: unknown): boolean {
+  return value === undefined || value === null;
+}
 
 function contains(actual: unknown, expected: unknown): boolean {
   return String(actual ?? "")
@@ -446,14 +454,36 @@ function toList(value: unknown): unknown[] {
   return String(value).split(",");
 }
 
-/** Apply a Payload sort string (`"-createdAt"` for descending). */
-function sortDocs(docs: Doc[], sort: string): Doc[] {
-  const descending = sort.startsWith("-");
-  const field = descending ? sort.slice(1) : sort;
+/** Postgres sorts a missing value after every other one. */
+function compareNullsLast(a: unknown, b: unknown): number {
+  if (isMissing(a) || isMissing(b)) {
+    return Number(isMissing(a)) - Number(isMissing(b));
+  }
+  return compare(a, b);
+}
+
+/**
+ * Apply a Payload sort: one field or several, `"-createdAt"` for descending.
+ * Descending reverses the whole comparison, so missing values come first, as
+ * they do in Postgres.
+ */
+function sortDocs(docs: Doc[], sort: string | string[]): Doc[] {
+  const keys = [sort].flat().map((key) => {
+    const descending = key.startsWith("-");
+    return { descending, field: descending ? key.slice(1) : key };
+  });
 
   return [...docs].sort((a, b) => {
-    const result = compare(fieldValue(a, field), fieldValue(b, field));
-    return descending ? -result : result;
+    for (const { descending, field } of keys) {
+      const result = compareNullsLast(
+        fieldValue(a, field),
+        fieldValue(b, field)
+      );
+      if (result !== 0) {
+        return descending ? -result : result;
+      }
+    }
+    return 0;
   });
 }
 

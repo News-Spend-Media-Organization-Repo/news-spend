@@ -32,7 +32,10 @@ const ORDER_HOLD_MS = 15 * 60 * 1000;
 const NAME_PARTS = /\s+/;
 
 export type TicketLine = { type: string; quantity: number };
-type StoredItem = TicketLine & { unitPriceMinor: number };
+type StoredItem = TicketLine & {
+  name: string | null;
+  unitPriceMinor: number;
+};
 type Buyer = { name: string; email: string; phone?: string };
 
 type SignedInUser = {
@@ -53,8 +56,9 @@ export function readItems(value: TicketOrder["items"]): StoredItem[] {
     if (typeof entry !== "object" || entry === null) {
       continue;
     }
-    const { type, quantity, unitPriceMinor } = entry as {
+    const { type, name, quantity, unitPriceMinor } = entry as {
       type?: unknown;
+      name?: unknown;
       quantity?: unknown;
       unitPriceMinor?: unknown;
     };
@@ -63,6 +67,8 @@ export function readItems(value: TicketOrder["items"]): StoredItem[] {
     }
     items.push({
       type,
+      // Orders made before names were stored have none.
+      name: typeof name === "string" && name ? name : null,
       quantity,
       unitPriceMinor: typeof unitPriceMinor === "number" ? unitPriceMinor : 0,
     });

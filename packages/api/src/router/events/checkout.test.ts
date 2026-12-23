@@ -2444,6 +2444,154 @@ describe("eventsRouter.order", () => {
   });
 });
 
+describe("eventsRouter.order for the order screen", () => {
+  useNewBuyerPerTest();
+
+  const unpaid = {
+    purchases: { body: { data: unpaidPurchase() } },
+  };
+
+  const read = (ctx: ReturnType<typeof setup>["ctx"]) =>
+    call(eventsRouter.order, { reference: "ref-1" }, { context: ctx });
+
+  /** A time `seconds` before the frozen clock. */
+  const ago = (seconds: number) =>
+    new Date(NOW.getTime() - seconds * 1000).toISOString();
+
+  it.each([
+    ["under 15 minutes old, synced 4 seconds ago", 60, 4, 0],
+    ["under 15 minutes old, synced 5 seconds ago", 60, 5, 1],
+    ["over 15 minutes old, synced 29 seconds ago", 16 * 60, 29, 0],
+    ["over 15 minutes old, synced 30 seconds ago", 16 * 60, 30, 1],
+  ])("spaces Shows reads for an order %s", async (_, age, synced, reads) => {
+    for (const state of ["pending", "expired"]) {
+      const { calls, ctx } = setup({
+        orders: [
+          order({ state, createdAt: ago(age), lastSyncedAt: ago(synced) }),
+        ],
+        routes: unpaid,
+      });
+
+      await read(ctx);
+
+      expect(calls).toHaveLength(reads);
+    }
+  });
+
+  it("finds a late payment on an expired order", async () => {
+    const { ctx } = setup({
+      orders: [order({ state: "expired", createdAt: ago(71 * 60 * 60) })],
+      routes: { purchases: { body: { data: purchase() } } },
+    });
+
+    const result = await read(ctx);
+
+    expect(result.state).toBe("paid");
+  });
+
+  it.each([
+    ["an order expired 72 hours after it was made", "expired", 72 * 60 * 60],
+    ["a paid order", "paid", 60],
+  ])("does not ask Shows about %s", async (_, state, age) => {
+    const { calls, ctx } = setup({
+      orders: [order({ state, createdAt: ago(age) })],
+    });
+
+    const result = await read(ctx);
+
+    expect(result.state).toBe(state as "expired" | "paid");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns the stored expired order when Shows cannot be read", async () => {
+    const { calls, ctx } = setup({
+      orders: [order({ state: "expired", createdAt: ago(60 * 60) })],
+      routes: {
+        purchases: { status: 404, body: { error: { code: "not_found" } } },
+      },
+    });
+
+    const result = await read(ctx);
+
+    expect(result.state).toBe("expired");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns the stage and closing time Shows just reported", async () => {
+    const { ctx } = setup({
+      orders: [order({ state: "pending" })],
+      routes: {
+        purchases: {
+          body: {
+            data: unpaidPurchase({ expires_at: "2026-11-17T11:00:00.000Z" }),
+          },
+        },
+      },
+    });
+
+    const result = await read(ctx);
+
+    expect(result.paymentStage).toBe("unpaid");
+    expect(result.payBy).toBe("2026-11-17T11:00:00.000Z");
+  });
+});
+
+describe("eventsRouter.get sessions", () => {
+  it.each([
+    [false, false],
+    [true, true],
+    [null, true],
+    [undefined, true],
+  ])("reads sales_open %p as salesOpen %p", async (salesOpen, expected) => {
+    const { ctx } = setup({
+      routes: {
+        sessions: {
+          body: {
+            data: {
+              event: "evt-1",
+              items: [session({ sales_open: salesOpen })],
+            },
+          },
+        },
+      },
+    });
+
+    const result = await call(
+      eventsRouter.get,
+      { id: "evt-1" },
+      { context: ctx }
+    );
+
+    expect(result.sessions[0]?.salesOpen).toBe(expected);
+  });
+
+  it("returns each date's own timezone, or null", async () => {
+    const { ctx } = setup({
+      routes: {
+        sessions: {
+          body: {
+            data: {
+              event: "evt-1",
+              items: [session(), session({ timezone: undefined })],
+            },
+          },
+        },
+      },
+    });
+
+    const result = await call(
+      eventsRouter.get,
+      { id: "evt-1" },
+      { context: ctx }
+    );
+
+    expect(result.sessions.map((entry) => entry.timezone)).toEqual([
+      "Africa/Lagos",
+      null,
+    ]);
+  });
+});
+
 describe("errors that leave the events procedures", () => {
   useNewBuyerPerTest();
 

@@ -1,4 +1,5 @@
 import type { TicketOrder } from "@news-spend-media/payload/types";
+import type { Where } from "payload";
 import z from "zod";
 import type { Context } from "../../context";
 import { protectedNoGuestProcedure, publicProcedure } from "../../index";
@@ -26,6 +27,7 @@ import {
   closeUnsentOrder,
   isCalledOff,
   pointsFor,
+  RECHECK_WINDOW_MS,
   recordCheckout,
 } from "../../lib/ticketOrders";
 import {
@@ -50,6 +52,12 @@ const LIST_TTL_MS = 5 * 60 * 1000;
 const INVENTORY_TTL_MS = 15 * 1000;
 /** An order read asks Shows for its state no more often than this. */
 const ORDER_REFRESH_MS = 30 * 1000;
+/** A recent order is likely being paid right now, so it is asked about sooner. */
+const YOUNG_ORDER_REFRESH_MS = 5 * 1000;
+const YOUNG_ORDER_MS = 15 * 60 * 1000;
+/** An event with no end time counts as over this long after it starts. */
+const UNTIMED_EVENT_MS = 24 * 60 * 60 * 1000;
+const ORDERS_PAGE_SIZE = 20;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
 const CURRENCY = "NGN";
@@ -83,6 +91,12 @@ const checkoutRateLimit = createRateLimitMiddleware({
 /** The order screen polls about every five seconds, so 30 a minute is roomy. */
 const orderRateLimit = createRateLimitMiddleware({
   name: "events-order",
+  maxRequests: 30,
+  window: 60_000,
+});
+
+const ordersRateLimit = createRateLimitMiddleware({
+  name: "events-orders",
   maxRequests: 30,
   window: 60_000,
 });
@@ -157,6 +171,12 @@ const checkoutInput = z.object({
 
 const orderInput = z.object({ reference: z.string().trim().min(1).max(200) });
 
+const ordersInput = z.object({
+  when: z.enum(["upcoming", "past"]),
+  // `nullish` for the same persisted page param as `listInput.cursor`.
+  page: z.number().int().min(1).nullish(),
+});
+
 type ErrorFactory = (options: { message: string }) => unknown;
 
 type ShowsErrorFactories = {
@@ -212,6 +232,8 @@ function mapSession(session: ShowsSession, eventId: string) {
     currency: CURRENCY,
     fromPriceMinor: null,
     revision: session.revision == null ? null : String(session.revision),
+    timezone: session.timezone ?? null,
+    salesOpen: session.sales_open !== false,
   };
 }
 
@@ -279,27 +301,122 @@ function checkoutLock(userId: string, sessionId: string): string {
   return `checkout:${userId}:${sessionId}`;
 }
 
+/**
+ * Where a pending order's payment stands. Nothing stored means Shows has not
+ * said, and "not paid" may only be claimed when it has.
+ */
+function pendingDetails(order: TicketOrder, state: OrderState) {
+  if (state !== "pending") {
+    return { paymentStage: null, payBy: null };
+  }
+  return {
+    paymentStage: order.paymentStage ?? ("checking" as const),
+    payBy: order.purchaseExpiresAt ?? null,
+  };
+}
+
 function mapOrder(order: TicketOrder) {
+  const state = isOrderState(order.state) ? order.state : "pending";
+
   return {
     reference: order.reference ?? "",
     orderReference: order.orderReference ?? null,
-    state: isOrderState(order.state) ? order.state : "pending",
+    state,
+    ...pendingDetails(order, state),
     eventId: order.eventId ?? null,
     eventName: order.eventName ?? null,
+    eventCancelled: Boolean(order.eventCancelledAt),
+    venue: order.eventVenue ?? null,
+    address: order.eventAddress ?? null,
+    imageUrl: order.eventImageUrl ?? null,
+    endsAt: order.eventEndsAt ?? null,
+    timezone: order.eventTimezone ?? null,
     sessionId: order.sessionId ?? null,
     sessionAt: order.sessionAt ?? null,
-    items: readItems(order.items).map(({ type, quantity, unitPriceMinor }) => ({
-      type,
-      quantity,
-      unitPriceMinor,
-    })),
+    items: readItems(order.items),
     amountMinor: order.amountMinor ?? null,
     currency: order.currency ?? CURRENCY,
     refundedMinor: order.refundedMinor ?? 0,
     pointsAwarded: order.pointsAwarded ?? 0,
+    pointsReversed: order.pointsReversed ?? 0,
     createdAt: order.createdAt,
     resumeCheckout: resumableCheckout(order, Date.now()),
   };
+}
+
+/**
+ * One of the buyer's two ticket lists. Every order with a reference is in
+ * exactly one. A comparison with a missing value matches nothing in SQL, so
+ * each missing time or state is asked for by name.
+ */
+function ordersWhere(
+  userId: string,
+  when: "upcoming" | "past",
+  now: number
+): Where {
+  const nowIso = new Date(now).toISOString();
+  const untimedCutoff = new Date(now - UNTIMED_EVENT_MS).toISOString();
+  const noEnd: Where = { eventEndsAt: { exists: false } };
+
+  const listed: Where =
+    when === "upcoming"
+      ? {
+          and: [
+            {
+              or: [
+                { state: { in: ["pending", "paid"] } },
+                // Read as pending, as `mapOrder` does.
+                { state: { exists: false } },
+              ],
+            },
+            {
+              or: [
+                { eventEndsAt: { greater_than: nowIso } },
+                {
+                  and: [noEnd, { sessionAt: { greater_than: untimedCutoff } }],
+                },
+                // No times at all: never hide a ticket for missing data.
+                { and: [noEnd, { sessionAt: { exists: false } }] },
+              ],
+            },
+          ],
+        }
+      : {
+          or: [
+            { state: { in: ["expired", "cancelled", "refunded", "failed"] } },
+            { eventEndsAt: { less_than_equal: nowIso } },
+            {
+              and: [noEnd, { sessionAt: { less_than_equal: untimedCutoff } }],
+            },
+          ],
+        };
+
+  return {
+    and: [
+      { user: { equals: userId } },
+      // `not_equals` alone would let a missing reference through.
+      { reference: { exists: true, not_equals: "" } },
+      listed,
+    ],
+  };
+}
+
+/** Whether an order read should ask Shows rather than answer from the row. */
+function isDueForRefresh(order: TicketOrder, now: number): boolean {
+  const age = now - Date.parse(order.createdAt);
+  // A bank transfer can land after the order was called expired.
+  const open =
+    order.state === "pending" ||
+    (order.state === "expired" && age < RECHECK_WINDOW_MS);
+  if (!open) {
+    return false;
+  }
+  const lastSynced = order.lastSyncedAt
+    ? Date.parse(order.lastSyncedAt)
+    : Number.NaN;
+  const spacing =
+    age < YOUNG_ORDER_MS ? YOUNG_ORDER_REFRESH_MS : ORDER_REFRESH_MS;
+  return !(Number.isFinite(lastSynced) && now - lastSynced < spacing);
 }
 
 /** One order by reference, only when it belongs to this buyer. */
@@ -755,14 +872,7 @@ const order = protectedNoGuestProcedure
       throw errors.NOT_FOUND({ message: ORDER_NOT_FOUND_MESSAGE });
     }
 
-    const now = Date.now();
-    const lastSynced = row.lastSyncedAt ? Date.parse(row.lastSyncedAt) : null;
-    const fresh =
-      lastSynced !== null &&
-      Number.isFinite(lastSynced) &&
-      now - lastSynced < ORDER_REFRESH_MS;
-
-    if (row.state !== "pending" || fresh) {
+    if (!isDueForRefresh(row, Date.now())) {
       return mapOrder(row);
     }
 
@@ -786,6 +896,33 @@ const order = protectedNoGuestProcedure
     return mapOrder(updated ?? row);
   });
 
+/** The buyer's tickets, from our own rows: it works when Shows is down. */
+const orders = protectedNoGuestProcedure
+  .use(ordersRateLimit)
+  .input(ordersInput)
+  .handler(async ({ input, context }) => {
+    // Soonest first by start, so an order with no start sorts last (Postgres
+    // puts nulls last ascending). `id` keeps pages stable between equal dates.
+    const sort =
+      input.when === "upcoming"
+        ? ["sessionAt", "eventEndsAt", "id"]
+        : ["-createdAt", "-id"];
+    const found = await context.payload.find({
+      collection: "ticket-orders",
+      where: ordersWhere(context.user.id, input.when, Date.now()),
+      sort,
+      limit: ORDERS_PAGE_SIZE,
+      page: input.page ?? 1,
+      depth: 0,
+    });
+    const docs: TicketOrder[] = found.docs;
+
+    return {
+      data: docs.map(mapOrder),
+      nextPage: found.nextPage ?? null,
+    };
+  });
+
 export const eventsRouter = {
   list,
   get,
@@ -794,4 +931,5 @@ export const eventsRouter = {
   checkout,
   resume,
   order,
+  orders,
 };
