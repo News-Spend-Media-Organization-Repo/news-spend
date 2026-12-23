@@ -173,7 +173,7 @@ describe("SettingsHome", () => {
           name: "Tab",
           params: {
             screen: "Discover",
-            params: { screen: "MyTickets" },
+            params: { screen: "MyTickets", initial: false, pop: true },
           },
         }),
       })
