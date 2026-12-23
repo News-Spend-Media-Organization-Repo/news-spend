@@ -14,25 +14,17 @@ jest.mock("@orpc/client", () => ({
 }));
 
 const mockRefetch = jest.fn();
-const mockCheckout = jest.fn();
 const mockNavigate = jest.fn();
 const mockTrack = jest.fn();
 const mockOpenAuth = jest.fn();
 const mockOpenBrowser = jest.fn();
 const mockEventRefetch = jest.fn();
-const mockInventoryRefetch = jest.fn();
-const mockPrefetch = jest.fn();
 
-let mockUser: { isAnonymous?: boolean } | null = { isAnonymous: false };
 let mockFocused = true;
 let mockOrderError: Error | null = null;
 let mockOrderDropped = false;
 let mockEventError: Error | null = null;
 let mockEventDropped = false;
-let mockInventoryStale = false;
-
-/** Not the live default: the screen must use whatever the server returns. */
-const CHECKOUT_RETURN_URL = "https://cms.staging.test/events/return";
 
 type OrderState =
   | "pending"
@@ -105,24 +97,6 @@ const mockEvent = {
   ],
 };
 
-const mockInventory = {
-  eventId: "evt-1",
-  sessionId: "sess-1",
-  currency: "NGN",
-  updatedAt: null,
-  available: 10,
-  soldOut: false,
-  tiers: [
-    {
-      id: "tier-1",
-      name: "Regular",
-      priceMinor: 500_000,
-      available: 10,
-      soldOut: false,
-    },
-  ],
-};
-
 jest.mock("@react-navigation/native", () => ({
   useIsFocused: () => mockFocused,
   useNavigation: () => ({ navigate: mockNavigate }),
@@ -141,15 +115,6 @@ jest.mock("@tanstack/react-query", () => ({
         refetch: mockRefetch,
       };
     }
-    if ("eventId" in input) {
-      return {
-        data: mockInventory,
-        isPending: false,
-        isPlaceholderData: mockInventoryStale,
-        isError: false,
-        refetch: mockInventoryRefetch,
-      };
-    }
     return {
       data: mockEventDropped ? undefined : mockEvent,
       error: mockEventError,
@@ -158,10 +123,9 @@ jest.mock("@tanstack/react-query", () => ({
       refetch: mockEventRefetch,
     };
   },
-  useMutation: () => ({ mutateAsync: mockCheckout, isPending: false }),
   useQueryClient: () => ({
     getQueriesData: () => [],
-    prefetchQuery: mockPrefetch,
+    prefetchQuery: jest.fn(),
   }),
 }));
 
@@ -171,7 +135,6 @@ jest.mock("#/lib/orpc", () => ({
       get: { queryOptions: (options: unknown) => options },
       inventory: { queryOptions: (options: unknown) => options },
       order: { queryOptions: (options: unknown) => options },
-      checkout: { mutationOptions: () => ({}) },
     },
   },
 }));
@@ -182,10 +145,6 @@ jest.mock("#/lib/discoverAnalyticsClient", () => ({
 
 jest.mock("#/lib/trackLegacyLink", () => ({ trackLegacyTabLink: jest.fn() }));
 
-jest.mock("valtio", () => ({
-  useSnapshot: () => ({ user: mockUser }),
-}));
-jest.mock("#/state/auth", () => ({ authState: {} }));
 jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 
@@ -233,20 +192,12 @@ jest.mock("#/components/heroui/button", () => {
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
-  mockUser = { isAnonymous: false };
   mockFocused = true;
   mockOrderError = null;
   mockOrderDropped = false;
   mockEventError = null;
   mockEventDropped = false;
-  mockInventoryStale = false;
   mockOrder = order();
-  mockCheckout.mockResolvedValue({
-    reference: "ref-1",
-    checkoutUrl: "https://shows.test/checkout/1",
-    expiresAt: "2026-11-17T10:15:00.000Z",
-    returnUrl: CHECKOUT_RETURN_URL,
-  });
   mockOpenAuth.mockResolvedValue({ type: "success" });
 });
 
@@ -456,185 +407,5 @@ describe("EventDetail load states", () => {
 
     expect(screen.getByText("Event not found")).toBeTruthy();
     expect(screen.queryByText("Retry")).toBeNull();
-  });
-});
-
-describe("EventDetail checkout", () => {
-  beforeEach(() => {
-    // These tests await the checkout promise chain; real timers let `waitFor`
-    // drive it without the poll interval's fake clock.
-    jest.useRealTimers();
-  });
-
-  it("sends a guest to sign in instead of checking out", async () => {
-    mockUser = { isAnonymous: true };
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    expect(mockCheckout).not.toHaveBeenCalled();
-    expect(mockOpenAuth).not.toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith("SignIn", { redirect: true });
-  });
-
-  it("shows the server's phone-required message instead of a generic retry", async () => {
-    mockCheckout.mockRejectedValue(
-      Object.assign(
-        new Error("Add a phone number to your account to buy tickets."),
-        { code: "BAD_REQUEST", defined: true }
-      )
-    );
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    expect(
-      await screen.findByText(
-        "Add a phone number to your account to buy tickets."
-      )
-    ).toBeTruthy();
-    expect(
-      screen.queryByText("We couldn't start checkout. Please try again.")
-    ).toBeNull();
-    expect(mockOpenAuth).not.toHaveBeenCalled();
-  });
-
-  it("closes checkout on the app's own link and shows the order", async () => {
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("Order", {
-        reference: "ref-1",
-      })
-    );
-    expect(mockOpenAuth).toHaveBeenCalledWith(
-      "https://shows.test/checkout/1",
-      "news-spend://"
-    );
-  });
-
-  it("navigates with the raw reference so the in-app lookup matches", async () => {
-    mockCheckout.mockResolvedValue({
-      reference: "ref/1?x",
-      checkoutUrl: "https://shows.test/checkout/1",
-      expiresAt: "2026-11-17T10:15:00.000Z",
-      returnUrl: CHECKOUT_RETURN_URL,
-    });
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("Order", {
-        reference: "ref/1?x",
-      })
-    );
-  });
-
-  it("navigates to the order even when the auth session is dismissed", async () => {
-    mockOpenAuth.mockResolvedValue({ type: "dismiss" });
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("Order", {
-        reference: "ref-1",
-      })
-    );
-    expect(
-      screen.queryByText(
-        "Checkout closed. You can try again whenever you're ready."
-      )
-    ).toBeNull();
-  });
-
-  it("only shows the closed notice when there is no order to open", async () => {
-    mockCheckout.mockResolvedValue({
-      reference: "",
-      checkoutUrl: "https://shows.test/checkout/1",
-      expiresAt: "2026-11-17T10:15:00.000Z",
-      returnUrl: CHECKOUT_RETURN_URL,
-    });
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    expect(
-      await screen.findByText(
-        "Checkout closed. You can try again whenever you're ready."
-      )
-    ).toBeTruthy();
-    expect(mockNavigate).not.toHaveBeenCalledWith("Order", expect.anything());
-  });
-
-  it("reports sold-out stock and clears the selection", async () => {
-    mockCheckout.mockRejectedValue(
-      Object.assign(new Error("Those tickets are no longer available"), {
-        code: "INSUFFICIENT_STOCK",
-        defined: true,
-      })
-    );
-
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByLabelText("More tickets"));
-    await fireEvent.press(screen.getByText("Get tickets"));
-
-    expect(
-      await screen.findByText("Those tickets are no longer available")
-    ).toBeTruthy();
-    expect(mockInventoryRefetch).toHaveBeenCalledTimes(1);
-    expect(screen.queryByLabelText("Fewer tickets")).toBeNull();
-  });
-
-  it("keeps the old tickets on screen but unbuyable while a date's prices load", async () => {
-    mockInventoryStale = true;
-
-    await render(<EventDetailScreen />);
-
-    // The previous date's tier stays visible so the layout does not jump...
-    expect(screen.getByText("Regular")).toBeTruthy();
-    // ...but nothing is selected from it and checkout waits for fresh prices.
-    expect(screen.getByText("Checking prices…")).toBeTruthy();
-    expect(screen.queryByLabelText("More tickets")).toBeNull();
-    await fireEvent.press(screen.getByText("Get tickets"));
-    expect(mockCheckout).not.toHaveBeenCalled();
-  });
-
-  it("starts with the only ticket type selected", async () => {
-    await render(<EventDetailScreen />);
-
-    // No tap on "Regular": with one tier there is nothing to choose.
-    expect(screen.getByText(/1 ticket$/)).toBeTruthy();
-    expect(screen.getByLabelText("More tickets")).toBeTruthy();
-  });
-
-  it("shows the order total and keeps the quantity on a re-tap", async () => {
-    await render(<EventDetailScreen />);
-
-    await fireEvent.press(screen.getByText("Regular"));
-    await fireEvent.press(screen.getByLabelText("More tickets"));
-
-    expect(screen.getByText("₦10,000")).toBeTruthy();
-    expect(screen.getByText(/2 tickets/)).toBeTruthy();
-
-    // Tapping the tier already chosen must not reset it to one.
-    await fireEvent.press(screen.getByText("Regular"));
-    expect(screen.getByText("₦10,000")).toBeTruthy();
   });
 });

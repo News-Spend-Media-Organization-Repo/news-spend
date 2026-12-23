@@ -1,7 +1,13 @@
 import { format } from "date-fns/format";
 import { toInstant } from "#/utils/toInstant";
 
-export type EventDateStyle = "card" | "long" | "time" | "weekday" | "day";
+export type EventDateStyle =
+  | "card"
+  | "long"
+  | "time"
+  | "weekday"
+  | "fullWeekday"
+  | "day";
 
 /**
  * Each piece of a date, as a date-fns pattern for the phone's timezone and as
@@ -61,6 +67,7 @@ function arrange(style: EventDateStyle, read: ReadPiece): string {
  * - `long`: "Friday 15 January, 7:00 PM"
  * - `time`: "7:00 PM"
  * - `weekday`: "Fri"
+ * - `fullWeekday`: "Friday"
  * - `day`: "15 Jan"
  */
 export function formatEventDate(

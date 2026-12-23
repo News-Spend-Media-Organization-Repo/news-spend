@@ -5,6 +5,7 @@ import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorEr
 import { Text } from "#/components/heroui/text";
 import Discover from "#/screens/tabs/discover/DiscoverHome";
 import { EventDetailScreen } from "#/screens/tabs/discover/Events/EventDetail";
+import { GetTicketsScreen } from "#/screens/tabs/discover/Events/GetTickets";
 import { OrderScreen } from "#/screens/tabs/discover/Events/Order";
 import { EVENTS_PATHS } from "./events-paths";
 
@@ -42,6 +43,13 @@ export default createNativeStackNavigator({
       linking: {
         path: "events/:id",
       },
+      options: {
+        headerShown: false,
+      },
+    },
+    // No link path: it is only reached from the event or an unfinished order.
+    GetTickets: {
+      screen: GetTicketsScreen,
       options: {
         headerShown: false,
       },

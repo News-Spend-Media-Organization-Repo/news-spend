@@ -73,6 +73,36 @@ export function fitToStock(
   return { quantities: kept, removed };
 }
 
+/**
+ * Why each choice `fitToStock` cleared no longer fits, in the buyer's words.
+ * "Sold out" is only said when none are left. `names` holds the names seen on
+ * earlier dates, for a type this date does not sell.
+ */
+export function stockNotice(
+  quantities: Quantities,
+  tiers: TicketTier[],
+  names: Record<string, string>,
+  weekday: string
+): string | null {
+  const kept = fitToStock(quantities, tiers).quantities;
+  const lines = Object.keys(quantities)
+    .filter((id) => !(id in kept))
+    .map((id) => {
+      const tier = tiers.find((candidate) => candidate.id === id);
+      if (!tier) {
+        return `${names[id] ?? "A ticket you chose"} isn't available for ${weekday}`;
+      }
+      const name = tier.name ?? UNNAMED_TICKET;
+      if (!tierAvailable(tier)) {
+        return `${name} just sold out for ${weekday}`;
+      }
+      return tier.available != null && tier.available < MAX_PER_TYPE
+        ? `Only ${tier.available} ${name} left for ${weekday}`
+        : `You can book up to ${MAX_PER_TYPE} ${name}`;
+    });
+  return lines.length > 0 ? lines.join(". ") : null;
+}
+
 export function totalMinor(quantities: Quantities, tiers: TicketTier[]) {
   return tiers.reduce(
     (total, tier) => total + tier.priceMinor * (quantities[tier.id] ?? 0),

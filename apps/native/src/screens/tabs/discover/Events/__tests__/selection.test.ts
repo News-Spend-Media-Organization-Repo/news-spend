@@ -3,6 +3,7 @@ import {
   formatPrice,
   initialQuantities,
   setQuantity,
+  stockNotice,
   type TicketTier,
   ticketsLabel,
   tierAvailable,
@@ -97,6 +98,29 @@ describe("fitToStock", () => {
       quantities: { regular: 2 },
       removed: [],
     });
+  });
+});
+
+describe("stockNotice", () => {
+  it("says each reason in the buyer's words", () => {
+    expect(
+      stockNotice(
+        { regular: 2, vip: 3, table: 1, gone: 1 },
+        [
+          tier({ available: 0 }),
+          vip({ available: 2 }),
+          tier({ id: "other", name: "Other" }),
+        ],
+        { table: "Table" },
+        "Friday"
+      )
+    ).toBe(
+      "Regular just sold out for Friday. Only 2 VIP left for Friday. Table isn't available for Friday. A ticket you chose isn't available for Friday"
+    );
+  });
+
+  it("is empty when everything fits", () => {
+    expect(stockNotice({ regular: 1 }, [tier()], {}, "Friday")).toBeNull();
   });
 });
 
