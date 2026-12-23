@@ -1,0 +1,122 @@
+import type { RouterOutputs } from "#/lib/orpc";
+import { toInstant } from "#/utils/toInstant";
+import { formatNaira } from "./EventRow";
+import { formatEventDate } from "./eventDate";
+
+export type Order = RouterOutputs["events"]["order"];
+
+export type OrderAction =
+  | "continuePayment"
+  | "changeTickets"
+  | "tryAgain"
+  | "contactSupport"
+  | "myTickets"
+  | "receipt";
+
+export type OrderView = {
+  title: string;
+  body: string | null;
+  /** Not a ticket to get in with. The title always says why. */
+  muted: boolean;
+  primary: OrderAction;
+  secondary: OrderAction | null;
+};
+
+function eventCancelledView(order: Order): OrderView {
+  return {
+    title: "Event cancelled",
+    body:
+      order.refundedMinor > 0
+        ? `Refunded ${formatNaira(order.refundedMinor)}.`
+        : null,
+    muted: true,
+    primary: "receipt",
+    secondary: null,
+  };
+}
+
+function refundedView(order: Order): OrderView {
+  return {
+    title:
+      order.refundedMinor > 0
+        ? `Refunded ${formatNaira(order.refundedMinor)}`
+        : "Refunded",
+    body: "These tickets are no longer valid.",
+    muted: true,
+    primary: "receipt",
+    secondary: null,
+  };
+}
+
+/** The buyer's own deadline, so on the phone's clock, not the event's. */
+function payByTime(payBy: string | null): string | null {
+  if (!payBy || toInstant(payBy).getTime() <= Date.now()) {
+    return null;
+  }
+  return formatEventDate(payBy, null, "time");
+}
+
+function pendingView(order: Order): OrderView {
+  // Only Shows can say nothing was paid; until it does, assume it might be.
+  if (order.paymentStage !== "unpaid") {
+    return {
+      title: "Shows is checking your payment",
+      body: "Bank transfers can take longer. If you've paid, please don't pay again.",
+      muted: true,
+      primary: "myTickets",
+      secondary: order.eventCancelled ? null : "continuePayment",
+    };
+  }
+
+  // Nobody should be sent to pay for an event that is not happening.
+  if (order.eventCancelled) {
+    return eventCancelledView(order);
+  }
+
+  const time = payByTime(order.payBy);
+  const notHeld = "Tickets aren't held for you until you pay.";
+  return {
+    title: "Not paid yet",
+    body: time ? `You can finish until ${time}. ${notHeld}` : notHeld,
+    muted: true,
+    primary: "continuePayment",
+    secondary: "changeTickets",
+  };
+}
+
+/** What an order's ticket says, and what its buyer can do next. */
+export function orderView(order: Order): OrderView {
+  switch (order.state) {
+    case "pending":
+      return pendingView(order);
+    case "paid":
+      return {
+        title: "Your tickets are confirmed",
+        body:
+          order.refundedMinor > 0
+            ? `${formatNaira(order.refundedMinor)} refunded`
+            : null,
+        muted: false,
+        primary: "receipt",
+        secondary: null,
+      };
+    case "refunded":
+      return refundedView(order);
+    default:
+      if (order.state === "cancelled" && order.eventCancelled) {
+        return eventCancelledView(order);
+      }
+      // Money came back, so it was paid: Shows can report a refunded order as
+      // cancelled.
+      if (order.refundedMinor > 0) {
+        return refundedView(order);
+      }
+      return {
+        title: "This order wasn't completed",
+        body: `No tickets were issued. If money left your account, contact us with reference ${order.reference} before trying again.`,
+        muted: true,
+        primary: "tryAgain",
+        secondary: "contactSupport",
+      };
+  }
+}

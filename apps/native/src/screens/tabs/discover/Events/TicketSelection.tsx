@@ -2,10 +2,12 @@ import { Pressable, View } from "react-native";
 import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
 import { MinusIcon, PlusIcon } from "#/lib/icons";
-import { formatNaira } from "./EventRow";
-
-/** v1 sells at most four of one tier per order. */
-const MAX_PER_TYPE = 4;
+import {
+  formatPrice,
+  type TicketTier,
+  tierAvailable,
+  tierQuantityLimit,
+} from "./selection";
 
 /**
  * Below this many seats the count is worth showing; above it ("100000 left")
@@ -13,31 +15,10 @@ const MAX_PER_TYPE = 4;
  */
 const SCARCITY_THRESHOLD = 20;
 
-export type TicketTier = {
-  id: string;
-  name: string | null;
-  priceMinor: number;
-  available: number | null;
-  soldOut: boolean;
-};
-
 export type TicketChoice = {
   tierId: string;
   quantity: number;
 };
-
-export function tierQuantityLimit(tier: TicketTier) {
-  return Math.min(MAX_PER_TYPE, tier.available ?? MAX_PER_TYPE);
-}
-
-export function tierAvailable(tier: TicketTier) {
-  return !tier.soldOut && (tier.available == null || tier.available > 0);
-}
-
-/** "Free" reads better than "₦0" on a price or a total. */
-export function formatPrice(minor: number) {
-  return minor === 0 ? "Free" : formatNaira(minor);
-}
 
 function availabilityLabel(tier: TicketTier) {
   if (!tierAvailable(tier)) {

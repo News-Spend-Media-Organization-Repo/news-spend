@@ -32,12 +32,11 @@ import { listedEvent, usePrefetchSessionInventory } from "./eventCache";
 import { openCheckout } from "./openCheckout";
 import {
   formatPrice,
-  type TicketChoice,
-  TicketSelection,
   type TicketTier,
   tierAvailable,
   tierQuantityLimit,
-} from "./TicketSelection";
+} from "./selection";
+import { type TicketChoice, TicketSelection } from "./TicketSelection";
 
 /**
  * `isDefinedError` narrows a typed error; a caught value is `unknown`, which
