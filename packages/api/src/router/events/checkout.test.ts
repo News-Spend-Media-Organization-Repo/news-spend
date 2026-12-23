@@ -94,6 +94,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type SetupOptions = {
   routes?: Routes;
   orders?: Doc[];
+  users?: Doc[];
   user?: Record<string, unknown> | null;
   shows?: ShowsConfig | null;
   onFetch?: (call: Recorded, payload: FakePayload) => void;
@@ -109,12 +110,13 @@ function listed(value?: Reply | Reply[]): Reply[] {
 function setup({
   routes = {},
   orders = [],
+  users = [],
   user = BUYER,
   shows,
   onFetch,
 }: SetupOptions = {}) {
   const payload = createFakePayload({
-    collections: { "ticket-orders": orders },
+    collections: { "ticket-orders": orders, users },
   });
   const calls: Recorded[] = [];
   const queues = {
@@ -254,7 +256,7 @@ function inventory(overrides: Partial<ShowsInventory> = {}): ShowsInventory {
 function order(overrides: Doc = {}): Doc {
   return {
     id: "order-1",
-    user: "user-1",
+    user: BUYER.id,
     clientRef: "client-1",
     idempotencyKey: "key-1",
     reference: "ref-1",
@@ -283,6 +285,45 @@ function purchase(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** A purchase nobody has paid for: Shows has no order for it yet. */
+function unpaidPurchase(overrides: Record<string, unknown> = {}) {
+  return purchase({
+    state: "awaiting_buyer",
+    order_reference: null,
+    ...overrides,
+  });
+}
+
+function checkoutResponse(reference: string, expiresAt: string) {
+  return {
+    data: {
+      purchase: reference,
+      environment: "sandbox",
+      checkout_url: `https://pay.test/${reference}-fresh`,
+      expires_at: expiresAt,
+    },
+  };
+}
+
+/** A pending order whose payment link ran out an hour ago. */
+function lapsedOrder(overrides: Doc = {}): Doc {
+  return order({
+    state: "pending",
+    buyer: {
+      name: "Stored Buyer",
+      email: "stored@test.dev",
+      phone: "+2348000000000",
+    },
+    checkoutUrl: "https://pay.test/ref-1",
+    checkoutExpiresAt: "2026-11-17T09:10:00.000Z",
+    ...overrides,
+  });
+}
+
+function postsIn(calls: Recorded[]): Recorded[] {
+  return calls.filter((entry) => entry.method === "POST");
+}
+
 /** `GET /products/ticketing/orders/{order}` — `PartnerOrder`. */
 function orderDetail(overrides: Record<string, unknown> = {}) {
   return {
@@ -298,6 +339,27 @@ function orderDetail(overrides: Record<string, unknown> = {}) {
     refunded_minor: "0",
     ...overrides,
   };
+}
+
+/** The signed-in buyer, with part of their account changed. */
+function buyer(overrides: Record<string, unknown> = {}) {
+  return { ...BUYER, ...overrides };
+}
+
+let buyers = 0;
+
+/**
+ * Sign in as someone new for each test in a block. The checkout limit is 20 a
+ * minute per user and the clock is frozen, so one shared buyer would run out.
+ */
+function useNewBuyerPerTest() {
+  beforeEach(() => {
+    buyers += 1;
+    BUYER.id = `buyer-${buyers}`;
+  });
+  afterEach(() => {
+    BUYER.id = "user-1";
+  });
 }
 
 const NOW = new Date("2026-11-17T10:00:00.000Z");
@@ -336,7 +398,7 @@ describe("eventsRouter.checkout", () => {
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT_OUTPUT);
+    expect(result).toEqual({ ...CHECKOUT_OUTPUT, reused: false });
     expect(atPost).toEqual([
       { rows: 1, state: "pending", reference: undefined },
     ]);
@@ -446,7 +508,8 @@ describe("eventsRouter.checkout", () => {
     setSystemTime(new Date(NOW.getTime() + 5 * 60 * 1000));
     const second = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(second).toEqual(first);
+    expect(first).toEqual({ ...CHECKOUT_OUTPUT, reused: false });
+    expect(second).toEqual({ ...CHECKOUT_OUTPUT, reused: true });
     expect(payload.docs("ticket-orders")).toHaveLength(1);
     expect(calls.filter((entry) => entry.method === "POST")).toHaveLength(1);
   });
@@ -478,11 +541,12 @@ describe("eventsRouter.checkout", () => {
       checkoutUrl: "https://pay.test/ref-9",
       expiresAt: "2026-11-17T10:15:00.000Z",
       returnUrl: RETURN_URL,
+      reused: true,
     });
     expect(calls).toHaveLength(0);
   });
 
-  it("mints a new checkout when the row is past the hold even if the link has not expired", async () => {
+  it("asks Shows, then reuses the order past the hold while its link is live", async () => {
     const { calls, ctx, payload } = setup({
       orders: [
         order({
@@ -495,18 +559,28 @@ describe("eventsRouter.checkout", () => {
           createdAt: "2026-11-17T09:44:00.000Z",
         }),
       ],
-      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+      routes: {
+        purchases: { body: { data: unpaidPurchase({ reference: "ref-old" }) } },
+        checkouts: { body: CHECKOUT_RESPONSE },
+      },
     });
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT_OUTPUT);
+    expect(result).toEqual({
+      reference: "ref-old",
+      checkoutUrl: "https://pay.test/ref-old",
+      expiresAt: "2026-11-17T10:30:00.000Z",
+      returnUrl: RETURN_URL,
+      reused: true,
+    });
     const rows = payload.docs("ticket-orders");
-    expect(rows).toHaveLength(2);
-    expect(rows.find((row) => row.reference === "ref-old")?.state).toBe(
-      "expired"
-    );
-    expect(calls.filter((entry) => entry.method === "POST")).toHaveLength(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.state).toBe("pending");
+    expect(
+      calls.filter((entry) => entry.url.includes("/purchases/"))
+    ).toHaveLength(1);
+    expect(calls.filter((entry) => entry.method === "POST")).toHaveLength(0);
   });
 
   it("does not serve a stored checkout with an unparseable expiry", async () => {
@@ -514,7 +588,7 @@ describe("eventsRouter.checkout", () => {
       orders: [
         order({
           state: "pending",
-          reference: "ref-old",
+          reference: "ref-1",
           clientRef: "client-old",
           idempotencyKey: "key-old",
           checkoutUrl: "https://pay.test/ref-old",
@@ -527,7 +601,7 @@ describe("eventsRouter.checkout", () => {
 
     const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(result).toEqual(CHECKOUT_OUTPUT);
+    expect(result).toEqual({ ...CHECKOUT_OUTPUT, reused: true });
     const posts = calls.filter((entry) => entry.method === "POST");
     expect(posts).toHaveLength(1);
     expect(posts[0]?.key).toBe("key-old");
@@ -536,22 +610,14 @@ describe("eventsRouter.checkout", () => {
     );
   });
 
-  it("expires a stale pending row before creating a new checkout", async () => {
+  it("replaces a stale order only once Shows says it expired", async () => {
     const { calls, ctx, payload } = setup({
       routes: {
         checkouts: [
           { body: CHECKOUT_RESPONSE },
-          {
-            body: {
-              data: {
-                purchase: "ref-2",
-                environment: "sandbox",
-                checkout_url: "https://pay.test/ref-2",
-                expires_at: "2026-11-17T10:31:00.000Z",
-              },
-            },
-          },
+          { body: checkoutResponse("ref-2", "2026-11-17T10:31:00.000Z") },
         ],
+        purchases: { body: { data: unpaidPurchase({ state: "expired" }) } },
       },
     });
 
@@ -559,8 +625,8 @@ describe("eventsRouter.checkout", () => {
     setSystemTime(new Date(NOW.getTime() + 16 * 60 * 1000));
     const second = await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    expect(first.reference).toBe("ref-1");
-    expect(second.reference).toBe("ref-2");
+    expect(first).toMatchObject({ reference: "ref-1", reused: false });
+    expect(second).toMatchObject({ reference: "ref-2", reused: false });
 
     const rows = payload.docs("ticket-orders");
     expect(rows).toHaveLength(2);
@@ -576,36 +642,61 @@ describe("eventsRouter.checkout", () => {
     expect(posts[1]?.key).not.toBe(posts[0]?.key);
   });
 
-  it("does not expire a row that was paid between the read and the write", async () => {
-    const { ctx, payload } = setup({
-      orders: [order({ state: "pending" })],
-      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+  describe("when a payment lands between the read and the write", () => {
+    useNewBuyerPerTest();
+
+    /** The in-lock read returns a stale pending row, then the row is paid. */
+    function payAfterLockedRead(payload: FakePayload) {
+      const find = payload.find.bind(payload);
+      let pendingReads = 0;
+      payload.find = async (args) => {
+        const result = await find(args);
+        if (
+          args.collection === "ticket-orders" &&
+          JSON.stringify(args.where).includes('"equals":"pending"')
+        ) {
+          pendingReads += 1;
+          const target = payload.docs("ticket-orders")[0];
+          if (pendingReads === 2 && target) {
+            target.state = "paid";
+          }
+        }
+        return result;
+      };
+    }
+
+    it("returns the paid order without expiring it or starting another", async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [lapsedOrder()],
+        routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+      });
+      payAfterLockedRead(payload);
+
+      const result = await call(eventsRouter.checkout, INPUT, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-1", reused: true });
+      const rows = payload.docs("ticket-orders");
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.state).toBe("paid");
+      expect(postsIn(calls)).toHaveLength(0);
     });
 
-    // Simulate the race: the reaper's read returns a stale pending row, and a
-    // payment lands before its write.
-    const find = payload.find.bind(payload);
-    let pendingReads = 0;
-    payload.find = async (args) => {
-      const result = await find(args);
-      if (
-        args.collection === "ticket-orders" &&
-        JSON.stringify(args.where).includes('"equals":"pending"')
-      ) {
-        pendingReads += 1;
-        const target = payload.docs("ticket-orders")[0];
-        if (pendingReads === 2 && target) {
-          target.state = "paid";
-        }
-      }
-      return result;
-    };
+    it("does not expire an old order that has no reference", async () => {
+      const { ctx, payload } = setup({
+        orders: [order({ state: "pending", reference: undefined })],
+        routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+      });
+      payAfterLockedRead(payload);
 
-    await call(eventsRouter.checkout, INPUT, { context: ctx });
+      await call(eventsRouter.checkout, INPUT, { context: ctx });
 
-    const rows = payload.docs("ticket-orders");
-    expect(rows.find((row) => row.reference === "ref-1")?.state).toBe("paid");
-    expect(rows).toHaveLength(2);
+      expect(payload.docs("ticket-orders")[0]).toMatchObject({
+        id: "order-1",
+        state: "paid",
+      });
+    });
   });
 
   it("serialises two same-user taps into one row and one checkout", async () => {
@@ -618,8 +709,9 @@ describe("eventsRouter.checkout", () => {
       call(eventsRouter.checkout, INPUT, { context: ctx }),
     ]);
 
-    expect(left).toEqual(CHECKOUT_OUTPUT);
-    expect(right).toEqual(CHECKOUT_OUTPUT);
+    // The first tap takes the lock first, so it starts the order.
+    expect(left).toEqual({ ...CHECKOUT_OUTPUT, reused: false });
+    expect(right).toEqual({ ...CHECKOUT_OUTPUT, reused: true });
     expect(payload.docs("ticket-orders")).toHaveLength(1);
     expect(calls.filter((entry) => entry.method === "POST")).toHaveLength(1);
   });
@@ -774,6 +866,891 @@ describe("eventsRouter.checkout", () => {
     expect(error.code).toBe("SERVICE_UNAVAILABLE");
     expect(calls).toHaveLength(0);
     expect(payload.docs("ticket-orders")).toHaveLength(0);
+  });
+});
+
+describe("eventsRouter.checkout reuse", () => {
+  useNewBuyerPerTest();
+
+  const FRESH = checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z");
+  const FRESH_LINK = {
+    reference: "ref-1",
+    checkoutUrl: "https://pay.test/ref-1-fresh",
+    expiresAt: "2026-11-17T10:10:00.000Z",
+    returnUrl: RETURN_URL,
+    reused: true,
+  };
+  const STORED_LINK = {
+    reference: "ref-1",
+    checkoutUrl: "https://pay.test/ref-1",
+    expiresAt: "2026-11-17T09:10:00.000Z",
+    returnUrl: RETURN_URL,
+    reused: true,
+  };
+
+  it("replays the stored key and body when the link expired and Shows says pending", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: { body: FRESH },
+      },
+    });
+
+    const result = await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { name: "New Name", phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(result).toEqual(FRESH_LINK);
+    const [post, ...others] = postsIn(calls);
+    expect(others).toHaveLength(0);
+    expect(post?.key).toBe("key-1");
+    expect(JSON.parse(String(post?.body)).customer).toEqual({
+      reference: BUYER.id,
+      first_name: "Stored",
+      last_name: "Buyer",
+      email: "stored@test.dev",
+      phone: "+2348000000000",
+    });
+    const rows = payload.docs("ticket-orders");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      state: "pending",
+      idempotencyKey: "key-1",
+      checkoutUrl: "https://pay.test/ref-1-fresh",
+      checkoutExpiresAt: "2026-11-17T10:10:00.000Z",
+    });
+  });
+
+  it("reuses the order even when its own hold sold the tickets out", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        inventory: { body: { data: inventory({ items: [] }) } },
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: { body: FRESH },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(FRESH_LINK);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+  });
+
+  it("reuses the order when Shows cannot be read", async () => {
+    const down = new DOMException("could not reach Shows", "TimeoutError");
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        inventory: { throws: down },
+        events: { throws: down },
+        sessions: { throws: down },
+        purchases: { throws: down },
+        checkouts: { throws: down },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(STORED_LINK);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("pending");
+  });
+
+  it("never fails an order Shows knows about when the replay is refused", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: {
+          status: 422,
+          body: { error: { code: "insufficient_stock", message: "none" } },
+        },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(STORED_LINK);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      checkoutUrl: "https://pay.test/ref-1",
+    });
+  });
+
+  it("keeps the stored link when the replay names another purchase", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: {
+          body: checkoutResponse("ref-other", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(STORED_LINK);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      reference: "ref-1",
+      checkoutUrl: "https://pay.test/ref-1",
+    });
+  });
+
+  it("does not replay while Shows is checking the payment", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: purchase({ state: "payment_pending" }) } },
+        orders: {
+          body: { data: orderDetail({ payment_state: "awaiting_payment" }) },
+        },
+        checkouts: { body: FRESH },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(STORED_LINK);
+    expect(postsIn(calls)).toHaveLength(0);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]?.paymentStage).toBe("checking");
+  });
+
+  it("returns the order Shows says was just paid instead of selling it twice", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: purchase() } },
+        checkouts: { body: FRESH },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toEqual(STORED_LINK);
+    expect(postsIn(calls)).toHaveLength(0);
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("lets the buyer buy again once an earlier order is paid", async () => {
+    const { ctx, payload } = setup({
+      orders: [order({ reference: "ref-paid" })],
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toMatchObject({ reference: "ref-1", reused: false });
+    expect(payload.docs("ticket-orders")).toHaveLength(2);
+  });
+
+  for (const state of ["expired", "cancelled"]) {
+    it(`starts a new order once Shows says the old one is ${state}`, async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [lapsedOrder()],
+        routes: {
+          purchases: { body: { data: unpaidPurchase({ state }) } },
+          checkouts: {
+            body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z"),
+          },
+        },
+      });
+
+      const result = await call(eventsRouter.checkout, INPUT, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-2", reused: false });
+      const rows = payload.docs("ticket-orders");
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.state).toBe(state);
+      expect(rows[1]?.state).toBe("pending");
+      expect(postsIn(calls)[0]?.key).not.toBe("key-1");
+    });
+  }
+
+  it("does not hand out a link for an order that closed during the replay", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: [
+          { body: FRESH },
+          { body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z") },
+        ],
+      },
+      onFetch: (entry, fake) => {
+        const row = fake.docs("ticket-orders")[0];
+        if (entry.key === "key-1" && row) {
+          row.state = "expired";
+        }
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toMatchObject({ reference: "ref-2", reused: false });
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "expired",
+      checkoutUrl: "https://pay.test/ref-1",
+    });
+  });
+
+  it("leaves an order for other tickets on the same date pending", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [
+        lapsedOrder({
+          reference: "ref-vip",
+          items: [{ type: "tier-2", quantity: 1, unitPriceMinor: 1_000_000 }],
+        }),
+      ],
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toMatchObject({ reference: "ref-1", reused: false });
+    const rows = payload.docs("ticket-orders");
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.reference === "ref-vip")?.state).toBe(
+      "pending"
+    );
+    expect(calls.some((entry) => entry.url.includes("/purchases/"))).toBe(
+      false
+    );
+  });
+
+  it("still expires an old order that never got a payment link", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [
+        order({
+          state: "pending",
+          reference: undefined,
+          createdAt: "2026-11-17T09:44:00.000Z",
+        }),
+      ],
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toMatchObject({ reference: "ref-1", reused: false });
+    const rows = payload.docs("ticket-orders");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.state).toBe("expired");
+    expect(postsIn(calls)[0]?.key).not.toBe("key-1");
+  });
+
+  describe("when the date was revised", () => {
+    const REVISED = { ...INPUT, sessionRevision: "2" };
+    const live = (overrides: Doc = {}) =>
+      lapsedOrder({
+        createdAt: "2026-11-17T09:55:00.000Z",
+        checkoutExpiresAt: "2026-11-17T10:05:00.000Z",
+        ...overrides,
+      });
+    const routes = {
+      checkouts: {
+        body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z"),
+      },
+    };
+
+    it("starts a new order when the old one is unpaid", async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [live({ paymentStage: "unpaid" })],
+        routes: { ...routes, purchases: { body: { data: unpaidPurchase() } } },
+      });
+
+      const result = await call(eventsRouter.checkout, REVISED, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-2", reused: false });
+      const rows = payload.docs("ticket-orders");
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toMatchObject({ reference: "ref-1", state: "pending" });
+      const body = JSON.parse(String(postsIn(calls)[0]?.body));
+      expect(body.items[0].session_revision).toBe(2);
+    });
+
+    it("reuses an order whose payment is being checked", async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [live({ paymentStage: "checking" })],
+        routes,
+      });
+
+      const result = await call(eventsRouter.checkout, REVISED, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-1", reused: true });
+      expect(payload.docs("ticket-orders")).toHaveLength(1);
+      expect(calls).toHaveLength(0);
+    });
+
+    it("asks Shows before deciding a stored unpaid order was not paid", async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [live({ paymentStage: "unpaid" })],
+        routes: {
+          ...routes,
+          purchases: {
+            body: {
+              data: unpaidPurchase({ state: "payment_pending" }),
+            },
+          },
+        },
+      });
+
+      const result = await call(eventsRouter.checkout, REVISED, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-1", reused: true });
+      expect(payload.docs("ticket-orders")).toHaveLength(1);
+      expect(postsIn(calls)).toHaveLength(0);
+    });
+
+    it("reuses the order when Shows cannot say whether it was paid", async () => {
+      const { ctx, payload } = setup({
+        orders: [live()],
+        routes: {
+          ...routes,
+          purchases: { throws: new DOMException("timed out", "TimeoutError") },
+        },
+      });
+
+      const result = await call(eventsRouter.checkout, REVISED, {
+        context: ctx,
+      });
+
+      expect(result).toMatchObject({ reference: "ref-1", reused: true });
+      expect(payload.docs("ticket-orders")).toHaveLength(1);
+    });
+  });
+});
+
+describe("eventsRouter.checkout booking details", () => {
+  useNewBuyerPerTest();
+
+  const oneWord = () => buyer({ name: "Ada", phone: "" });
+  const NAME_MESSAGE = "Add your first and last name to buy tickets.";
+  const PHONE_MESSAGE = "Add a phone number to your account to buy tickets.";
+  const routes = { checkouts: { body: CHECKOUT_RESPONSE } };
+  const customerOf = (calls: Recorded[]) =>
+    JSON.parse(String(postsIn(calls)[0]?.body)).customer;
+
+  it("books under the given name and saves only the phone to the account", async () => {
+    const { calls, ctx, payload } = setup({
+      user: oneWord(),
+      users: [oneWord()],
+      routes,
+    });
+
+    await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { name: "Ada Obi", phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(customerOf(calls)).toMatchObject({
+      first_name: "Ada",
+      last_name: "Obi",
+      phone: "+2348031234567",
+    });
+    expect(payload.docs("users")[0]).toMatchObject({
+      name: "Ada",
+      phone: "+2348031234567",
+    });
+    expect(payload.docs("ticket-orders")[0]?.buyer).toEqual({
+      name: "Ada Obi",
+      email: "ada@test.dev",
+      phone: "+2348031234567",
+    });
+  });
+
+  it("sells tickets to two people sharing a number", async () => {
+    const { ctx, payload } = setup({
+      user: oneWord(),
+      users: [oneWord(), { ...BUYER, id: "user-2", phone: "+2348031234567" }],
+      routes,
+    });
+
+    const result = await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { name: "Ada Obi", phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(result.reference).toBe("ref-1");
+    expect(payload.docs("users")[0]?.phone).toBe("+2348031234567");
+  });
+
+  it("still sells the ticket when the phone cannot be saved", async () => {
+    const { ctx, payload } = setup({
+      user: oneWord(),
+      users: [oneWord()],
+      routes,
+    });
+    const update = payload.update.bind(payload);
+    payload.update = (args) =>
+      args.collection === "users"
+        ? Promise.reject(new Error("The following field is invalid: wish"))
+        : update(args);
+
+    const result = await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { name: "Ada Obi", phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(result.reference).toBe("ref-1");
+  });
+
+  it("uses the booking phone but keeps an unusable account phone", async () => {
+    const user = buyer({ phone: "12345" });
+    const { calls, ctx, payload } = setup({
+      user,
+      users: [{ ...user }],
+      routes,
+    });
+
+    await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(customerOf(calls).phone).toBe("+2348031234567");
+    expect(payload.docs("users")[0]?.phone).toBe("12345");
+  });
+
+  it("reads the saved phone when the session still has the old account", async () => {
+    const { calls, ctx } = setup({
+      user: buyer({ phone: "" }),
+      users: [{ ...BUYER, phone: "+2348031234567" }],
+      routes,
+    });
+
+    await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(customerOf(calls).phone).toBe("+2348031234567");
+  });
+
+  it("falls back to the name on the newest order", async () => {
+    const { calls, ctx } = setup({
+      user: buyer({ name: "Ada" }),
+      orders: [
+        order({ sessionId: "sess-0", buyer: { name: "Ada Obi" } }),
+        order({
+          id: "order-0",
+          reference: "ref-0",
+          sessionId: "sess-0",
+          createdAt: "2026-11-01T09:00:00.000Z",
+          buyer: { name: "Old Name" },
+        }),
+      ],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+
+    await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(customerOf(calls)).toMatchObject({
+      first_name: "Ada",
+      last_name: "Obi",
+    });
+  });
+
+  const refused = [
+    {
+      title: "a missing phone",
+      account: { phone: "" },
+      booking: undefined,
+      message: PHONE_MESSAGE,
+    },
+    {
+      title: "an invalid booking phone",
+      account: { phone: "" },
+      booking: { phone: "abc" },
+      message: PHONE_MESSAGE,
+    },
+    {
+      title: "a missing last name",
+      account: { name: "Ada" },
+      booking: undefined,
+      message: NAME_MESSAGE,
+    },
+    {
+      title: "a booking name with no last name",
+      account: {},
+      booking: { name: "Ada" },
+      message: NAME_MESSAGE,
+    },
+    {
+      title: "a missing last name before saving the phone",
+      account: { name: "Ada", phone: "" },
+      booking: { phone: "08031234567" },
+      message: NAME_MESSAGE,
+    },
+  ];
+  for (const { title, account, booking, message } of refused) {
+    it(`refuses ${title} without calling Shows`, async () => {
+      const user = buyer(account);
+      const { calls, ctx, payload } = setup({ user, users: [{ ...user }] });
+
+      const error = await expectError(
+        call(eventsRouter.checkout, { ...INPUT, booking }, { context: ctx })
+      );
+
+      expect(error.code).toBe("BAD_REQUEST");
+      expect(error.message).toBe(message);
+      expect(calls).toHaveLength(0);
+      expect(payload.docs("ticket-orders")).toHaveLength(0);
+      expect(payload.docs("users")[0]?.phone).toBe(user.phone);
+    });
+  }
+
+  it("stores what the ticket needs, preferring the date's own details", async () => {
+    const { ctx, payload } = setup({
+      routes: {
+        ...routes,
+        events: {
+          body: {
+            data: event({
+              image_url: "https://img.test/lagos.jpg",
+              location: { venue: "Eko Centre", address: "Plot 1415" },
+            }),
+          },
+        },
+        sessions: {
+          body: {
+            data: {
+              event: "evt-1",
+              items: [
+                session({
+                  ends_at: "2026-12-01T23:30:00.000Z",
+                  location: { venue: "Landmark", address: "Water Corp Dr" },
+                }),
+              ],
+            },
+          },
+        },
+      },
+    });
+
+    await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      eventImageUrl: "https://img.test/lagos.jpg",
+      eventVenue: "Landmark",
+      eventAddress: "Water Corp Dr",
+      eventEndsAt: "2026-12-01T23:30:00.000Z",
+      eventTimezone: "Africa/Lagos",
+      items: [
+        {
+          type: "tier-1",
+          name: "Regular",
+          quantity: 2,
+          unitPriceMinor: 500_000,
+        },
+      ],
+    });
+  });
+
+  it("falls back to the event, and never pairs a venue with another's address", async () => {
+    const run = async (location: ShowsSession["location"]) => {
+      const { ctx, payload } = setup({
+        routes: {
+          ...routes,
+          events: {
+            body: {
+              data: event({
+                ends_at: null,
+                location: { venue: "Eko Centre", address: "Plot 1415" },
+              }),
+            },
+          },
+          sessions: {
+            body: {
+              data: { items: [session({ ends_at: null, location })] },
+            },
+          },
+        },
+      });
+      await call(eventsRouter.checkout, INPUT, { context: ctx });
+      return payload.docs("ticket-orders")[0];
+    };
+
+    const plain = await run(null);
+    expect(plain).toMatchObject({
+      eventVenue: "Eko Centre",
+      eventAddress: "Plot 1415",
+    });
+    expect(plain?.eventEndsAt ?? null).toBeNull();
+    expect(plain?.eventImageUrl ?? null).toBeNull();
+
+    const moved = await run({ venue: "Landmark" });
+    expect(moved?.eventVenue).toBe("Landmark");
+    expect(moved?.eventAddress ?? null).toBeNull();
+  });
+});
+
+describe("eventsRouter.bookingDetails", () => {
+  useNewBuyerPerTest();
+
+  it("asks for nothing when the account has both", async () => {
+    const { calls, ctx } = setup({ users: [{ ...BUYER }] });
+
+    const result = await call(eventsRouter.bookingDetails, undefined, {
+      context: ctx,
+    });
+
+    expect(result).toEqual({
+      email: "ada@test.dev",
+      name: "Ada Obi",
+      needsName: false,
+      needsPhone: false,
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("asks for a last name and a usable phone", async () => {
+    const user = buyer({ name: "Ada", phone: "12345" });
+    const { ctx } = setup({ user, users: [{ ...user }] });
+
+    const result = await call(eventsRouter.bookingDetails, undefined, {
+      context: ctx,
+    });
+
+    expect(result).toEqual({
+      email: "ada@test.dev",
+      name: null,
+      needsName: true,
+      needsPhone: true,
+    });
+  });
+
+  it("reuses the name from the buyer's own earlier order", async () => {
+    const user = buyer({ name: "Ada" });
+    const mine = order({ buyer: { name: "Ada Obi" } });
+    const theirs = order({
+      id: "order-2",
+      user: "user-2",
+      reference: "ref-2",
+      createdAt: "2026-11-17T09:30:00.000Z",
+      buyer: { name: "Someone Else" },
+    });
+
+    const own = setup({ user, orders: [mine, theirs] });
+    expect(
+      await call(eventsRouter.bookingDetails, undefined, { context: own.ctx })
+    ).toMatchObject({ name: "Ada Obi", needsName: false });
+
+    const other = setup({ user, orders: [theirs] });
+    expect(
+      await call(eventsRouter.bookingDetails, undefined, {
+        context: other.ctx,
+      })
+    ).toMatchObject({ name: null, needsName: true });
+  });
+
+  it("refuses a guest", async () => {
+    const { ctx } = setup({ user: buyer({ isAnonymous: true }) });
+
+    const error = await expectError(
+      call(eventsRouter.bookingDetails, undefined, { context: ctx })
+    );
+    expect(error.code).toBe("FORBIDDEN");
+  });
+});
+
+describe("eventsRouter.resume", () => {
+  useNewBuyerPerTest();
+
+  const FRESH = checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z");
+  const resume = (ctx: ReturnType<typeof setup>["ctx"], reference = "ref-1") =>
+    call(eventsRouter.resume, { reference }, { context: ctx });
+
+  for (const state of ["pending", "paid"]) {
+    it(`stores a fresh link for the buyer's own ${state} order`, async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [lapsedOrder({ state })],
+        routes: { checkouts: { body: FRESH } },
+      });
+
+      expect(await resume(ctx)).toEqual({
+        reference: "ref-1",
+        checkoutUrl: "https://pay.test/ref-1-fresh",
+        expiresAt: "2026-11-17T10:10:00.000Z",
+      });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.key).toBe("key-1");
+      expect(JSON.parse(String(calls[0]?.body))).toEqual({
+        origin: ORIGIN,
+        return_url: RETURN_URL,
+        customer: {
+          reference: BUYER.id,
+          first_name: "Stored",
+          last_name: "Buyer",
+          email: "stored@test.dev",
+          phone: "+2348000000000",
+        },
+        items: [
+          {
+            event: "evt-1",
+            inventory: "tier-1",
+            kind: "ticket",
+            quantity: 2,
+            seats: [],
+            session: "sess-1",
+            session_revision: 1,
+          },
+        ],
+      });
+      expect(payload.docs("ticket-orders")[0]).toMatchObject({
+        state,
+        checkoutUrl: "https://pay.test/ref-1-fresh",
+        checkoutExpiresAt: "2026-11-17T10:10:00.000Z",
+      });
+    });
+  }
+
+  for (const state of ["expired", "failed", "cancelled", "refunded"]) {
+    it(`refuses an order that is ${state}`, async () => {
+      const { calls, ctx } = setup({ orders: [lapsedOrder({ state })] });
+
+      const error = await expectError(resume(ctx));
+
+      expect(error.code).toBe("BAD_REQUEST");
+      expect(calls).toHaveLength(0);
+    });
+  }
+
+  it("hides another buyer's order", async () => {
+    const { calls, ctx } = setup({
+      orders: [lapsedOrder({ user: "user-2" })],
+    });
+
+    expect((await expectError(resume(ctx))).code).toBe("NOT_FOUND");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses a different purchase and leaves the order alone", async () => {
+    const before = lapsedOrder();
+    const { ctx, payload } = setup({
+      orders: [{ ...before }],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-other", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+
+    expect((await expectError(resume(ctx))).code).toBe("INTERNAL_SERVER_ERROR");
+    expect(payload.docs("ticket-orders")).toEqual([before]);
+  });
+
+  it("leaves the order pending when Shows refuses", async () => {
+    const before = lapsedOrder();
+    const { ctx, payload } = setup({
+      orders: [{ ...before }],
+      routes: {
+        checkouts: {
+          status: 422,
+          body: { error: { code: "session_changed", message: "moved" } },
+        },
+      },
+    });
+
+    expect((await expectError(resume(ctx))).code).toBe("BAD_REQUEST");
+    expect(payload.docs("ticket-orders")).toEqual([before]);
+  });
+
+  for (const { state, code } of [
+    { state: "paid", code: null },
+    { state: "expired", code: "BAD_REQUEST" },
+  ]) {
+    it(`handles an order that became ${state} while Shows answered`, async () => {
+      const { ctx, payload } = setup({
+        orders: [lapsedOrder()],
+        routes: { checkouts: { body: FRESH } },
+        onFetch: (_entry, fake) => {
+          const row = fake.docs("ticket-orders")[0];
+          if (row) {
+            row.state = state;
+          }
+        },
+      });
+
+      const failure = await resume(ctx).then(
+        () => null,
+        (error: { code: string }) => error.code
+      );
+
+      expect(failure).toBe(code);
+      expect(payload.docs("ticket-orders")[0]).toMatchObject({
+        state,
+        checkoutUrl: code
+          ? "https://pay.test/ref-1"
+          : "https://pay.test/ref-1-fresh",
+      });
+    });
+  }
+
+  it("waits for a checkout of the same date instead of racing it", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase({ state: "expired" }) } },
+        checkouts: {
+          body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+    // Hold the checkout, and so its lock, while it asks about the old order.
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    const reply = ctx.shows?.fetchImpl;
+    if (!(ctx.shows && reply)) {
+      throw new Error("setup gives every test a Shows config");
+    }
+    ctx.shows.fetchImpl = asFetch(async (input, init) => {
+      if (String(input).includes("/purchases/")) {
+        asked.resolve();
+        await answer.promise;
+      }
+      return reply(String(input), init);
+    });
+
+    const buying = call(eventsRouter.checkout, INPUT, { context: ctx });
+    await asked.promise;
+    const resuming = expectError(resume(ctx));
+    await Bun.sleep(5);
+    expect(postsIn(calls)).toHaveLength(0);
+
+    answer.resolve();
+    expect((await buying).reference).toBe("ref-2");
+    expect((await resuming).code).toBe("BAD_REQUEST");
+    expect(postsIn(calls)).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("expired");
+  });
+
+  it("returns SERVICE_UNAVAILABLE when Shows is unconfigured", async () => {
+    const { ctx } = setup({ shows: null, orders: [lapsedOrder()] });
+
+    expect((await expectError(resume(ctx))).code).toBe("SERVICE_UNAVAILABLE");
   });
 });
 

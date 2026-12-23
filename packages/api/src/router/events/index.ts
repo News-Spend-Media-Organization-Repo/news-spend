@@ -6,7 +6,6 @@ import { withKeyedLock } from "../../lib/keyedLock";
 import { createRateLimitMiddleware } from "../../lib/ratelimit";
 import { cached } from "../../lib/shows/cache";
 import {
-  createCheckout,
   getEvent,
   getInventory,
   getSessions,
@@ -17,26 +16,37 @@ import type { ShowsConfig } from "../../lib/shows/config";
 import { settleFromShows } from "../../lib/shows/settle";
 import type {
   ShowsCheckout,
-  ShowsCheckoutRequest,
   ShowsEvent,
   ShowsInventory,
   ShowsPrice,
   ShowsSession,
 } from "../../lib/shows/types";
 import { pointsFor } from "../../lib/ticketOrders";
+import {
+  findStoredCheckout,
+  findUnansweredOrder,
+  isAmbiguousOutcome,
+  readItems,
+  reapExpiredOrders,
+  renewLink,
+  requestCheckout,
+  resolveBuyer,
+  reuseOrder,
+  saveAccountPhone,
+  savedBookingDetails,
+  type TicketLine,
+  ticketDetails,
+} from "./checkout";
 
 /** v1 sells naira-only, and the list rarely changes enough to need fresher. */
 const LIST_TTL_MS = 5 * 60 * 1000;
 /** Availability moves, but 15 seconds still shields Shows from a retry loop. */
 const INVENTORY_TTL_MS = 15 * 1000;
-/** A pending order is reusable for this long; matches the hosted-link assumption. */
-const ORDER_HOLD_MS = 15 * 60 * 1000;
 /** An order read asks Shows for its state no more often than this. */
 const ORDER_REFRESH_MS = 30 * 1000;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
 const CURRENCY = "NGN";
-const NAME_PARTS = /\s+/;
 
 const NOT_FOUND_MESSAGE = "Event not found";
 const ORDER_NOT_FOUND_MESSAGE = "Order not found";
@@ -45,6 +55,8 @@ const TOO_MANY_MESSAGE = "Too many requests";
 const INSUFFICIENT_STOCK_MESSAGE = "Those tickets are no longer available";
 const PHONE_REQUIRED_MESSAGE =
   "Add a phone number to your account to buy tickets.";
+const NAME_REQUIRED_MESSAGE = "Add your first and last name to buy tickets.";
+const ORDER_CLOSED_MESSAGE = "This order can no longer be continued.";
 /** Fixed copy: a Shows message may echo the URL or the buyer's input. */
 const UNAVAILABLE_MESSAGE = "Ticketing is temporarily unavailable";
 
@@ -127,6 +139,14 @@ const checkoutInput = z.object({
       (lines) => new Set(lines.map((line) => line.type)).size === lines.length,
       { message: "A ticket type may appear only once" }
     ),
+  // Only what the account is missing. Checked in the handler, so the buyer is
+  // told which detail to fix.
+  booking: z
+    .object({
+      name: z.string().max(500).optional(),
+      phone: z.string().max(100).optional(),
+    })
+    .optional(),
 });
 
 const orderInput = z.object({ reference: z.string().trim().min(1).max(200) });
@@ -232,254 +252,25 @@ const ORDER_STATES: readonly string[] = [
   "failed",
 ];
 
-type TicketLine = { type: string; quantity: number };
-type StoredItem = TicketLine & { unitPriceMinor: number };
-type Buyer = { name: string; email: string; phone?: string };
-
 function isOrderState(value: unknown): value is OrderState {
   return typeof value === "string" && ORDER_STATES.includes(value);
 }
 
-function buyerFor(user: {
-  name?: string | null;
-  email?: string | null;
-  phone?: string | null;
-}): Buyer {
-  return {
-    name: user.name ?? "",
-    email: user.email ?? "",
-    ...(user.phone ? { phone: user.phone } : {}),
-  };
-}
-
-/** `items` is a json column, so read it defensively rather than trusting it. */
-function readItems(value: TicketOrder["items"]): StoredItem[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  const items: StoredItem[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "object" || entry === null) {
-      continue;
-    }
-    const { type, quantity, unitPriceMinor } = entry as {
-      type?: unknown;
-      quantity?: unknown;
-      unitPriceMinor?: unknown;
-    };
-    if (typeof type !== "string" || typeof quantity !== "number") {
-      continue;
-    }
-    items.push({
-      type,
-      quantity,
-      unitPriceMinor: typeof unitPriceMinor === "number" ? unitPriceMinor : 0,
-    });
-  }
-  return items;
-}
-
-function selectionKey(items: TicketLine[]): string {
-  return JSON.stringify(
-    [...items]
-      .sort((left, right) => left.type.localeCompare(right.type))
-      .map(({ type, quantity }) => ({ type, quantity }))
-  );
-}
-
-/** Built from the stored row so a replay sends byte-for-byte the same body. */
-function checkoutRequest(order: {
-  userId: string;
-  eventId: string | null | undefined;
-  sessionId: string | null | undefined;
-  sessionRevision: string | null | undefined;
-  items: TicketLine[];
-  buyer: Buyer;
-  origin: string;
-  returnUrl: string;
-}): ShowsCheckoutRequest {
-  const [firstName = "", ...rest] = order.buyer.name.trim().split(NAME_PARTS);
-
-  return {
-    origin: order.origin,
-    return_url: order.returnUrl,
-    customer: {
-      reference: order.userId,
-      first_name: firstName,
-      last_name: rest.join(" "),
-      email: order.buyer.email,
-      ...(order.buyer.phone ? { phone: order.buyer.phone } : {}),
-    },
-    items: order.items.map((item) => ({
-      event: order.eventId ?? "",
-      inventory: item.type,
-      kind: "ticket" as const,
-      quantity: item.quantity,
-      seats: [],
-      session: order.sessionId ?? "",
-      session_revision: Number(order.sessionRevision),
-    })),
-  };
-}
-
-/** `user` is a depth-0 relationship, but a populated row would still name it. */
-function userIdOf(order: TicketOrder): string {
-  return typeof order.user === "string" ? order.user : (order.user?.id ?? "");
-}
-
 /**
- * Ask Shows for the row's checkout, retrying an unknown outcome once with the
- * same key and body.
+ * The app-facing checkout: the stored fields plus the URL the app watches.
+ * `reused` means the buyer already had this order, so nothing new was started.
  */
-async function requestCheckout(
+function checkoutOutput(
   config: ShowsConfig,
-  order: TicketOrder
-): Promise<ShowsCheckout> {
-  const request = checkoutRequest({
-    userId: userIdOf(order),
-    eventId: order.eventId,
-    sessionId: order.sessionId,
-    sessionRevision: order.sessionRevision,
-    items: readItems(order.items),
-    buyer: buyerFor(order.buyer ?? {}),
-    origin: config.origin,
-    returnUrl: config.returnUrl,
-  });
-
-  try {
-    return await createCheckout(config, request, order.idempotencyKey);
-  } catch (error) {
-    if (!isUnknownOutcome(error)) {
-      throw error;
-    }
-    // The same key and body make the second call the same checkout.
-    return createCheckout(config, request, order.idempotencyKey);
-  }
+  checkout: ShowsCheckout,
+  reused: boolean
+) {
+  return { ...checkout, returnUrl: config.returnUrl, reused };
 }
 
-/** A checkout the buyer can still open, without asking Shows again. */
-function storedCheckout(order: TicketOrder, now: number): ShowsCheckout | null {
-  if (!(order.reference && order.checkoutUrl && order.checkoutExpiresAt)) {
-    return null;
-  }
-  const expires = Date.parse(order.checkoutExpiresAt);
-  if (!Number.isFinite(expires) || expires <= now) {
-    return null;
-  }
-  return {
-    reference: order.reference,
-    checkoutUrl: order.checkoutUrl,
-    expiresAt: order.checkoutExpiresAt,
-  };
-}
-
-/** The app-facing checkout: the stored fields plus the URL the app watches. */
-function checkoutOutput(config: ShowsConfig, checkout: ShowsCheckout) {
-  return { ...checkout, returnUrl: config.returnUrl };
-}
-
-/** Whether a pending row is past the hold window or its checkout expiry. */
-function isStale(order: TicketOrder, now: number): boolean {
-  const created = Date.parse(order.createdAt);
-  const expires = order.checkoutExpiresAt
-    ? Date.parse(order.checkoutExpiresAt)
-    : null;
-
-  return (
-    !Number.isFinite(created) ||
-    now - created >= ORDER_HOLD_MS ||
-    (expires !== null && Number.isFinite(expires) && expires <= now)
-  );
-}
-
-/**
- * The stored checkout for this selection, if any, so a live URL is returned
- * even when Shows cannot be reached. The in-lock check stays authoritative.
- */
-async function findStoredCheckout(
-  payload: Context["payload"],
-  userId: string,
-  eventId: string,
-  sessionId: string,
-  selection: TicketLine[],
-  now: number
-): Promise<ShowsCheckout | null> {
-  const found = await payload.find({
-    collection: "ticket-orders",
-    where: {
-      and: [
-        { user: { equals: userId } },
-        { eventId: { equals: eventId } },
-        { sessionId: { equals: sessionId } },
-        { state: { equals: "pending" } },
-        { checkoutUrl: { exists: true } },
-      ],
-    },
-    sort: "-createdAt",
-    limit: 20,
-    depth: 0,
-  });
-
-  const key = selectionKey(selection);
-  for (const order of found.docs) {
-    if (isStale(order, now)) {
-      continue;
-    }
-    if (selectionKey(readItems(order.items)) !== key) {
-      continue;
-    }
-    const checkout = storedCheckout(order, now);
-    if (checkout) {
-      return checkout;
-    }
-  }
-
-  return null;
-}
-
-/**
- * Expire pending rows for this user and session that can no longer be paid,
- * returning the ones still live.
- */
-async function reapExpiredOrders(
-  payload: Context["payload"],
-  userId: string,
-  sessionId: string,
-  now: number
-): Promise<TicketOrder[]> {
-  const found = await payload.find({
-    collection: "ticket-orders",
-    where: {
-      and: [
-        { user: { equals: userId } },
-        { sessionId: { equals: sessionId } },
-        { state: { equals: "pending" } },
-      ],
-    },
-    sort: "-createdAt",
-    limit: 50,
-    depth: 0,
-  });
-
-  const live: TicketOrder[] = [];
-  for (const order of found.docs) {
-    if (isStale(order, now)) {
-      // Conditional: a payment that landed since the read must not be
-      // overwritten by this expiry.
-      await payload.update({
-        collection: "ticket-orders",
-        where: {
-          and: [{ id: { equals: order.id } }, { state: { equals: "pending" } }],
-        },
-        data: { state: "expired" },
-      });
-    } else {
-      live.push(order);
-    }
-  }
-
-  return live;
+/** Held by everything that starts or renews this buyer's checkout for a date. */
+function checkoutLock(userId: string, sessionId: string): string {
+  return `checkout:${userId}:${sessionId}`;
 }
 
 function mapOrder(order: TicketOrder) {
@@ -503,6 +294,23 @@ function mapOrder(order: TicketOrder) {
     createdAt: order.createdAt,
     resumeCheckout: resumableCheckout(order, Date.now()),
   };
+}
+
+/** One order by reference, only when it belongs to this buyer. */
+async function findOwnOrder(
+  payload: Context["payload"],
+  userId: string,
+  reference: string
+): Promise<TicketOrder | null> {
+  const { docs } = await payload.find({
+    collection: "ticket-orders",
+    where: {
+      and: [{ reference: { equals: reference } }, { user: { equals: userId } }],
+    },
+    limit: 1,
+    depth: 0,
+  });
+  return docs[0] ?? null;
 }
 
 /**
@@ -560,21 +368,6 @@ function priceSelection(
   }
 
   return { tiers, amountMinor };
-}
-
-function isUnknownOutcome(error: unknown): boolean {
-  return (
-    error instanceof ShowsApiError && error.code === "product_outcome_unknown"
-  );
-}
-
-/** A 5xx, timeout, or unknown outcome may have created a checkout upstream. */
-function isAmbiguousOutcome(error: unknown): boolean {
-  return (
-    isUnknownOutcome(error) ||
-    (error instanceof ShowsApiError &&
-      (error.status === 0 || error.status >= 500))
-  );
 }
 
 function showsErrorFor(
@@ -719,148 +512,221 @@ const checkout = protectedNoGuestProcedure
       .map((ticket) => ({ type: ticket.type, quantity: ticket.quantity }))
       .sort((left, right) => left.type.localeCompare(right.type));
 
-    const early = await findStoredCheckout(
-      context.payload,
-      context.user.id,
-      input.eventId,
-      input.sessionId,
+    const userId = context.user.id;
+    const choice = {
+      userId,
+      eventId: input.eventId,
+      sessionId: input.sessionId,
+      sessionRevision: input.sessionRevision,
       selection,
-      Date.now()
-    );
+    };
+
+    const early = await findStoredCheckout(context.payload, choice, Date.now());
     if (early) {
-      return checkoutOutput(config, early);
+      return checkoutOutput(config, early, true);
     }
 
-    // Shows rejects a checkout without a phone; say so before any Shows call
+    // Shows rejects a checkout without these; say so before any Shows call
     // rather than inventing a placeholder the buyer does not own.
-    if (!context.user.phone?.trim()) {
+    const resolved = await resolveBuyer(
+      context.payload,
+      context.user,
+      input.booking
+    );
+    if (resolved === "phone") {
       throw errors.BAD_REQUEST({ message: PHONE_REQUIRED_MESSAGE });
     }
-
-    const [available, event, sessions] = await withShowsErrors(
-      () =>
-        Promise.all([
-          getInventory(
-            config,
-            input.eventId,
-            input.sessionId,
-            input.sessionRevision
-          ),
-          getEvent(config, input.eventId),
-          getSessions(config, input.eventId),
-        ]),
-      errors
-    );
-
-    const session = sessions.items.find(
-      (candidate) => candidate.reference === input.sessionId
-    );
-    if (!session) {
-      throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
+    if (resolved === "name") {
+      throw errors.BAD_REQUEST({ message: NAME_REQUIRED_MESSAGE });
+    }
+    const { buyer, newPhone } = resolved;
+    if (newPhone) {
+      await saveAccountPhone(context.payload, userId, buyer.phone);
     }
 
-    const inventory = mapInventory(available, input.eventId);
-    if (!isNaira(inventory.currency)) {
-      throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
-    }
+    return withKeyedLock(checkoutLock(userId, input.sessionId), async () => {
+      // shortcut: the keyed lock is per process, so two instances can still
+      // both insert — upgrade to a partial unique index if that shows up in
+      // production.
+      const now = Date.now();
+      const pending = await reapExpiredOrders(
+        context.payload,
+        userId,
+        input.sessionId,
+        now
+      );
 
-    const priced = priceSelection(inventory, selection);
-    if (!priced) {
-      throw errors.INSUFFICIENT_STOCK({
-        message: INSUFFICIENT_STOCK_MESSAGE,
+      // Before stock and dates are checked: the buyer's own order may be what
+      // is holding the last tickets.
+      const reused = await withShowsErrors(
+        () => reuseOrder(context.payload, config, pending, choice, now),
+        errors
+      );
+      if (reused) {
+        return checkoutOutput(config, reused, true);
+      }
+
+      const [available, event, sessions] = await withShowsErrors(
+        () =>
+          Promise.all([
+            getInventory(
+              config,
+              input.eventId,
+              input.sessionId,
+              input.sessionRevision
+            ),
+            getEvent(config, input.eventId),
+            getSessions(config, input.eventId),
+          ]),
+        errors
+      );
+
+      const session = sessions.items.find(
+        (candidate) => candidate.reference === input.sessionId
+      );
+      if (!session) {
+        throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
+      }
+
+      const inventory = mapInventory(available, input.eventId);
+      if (!isNaira(inventory.currency)) {
+        throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
+      }
+
+      const priced = priceSelection(inventory, selection);
+      if (!priced) {
+        throw errors.INSUFFICIENT_STOCK({
+          message: INSUFFICIENT_STOCK_MESSAGE,
+        });
+      }
+      const { tiers, amountMinor } = priced;
+
+      const order =
+        findUnansweredOrder(pending, choice) ??
+        (await context.payload.create({
+          collection: "ticket-orders",
+          data: {
+            user: userId,
+            clientRef: crypto.randomUUID(),
+            idempotencyKey: crypto.randomUUID(),
+            state: "pending",
+            eventId: input.eventId,
+            ...ticketDetails(event, session),
+            sessionId: input.sessionId,
+            sessionRevision: input.sessionRevision,
+            sessionAt: session.starts_at,
+            items: selection.map((line) => ({
+              type: line.type,
+              name: tiers.get(line.type)?.name ?? null,
+              quantity: line.quantity,
+              // ShowsCheckout carries no amount, so the row records the shelf
+              // price until the purchase itself confirms what was charged.
+              unitPriceMinor: tiers.get(line.type)?.priceMinor ?? 0,
+            })),
+            amountMinor,
+            currency: CURRENCY,
+            buyer,
+          },
+        }));
+
+      let shown: ShowsCheckout;
+      try {
+        shown = await requestCheckout(config, order);
+      } catch (error) {
+        // This row has no reference yet. A 4xx means no checkout exists
+        // upstream; anything else may have made one, so the row stays pending
+        // for a replay with the same key.
+        if (!isAmbiguousOutcome(error)) {
+          await context.payload.update({
+            collection: "ticket-orders",
+            id: order.id,
+            data: { state: "failed" },
+          });
+        }
+        if (
+          error instanceof ShowsApiError &&
+          error.code === "insufficient_stock"
+        ) {
+          throw errors.INSUFFICIENT_STOCK({
+            message: INSUFFICIENT_STOCK_MESSAGE,
+          });
+        }
+        throwShowsError(error, errors);
+      }
+
+      await context.payload.update({
+        collection: "ticket-orders",
+        id: order.id,
+        data: {
+          reference: shown.reference,
+          amountMinor: order.amountMinor ?? amountMinor,
+          currency: order.currency ?? CURRENCY,
+          checkoutUrl: shown.checkoutUrl,
+          checkoutExpiresAt: shown.expiresAt,
+        },
       });
+
+      return checkoutOutput(config, shown, false);
+    });
+  });
+
+/** Which booking details the app still has to ask this buyer for. */
+const bookingDetails = protectedNoGuestProcedure
+  .use(orderRateLimit)
+  .handler(async ({ context }) => {
+    const { email, name, phone } = await savedBookingDetails(
+      context.payload,
+      context.user
+    );
+    return {
+      email,
+      name,
+      needsName: name === null,
+      needsPhone: phone === null,
+    };
+  });
+
+/** A fresh Shows link for the buyer's own order. Never starts another order. */
+const resume = protectedNoGuestProcedure
+  .use(checkoutRateLimit)
+  .errors(eventsErrors)
+  .input(orderInput)
+  .handler(async ({ input, context, errors }) => {
+    const config = context.shows;
+    if (!config) {
+      throw errors.SERVICE_UNAVAILABLE({ message: UNAVAILABLE_MESSAGE });
     }
-    const { tiers, amountMinor } = priced;
+
+    const found = await findOwnOrder(
+      context.payload,
+      context.user.id,
+      input.reference
+    );
+    if (!found) {
+      throw errors.NOT_FOUND({ message: ORDER_NOT_FOUND_MESSAGE });
+    }
 
     return withKeyedLock(
-      `checkout:${context.user.id}:${input.sessionId}`,
+      checkoutLock(context.user.id, found.sessionId ?? ""),
       async () => {
-        // shortcut: the keyed lock is per process, so two instances can still
-        // both insert — upgrade to a partial unique index if that shows up in
-        // production.
-        const now = Date.now();
-        const live = await reapExpiredOrders(
+        // Read again: a checkout that held the lock may have closed it.
+        const row = await findOwnOrder(
           context.payload,
           context.user.id,
-          input.sessionId,
-          now
+          input.reference
         );
-        const reusable = live.find(
-          (order) =>
-            selectionKey(readItems(order.items)) === selectionKey(selection)
-        );
-
-        const order =
-          reusable ??
-          (await context.payload.create({
-            collection: "ticket-orders",
-            data: {
-              user: context.user.id,
-              clientRef: crypto.randomUUID(),
-              idempotencyKey: crypto.randomUUID(),
-              state: "pending",
-              eventId: input.eventId,
-              eventName: event.name,
-              sessionId: input.sessionId,
-              sessionRevision: input.sessionRevision,
-              sessionAt: session.starts_at,
-              items: selection.map((line) => ({
-                type: line.type,
-                quantity: line.quantity,
-                // ShowsCheckout carries no amount, so the row records the shelf
-                // price until the purchase itself confirms what was charged.
-                unitPriceMinor: tiers.get(line.type)?.priceMinor ?? 0,
-              })),
-              amountMinor,
-              currency: CURRENCY,
-              buyer: buyerFor(context.user),
-            },
-          }));
-
-        // A live checkout is reused as-is; replaying it would mint another
-        // hosted link.
-        const stored = storedCheckout(order, now);
-        if (stored) {
-          return checkoutOutput(config, stored);
+        if (row?.state !== "pending" && row?.state !== "paid") {
+          throw errors.BAD_REQUEST({ message: ORDER_CLOSED_MESSAGE });
         }
 
-        let shown: ShowsCheckout;
-        try {
-          shown = await requestCheckout(config, order);
-        } catch (error) {
-          // A 4xx means no checkout exists upstream; anything else may have
-          // made one, so the row stays pending for a replay with the same key.
-          if (!isAmbiguousOutcome(error)) {
-            await context.payload.update({
-              collection: "ticket-orders",
-              id: order.id,
-              data: { state: "failed" },
-            });
-          }
-          if (
-            error instanceof ShowsApiError &&
-            error.code === "insufficient_stock"
-          ) {
-            throw errors.INSUFFICIENT_STOCK({
-              message: INSUFFICIENT_STOCK_MESSAGE,
-            });
-          }
-          throwShowsError(error, errors);
+        const link = await withShowsErrors(
+          () => renewLink(context.payload, config, row),
+          errors
+        );
+        if (!link) {
+          throw errors.BAD_REQUEST({ message: ORDER_CLOSED_MESSAGE });
         }
-
-        await context.payload.update({
-          collection: "ticket-orders",
-          id: order.id,
-          data: {
-            reference: shown.reference,
-            amountMinor: order.amountMinor ?? amountMinor,
-            currency: order.currency ?? CURRENCY,
-            checkoutUrl: shown.checkoutUrl,
-            checkoutExpiresAt: shown.expiresAt,
-          },
-        });
-
-        return checkoutOutput(config, shown);
+        return link;
       }
     );
   });
@@ -875,19 +741,11 @@ const order = protectedNoGuestProcedure
       throw errors.SERVICE_UNAVAILABLE({ message: UNAVAILABLE_MESSAGE });
     }
 
-    const found = await context.payload.find({
-      collection: "ticket-orders",
-      where: {
-        and: [
-          { reference: { equals: input.reference } },
-          { user: { equals: context.user.id } },
-        ],
-      },
-      limit: 1,
-      depth: 0,
-    });
-
-    const row = found.docs[0];
+    const row = await findOwnOrder(
+      context.payload,
+      context.user.id,
+      input.reference
+    );
     if (!row) {
       throw errors.NOT_FOUND({ message: ORDER_NOT_FOUND_MESSAGE });
     }
@@ -927,6 +785,8 @@ export const eventsRouter = {
   list,
   get,
   inventory,
+  bookingDetails,
   checkout,
+  resume,
   order,
 };
