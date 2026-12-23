@@ -189,6 +189,10 @@ jest.mock("#/state/auth", () => ({ authState: {} }));
 jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 
+jest.mock("expo-linking", () => ({
+  createURL: (path: string) => `news-spend://${path}`,
+}));
+
 jest.mock("expo-web-browser", () => ({
   openAuthSessionAsync: (...args: unknown[]) => mockOpenAuth(...args),
   openBrowserAsync: (...args: unknown[]) => mockOpenBrowser(...args),
@@ -270,7 +274,6 @@ describe("OrderScreen", () => {
   });
 
   it("lets a buyer who closed checkout early continue it", async () => {
-    mockOpenBrowser.mockResolvedValue({ type: "dismiss" });
     mockOrder = order({
       resumeCheckout: {
         url: "https://shows.test/checkout/1",
@@ -283,8 +286,9 @@ describe("OrderScreen", () => {
     expect(screen.getByText("Waiting for Shows")).toBeTruthy();
     await fireEvent.press(screen.getByText("Continue checkout"));
     await waitFor(() =>
-      expect(mockOpenBrowser).toHaveBeenCalledWith(
-        "https://shows.test/checkout/1"
+      expect(mockOpenAuth).toHaveBeenCalledWith(
+        "https://shows.test/checkout/1",
+        "news-spend://"
       )
     );
     // The return is only a signal: the order is read again.
@@ -499,7 +503,7 @@ describe("EventDetail checkout", () => {
     expect(mockOpenAuth).not.toHaveBeenCalled();
   });
 
-  it("opens checkout with the return URL the server returned and shows the order", async () => {
+  it("closes checkout on the app's own link and shows the order", async () => {
     await render(<EventDetailScreen />);
 
     await fireEvent.press(screen.getByText("Regular"));
@@ -512,8 +516,7 @@ describe("EventDetail checkout", () => {
     );
     expect(mockOpenAuth).toHaveBeenCalledWith(
       "https://shows.test/checkout/1",
-      CHECKOUT_RETURN_URL,
-      { preferUniversalLinks: true }
+      "news-spend://"
     );
   });
 

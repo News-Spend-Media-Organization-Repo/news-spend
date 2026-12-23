@@ -6,7 +6,6 @@ import {
 } from "@react-navigation/native";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns/format";
-import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useEffect } from "react";
 import { ActivityIndicator, Platform, ScrollView, View } from "react-native";
 import { ScreenHeader } from "#/components";
@@ -23,6 +22,7 @@ import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { useTabBarHeight } from "#/state/route-state";
 import { toInstant } from "#/utils/toInstant";
 import { formatNaira } from "./EventRow";
+import { openCheckout } from "./openCheckout";
 
 /** The order is read every five seconds while Shows is still confirming it. */
 const POLL_MS = 5000;
@@ -362,7 +362,7 @@ export function OrderScreen() {
         onResume={async (url) => {
           // Shows resumes the same purchase; the return is only a signal, so
           // the order is read again rather than trusted.
-          await WebBrowser.openBrowserAsync(url);
+          await openCheckout(url);
           refetch();
         }}
         order={order}

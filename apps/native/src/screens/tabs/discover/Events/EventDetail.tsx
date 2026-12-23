@@ -7,7 +7,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { format } from "date-fns/format";
-import * as WebBrowser from "expo-web-browser";
 import { Skeleton } from "heroui-native/skeleton";
 import { useState } from "react";
 import {
@@ -30,6 +29,7 @@ import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
 import { toInstant } from "#/utils/toInstant";
 import { listedEvent, usePrefetchSessionInventory } from "./eventCache";
+import { openCheckout } from "./openCheckout";
 import {
   formatPrice,
   type TicketChoice,
@@ -106,15 +106,9 @@ function useEventCheckout({
         sessionRevision: session.revision,
         tickets: [{ type: choice.tierId, quantity: choice.quantity }],
       });
-      await WebBrowser.openAuthSessionAsync(
-        checkout.checkoutUrl,
-        checkout.returnUrl,
-        // Without this Expo treats the https callback as a custom scheme,
-        // which can never match the server's universal link.
-        { preferUniversalLinks: true }
-      );
-      // Shows returns to the static return link, so the session's own outcome
-      // says nothing about the order: the order screen reports what happened.
+      await openCheckout(checkout.checkoutUrl);
+      // The session's own outcome says nothing about the order: the order
+      // screen reports what happened.
       if (!checkout.reference) {
         setNotice("Checkout closed. You can try again whenever you're ready.");
         return;
