@@ -4,6 +4,7 @@ import { errorLabel } from "../errorLabel";
 import {
   type ApplyOrderResult,
   applyOrderState,
+  type OnOrderPaid,
   recordPendingOrder,
   type TicketOrderState,
 } from "../ticketOrders";
@@ -138,7 +139,8 @@ async function applyReport(
   payload: BasePayload,
   purchaseRef: string,
   { purchase, order, state }: ShowsReport,
-  secondRead: boolean
+  secondRead: boolean,
+  onPaid?: OnOrderPaid
 ): Promise<ApplyOrderResult> {
   if (state === "pending") {
     const recorded = await recordPendingOrder(payload, {
@@ -156,7 +158,7 @@ async function applyReport(
   }
 
   const refundedMinor = order?.refundedMinor ?? 0;
-  return await applyOrderState(payload, {
+  const input = {
     reference: purchaseRef,
     state,
     ...(secondRead ? { cancellationConfirmed: true as const } : {}),
@@ -173,19 +175,21 @@ async function applyReport(
           refundId: `reconcile:${purchaseRef}:${refundedMinor}`,
         }
       : {}),
-  });
+  };
+  return await applyOrderState(payload, input, onPaid);
 }
 
 export async function settleFromShows(
   payload: BasePayload,
   config: ShowsConfig,
-  purchaseRef: string
+  purchaseRef: string,
+  onPaid?: OnOrderPaid
 ): Promise<ShowsSettleResult> {
   const first = await readReport(config, purchaseRef);
   if (!first) {
     return "failed";
   }
-  const result = await applyReport(payload, purchaseRef, first, false);
+  const result = await applyReport(payload, purchaseRef, first, false, onPaid);
   if (result !== "unconfirmed") {
     return result;
   }
@@ -196,6 +200,12 @@ export async function settleFromShows(
   if (!second) {
     return "failed";
   }
-  const confirmed = await applyReport(payload, purchaseRef, second, true);
+  const confirmed = await applyReport(
+    payload,
+    purchaseRef,
+    second,
+    true,
+    onPaid
+  );
   return confirmed === "unconfirmed" ? "failed" : confirmed;
 }

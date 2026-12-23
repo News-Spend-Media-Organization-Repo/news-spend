@@ -7,6 +7,7 @@ import type { ShowsConfig } from "../lib/shows/config";
 import { showsConfigFromEnv } from "../lib/shows/config";
 import { settleFromShows } from "../lib/shows/settle";
 import { RECHECK_WINDOW_MS } from "../lib/ticketOrders";
+import { notifyTicketPaid } from "../lib/ticketPaidNotice";
 
 /**
  * Reconcile orders a webhook missed.
@@ -160,7 +161,10 @@ async function reconcileRow(
 
   // Captured before the write: settle may move the row on.
   const previousState = row.state;
-  const outcome = await settleFromShows(payload, shows, reference);
+  const outcome = await settleFromShows(payload, shows, reference, (order) => {
+    // Not awaited: the next row must not wait on a push.
+    notifyTicketPaid(payload, order);
+  });
   if (outcome === "failed") {
     return "failed";
   }

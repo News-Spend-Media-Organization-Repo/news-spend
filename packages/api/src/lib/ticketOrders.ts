@@ -66,6 +66,12 @@ export type PendingOrderInput = {
   orderReference: string | null;
 };
 
+/**
+ * Called once when an order that was waiting is stored as paid. It runs inside
+ * the order lock, so it must not be awaited or do slow work.
+ */
+export type OnOrderPaid = (order: TicketOrder) => void;
+
 export type TicketOrderWithRefund = TicketOrder & { refundId?: string };
 
 export type ReportedOrderState = TicketOrderState | "pending";
@@ -754,13 +760,30 @@ function refuseStaleAnswer(
   return null;
 }
 
+/** Read under the lock, so of two settlers only one sees the order waiting. */
+function reportPaid(
+  before: TicketOrder["state"],
+  order: TicketOrder,
+  onPaid?: OnOrderPaid
+): void {
+  if (
+    (before === "pending" || before === "expired") &&
+    order.state === "paid"
+  ) {
+    onPaid?.(order);
+  }
+}
+
 /** All decisions for one row; kept apart so the lock body stays readable. */
 async function applyRow(
   payload: BasePayload,
   row: TicketOrder,
   input: OrderStateInput,
-  refundAggregate: boolean
+  refundAggregate: boolean,
+  onPaid?: OnOrderPaid
 ): Promise<Exclude<ApplyOrderResult, "failed">> {
+  // Taken before any write, so the transition is judged on what was read.
+  const previousState = row.state;
   const storedVersion = refundAggregate ? row.refundVersion : row.orderVersion;
   if (
     !refundAggregate &&
@@ -827,6 +850,7 @@ async function applyRow(
       data: orderPatch(row, input, refundAggregate, nextState, nextRefunded),
     })
   );
+  reportPaid(previousState, { ...order, state: nextState }, onPaid);
   return "applied";
 }
 
@@ -842,7 +866,8 @@ async function applyRow(
  */
 export async function applyOrderState(
   payload: BasePayload,
-  input: OrderStateInput
+  input: OrderStateInput,
+  onPaid?: OnOrderPaid
 ): Promise<ApplyOrderResult> {
   // Only a refund aggregate is not version-gated: each refund starts at
   // version 1. A paid transition that carries a refund total is still ordered.
@@ -860,6 +885,6 @@ export async function applyOrderState(
     if (!row) {
       return "failed";
     }
-    return await applyRow(payload, row, clean, refundAggregate);
+    return await applyRow(payload, row, clean, refundAggregate, onPaid);
   });
 }

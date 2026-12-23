@@ -9,6 +9,7 @@ import {
   applyOrderState,
   stampUnpaidEventCancelled,
 } from "../../lib/ticketOrders";
+import { notifyTicketPaid } from "../../lib/ticketPaidNotice";
 
 /** A webhook envelope is small; anything larger is not a Shows event. */
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -103,7 +104,10 @@ async function settlePurchase(
     return "failed";
   }
 
-  return await settleFromShows(payload, shows, purchase);
+  return await settleFromShows(payload, shows, purchase, (order) => {
+    // Not awaited: Shows allows 10 seconds for the answer.
+    notifyTicketPaid(payload, order);
+  });
 }
 
 async function applyExpiry(
