@@ -46,7 +46,16 @@ export type OrderStateInput = {
   refundId?: string;
   /** The event itself was called off, rather than Shows cancelling the order. */
   eventCancelled?: true;
+  /** Shows was asked again after the row was seen paid, and still said so. */
+  cancellationConfirmed?: true;
 };
+
+/**
+ * `unconfirmed` means Shows' "cancelled" met a paid row and nothing was
+ * written: the answer may be older than the payment. Read Shows again and
+ * apply that with `cancellationConfirmed`.
+ */
+export type ApplyOrderResult = "applied" | "ignored" | "failed" | "unconfirmed";
 
 export type PendingOrderInput = {
   reference: string;
@@ -582,24 +591,37 @@ export async function stampUnpaidEventCancelled(
   );
 }
 
+/**
+ * Whether Shows' answer may be older than the payment now on the row. The lock
+ * covers the write, not the Shows read or row check before it.
+ */
+function refuseStaleAnswer(
+  row: TicketOrder,
+  input: OrderStateInput
+): "ignored" | "unconfirmed" | null {
+  // Only an unpaid order can expire.
+  if (input.state === "expired") {
+    return row.state === "pending" || row.state === "expired"
+      ? null
+      : "ignored";
+  }
+  // A paid order really can be cancelled, so the caller has to ask again.
+  // Cancelling the event is not a read and needs no second opinion.
+  if (input.state === "cancelled" && row.state === "paid") {
+    return input.eventCancelled || input.cancellationConfirmed
+      ? null
+      : "unconfirmed";
+  }
+  return null;
+}
+
 /** All decisions for one row; kept apart so the lock body stays readable. */
 async function applyRow(
   payload: BasePayload,
   row: TicketOrder,
   input: OrderStateInput,
   refundAggregate: boolean
-): Promise<"applied" | "ignored"> {
-  // The lock covers this write, not the Shows read or row check before it, so
-  // an "expired" answer can be older than the payment now on the row. Only an
-  // unpaid order can expire.
-  if (
-    input.state === "expired" &&
-    row.state !== "pending" &&
-    row.state !== "expired"
-  ) {
-    return "ignored";
-  }
-
+): Promise<Exclude<ApplyOrderResult, "failed">> {
   const storedVersion = refundAggregate ? row.refundVersion : row.orderVersion;
   if (
     !refundAggregate &&
@@ -608,6 +630,11 @@ async function applyRow(
     !isNewer(input.orderVersion, storedVersion)
   ) {
     return "ignored";
+  }
+
+  const refusal = refuseStaleAnswer(row, input);
+  if (refusal) {
+    return refusal;
   }
 
   // The signed order amount beats the shelf price the row was created with.
@@ -675,7 +702,7 @@ async function applyRow(
 export async function applyOrderState(
   payload: BasePayload,
   input: OrderStateInput
-): Promise<"applied" | "ignored" | "failed"> {
+): Promise<ApplyOrderResult> {
   // Only a refund aggregate is not version-gated: each refund starts at
   // version 1. A paid transition that carries a refund total is still ordered.
   const refundAggregate = input.state === "refunded";

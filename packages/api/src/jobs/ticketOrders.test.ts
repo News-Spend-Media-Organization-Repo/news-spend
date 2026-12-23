@@ -654,4 +654,33 @@ describe("reconcileTicketOrders", () => {
     expect(reads).toHaveLength(4);
     expect(reads[0]).toBe("paid-0");
   });
+
+  it("does not unpay a recovered order on one cancelled read", async () => {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [order({ state: "paid" })] },
+    });
+    let orderReads = 0;
+    const config = shows({ ref_1: PAID_PURCHASE });
+    const answer = config.fetchImpl as typeof fetch;
+    config.fetchImpl = ((...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).includes("/orders/")) {
+        orderReads += 1;
+        if (orderReads === 1) {
+          return Promise.resolve(
+            Response.json(paidOrder({ payment_state: "cancelled" }))
+          );
+        }
+      }
+      return answer(...args);
+    }) as typeof fetch;
+
+    await reconcileTicketOrders(payload as never, { now: NOW, shows: config });
+
+    expect(orderReads).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+    });
+    expect(payload.docs("activities")).toHaveLength(1);
+  });
 });

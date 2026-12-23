@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
 import { createHmac } from "node:crypto";
 
 import type { ShowsConfig } from "../../lib/shows/config";
@@ -1104,5 +1111,47 @@ describe("applyEvent", () => {
       pointsReversed: 250,
       eventCancelledAt: cancelledAt,
     });
+  });
+
+  it("answers inside Shows' 10 seconds even when a cancellation needs confirming", async () => {
+    const start = new Date("2026-12-23T12:00:00.000Z");
+    const payload = withRows(eventRow());
+    let elapsed = 0;
+    const { config, calls } = fakeShows({
+      order: {
+        body: {
+          data: {
+            reference: "ord_1",
+            purchase: PURCHASE,
+            payment_state: "cancelled",
+            refund_state: null,
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: "0",
+          },
+        },
+      },
+    });
+    const answer = config.fetchImpl as typeof fetch;
+    config.fetchImpl = ((...args: Parameters<typeof fetch>) => {
+      // Slow, but each read is inside its own five seconds.
+      elapsed += 3000;
+      setSystemTime(new Date(start.getTime() + elapsed));
+      return answer(...args);
+    }) as typeof fetch;
+
+    setSystemTime(start);
+    try {
+      await expect(
+        applyEvent(envelope() as never, payload as never, config)
+      ).resolves.toBe("failed");
+    } finally {
+      setSystemTime();
+    }
+
+    // The fourth read would start at the nine-second deadline.
+    expect(calls).toHaveLength(3);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
   });
 });

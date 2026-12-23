@@ -941,3 +941,178 @@ describe("applyOrderState after an event is cancelled", () => {
     });
   });
 });
+
+describe("settle: a cancelled report", () => {
+  type Read = { order: string } | { purchase: string } | "down";
+
+  /**
+   * A Shows answering one full report per entry: a committed order in that
+   * payment state, or a purchase with no order. `onReport` runs as each starts.
+   */
+  function reports(reads: Read[], onReport?: (index: number) => void) {
+    let started = 0;
+    const purchaseReads = () => started;
+    const config = shows({ state: "confirmed" });
+    config.fetchImpl = ((input: Parameters<typeof fetch>[0]) => {
+      const isOrder = String(input).includes("/orders/");
+      if (!isOrder) {
+        onReport?.(started);
+        started += 1;
+      }
+      const read = reads[started - 1];
+      if (!read) {
+        throw new Error("unexpected extra read");
+      }
+      if (read === "down") {
+        throw new Error("Shows is down");
+      }
+      const data = isOrder
+        ? {
+            reference: "ord_1",
+            purchase: "ref_1",
+            payment_state: "order" in read ? read.order : null,
+            refund_state: null,
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: "0",
+          }
+        : {
+            reference: "ref_1",
+            state: "purchase" in read ? read.purchase : "confirmed",
+            order_reference: "order" in read ? "ord_1" : null,
+          };
+      return Promise.resolve(Response.json({ data }));
+    }) as typeof fetch;
+    return { config, purchaseReads };
+  }
+
+  const AWARD = {
+    id: "activity-1",
+    user: "user-1",
+    action: "eventTicket",
+    point: 250,
+    providerRef: "shows:order:ref_1",
+  };
+
+  function seeded(overrides: Record<string, unknown> = {}) {
+    return createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({ state: "paid", pointsAwarded: 250, ...overrides }),
+        ],
+        activities: [AWARD],
+      },
+    });
+  }
+
+  it.each([
+    ["order", { order: "cancelled" }],
+    ["purchase", { purchase: "cancelled" }],
+  ] as const)("applies a %s cancellation a second read confirms", async (_label, read) => {
+    const payload = seeded();
+    const { config, purchaseReads } = reports([read, read]);
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("applied");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      pointsAwarded: 250,
+    });
+  });
+
+  it("keeps a paid row paid when the second read says paid", async () => {
+    const payload = seeded();
+    const { config, purchaseReads } = reports([
+      { order: "cancelled" },
+      { order: "confirmed" },
+    ]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+      pointsReversed: 0,
+    });
+    expect(payload.docs("activities")).toEqual([AWARD]);
+  });
+
+  it.each([
+    "awaiting_payment",
+    "expired",
+  ])('keeps a paid row paid when the second read says "%s"', async (state) => {
+    const payload = seeded();
+    const { config } = reports([{ order: "cancelled" }, { order: state }]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("leaves the row alone and asks for a retry when the second read fails", async () => {
+    const payload = seeded();
+    const before = { ...payload.docs("ticket-orders")[0] };
+    const { config } = reports([{ order: "cancelled" }, "down"]);
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("failed");
+
+    expect(payload.docs("ticket-orders")[0]).toEqual(before);
+  });
+
+  it("confirms again when the payment landed during the first read", async () => {
+    const payload = seeded({ state: "pending", pointsAwarded: 0 });
+    const { config, purchaseReads } = reports(
+      [{ order: "cancelled" }, { order: "confirmed" }],
+      () => {
+        Object.assign(payload.docs("ticket-orders")[0] ?? {}, {
+          state: "paid",
+          pointsAwarded: 250,
+        });
+      }
+    );
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("confirms again when the payment lands while this write waits its turn", async () => {
+    const payload = seeded({ state: "pending", pointsAwarded: 0 });
+    const { config, purchaseReads } = reports([
+      { order: "cancelled" },
+      { order: "confirmed" },
+    ]);
+
+    // The payment takes the row's lock first; the settle queues behind it.
+    await Promise.all([
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+      settleFromShows(payload as never, config, "ref_1"),
+    ]);
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it.each([
+    "pending",
+    "expired",
+    "cancelled",
+    "refunded",
+  ])("reads Shows once for a %s row", async (state) => {
+    const payload = seeded({ state });
+    const { config, purchaseReads } = reports([{ order: "cancelled" }]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(1);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("cancelled");
+  });
+});

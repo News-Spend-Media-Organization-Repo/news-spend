@@ -11,8 +11,15 @@ import {
 
 /** A webhook envelope is small; anything larger is not a Shows event. */
 const MAX_BODY_BYTES = 1024 * 1024;
-/** The handler must answer within 10 seconds; two reads get 5 seconds each. */
+/** One slow read must not use up the whole delivery. */
 const READ_TIMEOUT_MS = 5000;
+/**
+ * Shows waits 10 seconds for an answer. A delivery makes two reads, or four
+ * when a cancellation has to be confirmed, and each may be retried, so all of
+ * them share one budget that leaves a second for our own writes. Running out
+ * is a failed read: the handler answers 503 and Shows delivers again.
+ */
+const READ_BUDGET_MS = 9000;
 
 /**
  * The envelope Shows wraps every webhook event in.
@@ -117,10 +124,12 @@ async function applyExpiry(
   if (docs[0]?.state !== "pending") {
     return "ignored";
   }
-  return await applyOrderState(payload, {
+  const result = await applyOrderState(payload, {
     reference: purchase,
     state: "expired",
   });
+  // Only a cancellation can come back unconfirmed.
+  return result === "unconfirmed" ? "ignored" : result;
 }
 
 /** Cancelling is a write per order, so one delivery gets a bounded budget. */
@@ -229,7 +238,13 @@ export async function applyEvent(
   shows: ShowsConfig | null = showsConfigFromEnv()
 ): Promise<ShowsApplyResult> {
   const payload = injected ?? (await getPayload());
-  const config = shows ? { ...shows, timeoutMs: READ_TIMEOUT_MS } : null;
+  const config = shows
+    ? {
+        ...shows,
+        timeoutMs: READ_TIMEOUT_MS,
+        deadlineAt: Date.now() + READ_BUDGET_MS,
+      }
+    : null;
 
   switch (event.type) {
     case "order.transitioned":

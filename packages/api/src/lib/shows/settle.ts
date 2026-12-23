@@ -1,6 +1,7 @@
 import type { BasePayload } from "payload";
 
 import {
+  type ApplyOrderResult,
   applyOrderState,
   recordPendingOrder,
   type TicketOrderState,
@@ -91,12 +92,18 @@ function paymentStage(purchase: ShowsPurchase): "unpaid" | "checking" {
     : "unpaid";
 }
 
-export async function settleFromShows(
-  payload: BasePayload,
+type ShowsReport = {
+  purchase: ShowsPurchase;
+  order: ShowsOrder | null;
+  state: TicketOrderState | "pending";
+};
+
+/** Read the purchase and any committed order, or null when a read fails. */
+async function readReport(
   config: ShowsConfig,
   purchaseRef: string
-): Promise<ShowsSettleResult> {
-  let purchase: Awaited<ReturnType<typeof getPurchase>>;
+): Promise<ShowsReport | null> {
+  let purchase: ShowsPurchase;
   try {
     purchase = await getPurchase(config, purchaseRef);
   } catch (error) {
@@ -104,7 +111,7 @@ export async function settleFromShows(
       reference: purchaseRef,
       error: message(error),
     });
-    return "failed";
+    return null;
   }
 
   let order: ShowsOrder | null = null;
@@ -117,14 +124,25 @@ export async function settleFromShows(
         order: purchase.orderReference,
         error: message(error),
       });
-      return "failed";
+      return null;
     }
   }
 
-  const state = order
-    ? fromOrder(order, purchaseRef)
-    : fromPurchase(purchase.state, purchaseRef);
+  return {
+    purchase,
+    order,
+    state: order
+      ? fromOrder(order, purchaseRef)
+      : fromPurchase(purchase.state, purchaseRef),
+  };
+}
 
+async function applyReport(
+  payload: BasePayload,
+  purchaseRef: string,
+  { purchase, order, state }: ShowsReport,
+  secondRead: boolean
+): Promise<ApplyOrderResult> {
   if (state === "pending") {
     const recorded = await recordPendingOrder(payload, {
       reference: purchaseRef,
@@ -144,6 +162,7 @@ export async function settleFromShows(
   return await applyOrderState(payload, {
     reference: purchaseRef,
     state,
+    ...(secondRead ? { cancellationConfirmed: true as const } : {}),
     ...(order ? { orderReference: order.reference } : {}),
     ...(order && order.paymentState === "confirmed"
       ? { amountMinor: order.totalMinor }
@@ -158,4 +177,28 @@ export async function settleFromShows(
         }
       : {}),
   });
+}
+
+export async function settleFromShows(
+  payload: BasePayload,
+  config: ShowsConfig,
+  purchaseRef: string
+): Promise<ShowsSettleResult> {
+  const first = await readReport(config, purchaseRef);
+  if (!first) {
+    return "failed";
+  }
+  const result = await applyReport(payload, purchaseRef, first, false);
+  if (result !== "unconfirmed") {
+    return result;
+  }
+
+  // "Cancelled" met a paid row. The row was already paid when it was refused,
+  // so a read that starts now is newer than the payment and can be trusted.
+  const second = await readReport(config, purchaseRef);
+  if (!second) {
+    return "failed";
+  }
+  const confirmed = await applyReport(payload, purchaseRef, second, true);
+  return confirmed === "unconfirmed" ? "failed" : confirmed;
 }
