@@ -128,19 +128,23 @@ type TicketCardProps = {
   day?: string | null;
   /** `false` leaves out the picture and the panel. */
   artwork?: boolean;
-  /**
-   * Greys the artwork while this is not a ticket to get in with. Colour alone
-   * does not say that, so a muted card's stub must say why in words.
-   */
-  muted?: boolean;
-  /** The stub under the tear line; `null` leaves both out. */
-  children: ReactNode;
-};
+  /** The rest of the stub, under the status: details, price, buttons. */
+  children?: ReactNode;
+} & TicketStatus;
+
+/**
+ * `muted` greys the artwork while this is not a ticket to get in with. Colour
+ * alone does not say that, so a card that can be muted needs a status. The
+ * card shows it at the top of the stub: do not repeat it in `children`.
+ */
+type TicketStatus =
+  | { muted: boolean; status: string }
+  | { muted?: false; status?: string | null };
 
 /**
  * The one ticket the buyer fills in, pays for, gets back and keeps. Everything
- * above the tear line is read out as one sentence; the stub stays separate, so
- * its buttons can be reached.
+ * above the tear line is read out as one sentence, with the status; the rest of
+ * the stub stays separate, so its buttons can be reached.
  */
 export function TicketCard({
   title,
@@ -151,10 +155,15 @@ export function TicketCard({
   day = null,
   artwork = true,
   muted = false,
+  status = null,
   children,
 }: TicketCardProps) {
   const stacked = useWindowDimensions().fontScale > STACK_AT_FONT_SCALE;
-  const label = [title, venue, date, tickets].filter(Boolean).join(", ");
+  const label = [title, venue, date, tickets, status]
+    .filter(Boolean)
+    .join(", ");
+
+  const hasStub = Boolean(status || children);
 
   return (
     <View className="overflow-hidden rounded-2xl border border-border bg-surface">
@@ -162,7 +171,7 @@ export function TicketCard({
         {artwork ? (
           <Artwork day={day} imageUrl={imageUrl} muted={muted} />
         ) : null}
-        <View className={children ? "p-4 pb-1.5" : "p-4"}>
+        <View className={hasStub ? "p-4 pb-1.5" : "p-4"}>
           <Text accessible={false} className="font-bold text-xl leading-7">
             {title}
           </Text>
@@ -184,10 +193,22 @@ export function TicketCard({
         </View>
       </View>
 
-      {children ? (
+      {hasStub ? (
         <>
           <TearLine />
-          <View className="px-4 pt-1.5 pb-4">{children}</View>
+          <View className="gap-1 px-4 pt-1.5 pb-4">
+            {status ? (
+              // Already read out with the ticket above.
+              <Text
+                accessible={false}
+                className="font-semibold text-base"
+                importantForAccessibility="no"
+              >
+                {status}
+              </Text>
+            ) : null}
+            {children}
+          </View>
         </>
       ) : null}
     </View>

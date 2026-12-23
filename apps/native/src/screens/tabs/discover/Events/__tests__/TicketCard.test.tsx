@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import type { ComponentProps } from "react";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { TicketCard } from "../TicketCard";
 
@@ -52,21 +53,23 @@ jest.mock("#/components/heroui/image", () => ({
 const LONG_NAME =
   "The Very Long Lagos International Festival of Music, Comedy and Food 2027";
 
+const FACE = {
+  date: "Fri 15 Jan, 7:00 PM",
+  day: "15 Jan",
+  tickets: "2 × Regular",
+  title: "Lagos Live",
+  venue: "Eko Centre",
+};
+
 const card = (
-  props: Partial<Omit<React.ComponentProps<typeof TicketCard>, "muted">> & {
-    muted?: boolean;
-  } = {}
-) => (
-  <TicketCard
-    date="Fri 15 Jan, 7:00 PM"
-    day="15 Jan"
-    tickets="2 × Regular"
-    title="Lagos Live"
-    venue="Eko Centre"
-    {...props}
-  >
-    {props.children ?? <Text>Not paid yet</Text>}
-  </TicketCard>
+  props: Partial<
+    Omit<ComponentProps<typeof TicketCard>, "muted" | "status">
+  > = {}
+) => <TicketCard {...FACE} {...props} />;
+
+/** As the order screen uses it: both come from `orderView`. */
+const orderCard = (muted: boolean, status: string) => (
+  <TicketCard {...FACE} muted={muted} status={status} />
 );
 
 const greyness = () =>
@@ -82,7 +85,7 @@ describe("TicketCard", () => {
   });
 
   it("shows the event, the date, the tickets and the stub", async () => {
-    await render(card());
+    await render(orderCard(true, "Not paid yet"));
 
     for (const text of [
       "Lagos Live",
@@ -114,6 +117,35 @@ describe("TicketCard", () => {
 
     await fireEvent.press(screen.getByRole("button"));
     expect(onPress).toHaveBeenCalled();
+  });
+
+  it("shows the status once and reads it out with the ticket", async () => {
+    await render(orderCard(true, "Not paid yet"));
+
+    expect(
+      screen.getByLabelText(
+        "Lagos Live, Eko Centre, Fri 15 Jan, 7:00 PM, 2 × Regular, Not paid yet"
+      )
+    ).toBeTruthy();
+    const shown = screen.getAllByText("Not paid yet");
+    expect(shown).toHaveLength(1);
+    // Already in the label, so not a second stop for a screen reader.
+    expect(shown[0]?.props.accessible).toBe(false);
+  });
+
+  it("must say why it is muted", () => {
+    // Checked by TypeScript, not by Jest: the type is what stops a grey card with no words.
+    type Props = ComponentProps<typeof TicketCard>;
+    const wordless: typeof FACE & { muted: true } extends Props
+      ? "allowed"
+      : "refused" = "refused";
+    const explained: typeof FACE & {
+      muted: boolean;
+      status: string;
+    } extends Props
+      ? "allowed"
+      : "refused" = "allowed";
+    expect([wordless, explained]).toEqual(["refused", "allowed"]);
   });
 
   it("leaves out what an older order does not have", async () => {
@@ -173,15 +205,15 @@ describe("TicketCard", () => {
   });
 
   it("is grey from the first frame when muted, with nothing to watch", async () => {
-    await render(card({ muted: true }));
+    await render(orderCard(true, "Not paid yet"));
 
     expect(greyness()).toBeGreaterThan(0);
     expect(mockTiming).not.toHaveBeenCalled();
   });
 
   it("fades back to colour when it stops being muted", async () => {
-    const view = await render(card({ muted: true }));
-    await view.rerender(card({ muted: false }));
+    const view = await render(orderCard(true, "Not paid yet"));
+    await view.rerender(orderCard(false, "Your tickets are confirmed"));
 
     expect(mockTiming).toHaveBeenCalledWith(0, expect.anything());
     expect(greyness()).toBe(0);
@@ -189,8 +221,8 @@ describe("TicketCard", () => {
 
   it("returns to colour at once when reduced motion is on", async () => {
     mockReducedMotion = true;
-    const view = await render(card({ muted: true }));
-    await view.rerender(card({ muted: false }));
+    const view = await render(orderCard(true, "Not paid yet"));
+    await view.rerender(orderCard(false, "Your tickets are confirmed"));
 
     expect(mockTiming).not.toHaveBeenCalled();
     expect(greyness()).toBe(0);

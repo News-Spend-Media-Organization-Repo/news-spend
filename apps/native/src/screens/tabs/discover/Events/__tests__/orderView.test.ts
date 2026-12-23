@@ -58,11 +58,25 @@ const REFUNDED = {
 
 const EVENT_CANCELLED = {
   title: "Event cancelled",
-  body: null,
+  body: "If money left your account, contact us with reference a1b2c3.",
   muted: true,
-  primary: "receipt",
+  primary: "contactSupport",
   secondary: null,
 };
+
+const BUYING = ["continuePayment", "changeTickets", "tryAgain"];
+
+/** Every order the API could describe, however unlikely. */
+const everyOrder = (eventCancelled: boolean) =>
+  (
+    ["pending", "paid", "expired", "cancelled", "refunded", "failed"] as const
+  ).flatMap((state) =>
+    (["unpaid", "checking", null] as const).flatMap((paymentStage) =>
+      [0, 40, 500_000, 1_000_000].map((refundedMinor) =>
+        order({ state, paymentStage, eventCancelled, refundedMinor })
+      )
+    )
+  );
 
 describe("orderView", () => {
   beforeEach(() => {
@@ -130,12 +144,47 @@ describe("orderView", () => {
     expect(orderView(order({ state }))).toEqual(NOT_COMPLETED);
   });
 
-  it("mentions a refund for a cancelled event only once there is one", () => {
-    const cancelled = { state: "cancelled", eventCancelled: true } as const;
-    expect(orderView(order(cancelled))).toEqual(EVENT_CANCELLED);
+  it.each([
+    "cancelled",
+    "expired",
+    "failed",
+  ] as const)("says the event is off for an order that ended %s, and mentions only a real refund", (state) => {
+    const calledOff = { state, eventCancelled: true };
+    expect(orderView(order(calledOff))).toEqual(EVENT_CANCELLED);
     expect(
-      orderView(order({ ...cancelled, refundedMinor: 1_000_000 }))
-    ).toEqual({ ...EVENT_CANCELLED, body: "Refunded ₦10,000." });
+      orderView(order({ ...calledOff, refundedMinor: 1_000_000 }))
+    ).toEqual({
+      ...EVENT_CANCELLED,
+      body: "Refunded ₦10,000.",
+      primary: "receipt",
+    });
+  });
+
+  it("never offers tickets for a cancelled event", () => {
+    for (const each of everyOrder(true)) {
+      const { primary, secondary } = orderView(each);
+      expect(BUYING).not.toContain(primary);
+      expect(BUYING).not.toContain(secondary);
+    }
+  });
+
+  it.each([
+    [500_050, "₦5,000.50"],
+    [40, "₦0.40"],
+    [123_405, "₦1,234.05"],
+    [500_000, "₦5,000"],
+  ])("shows a refund of %d kobo to the kobo", (refundedMinor, amount) => {
+    expect(orderView(order({ state: "refunded", refundedMinor })).title).toBe(
+      `Refunded ${amount}`
+    );
+    expect(orderView(order({ state: "paid", refundedMinor })).body).toBe(
+      `${amount} refunded`
+    );
+    expect(
+      orderView(
+        order({ state: "cancelled", eventCancelled: true, refundedMinor })
+      ).body
+    ).toBe(`Refunded ${amount}.`);
   });
 
   it("shows a refunded order as refunded", () => {
@@ -167,25 +216,9 @@ describe("orderView", () => {
   });
 
   it("never claims that no payment was taken", () => {
-    const states = [
-      "pending",
-      "paid",
-      "expired",
-      "cancelled",
-      "refunded",
-      "failed",
-    ] as const;
-    for (const state of states) {
-      for (const paymentStage of ["unpaid", "checking", null] as const) {
-        for (const eventCancelled of [true, false]) {
-          for (const refundedMinor of [0, 500_000]) {
-            const { title, body } = orderView(
-              order({ state, paymentStage, eventCancelled, refundedMinor })
-            );
-            expect(`${title} ${body}`).not.toMatch(CLAIMS_NO_PAYMENT);
-          }
-        }
-      }
+    for (const each of [...everyOrder(true), ...everyOrder(false)]) {
+      const { title, body } = orderView(each);
+      expect(`${title} ${body}`).not.toMatch(CLAIMS_NO_PAYMENT);
     }
   });
 });

@@ -22,15 +22,23 @@ export type OrderView = {
   secondary: OrderAction | null;
 };
 
+/** A refund to the kobo: this is money owed back, so it is never rounded. */
+function refundAmount({ refundedMinor }: Order): string {
+  const kobo = refundedMinor % 100;
+  const naira = formatNaira(refundedMinor - kobo);
+  return kobo === 0 ? naira : `${naira}.${String(kobo).padStart(2, "0")}`;
+}
+
+/** Never offers a way to buy: the event is not happening. */
 function eventCancelledView(order: Order): OrderView {
+  const refunded = order.refundedMinor > 0;
   return {
     title: "Event cancelled",
-    body:
-      order.refundedMinor > 0
-        ? `Refunded ${formatNaira(order.refundedMinor)}.`
-        : null,
+    body: refunded
+      ? `Refunded ${refundAmount(order)}.`
+      : `If money left your account, contact us with reference ${order.reference}.`,
     muted: true,
-    primary: "receipt",
+    primary: refunded ? "receipt" : "contactSupport",
     secondary: null,
   };
 }
@@ -38,9 +46,7 @@ function eventCancelledView(order: Order): OrderView {
 function refundedView(order: Order): OrderView {
   return {
     title:
-      order.refundedMinor > 0
-        ? `Refunded ${formatNaira(order.refundedMinor)}`
-        : "Refunded",
+      order.refundedMinor > 0 ? `Refunded ${refundAmount(order)}` : "Refunded",
     body: "These tickets are no longer valid.",
     muted: true,
     primary: "receipt",
@@ -93,9 +99,7 @@ export function orderView(order: Order): OrderView {
       return {
         title: "Your tickets are confirmed",
         body:
-          order.refundedMinor > 0
-            ? `${formatNaira(order.refundedMinor)} refunded`
-            : null,
+          order.refundedMinor > 0 ? `${refundAmount(order)} refunded` : null,
         muted: false,
         primary: "receipt",
         secondary: null,
@@ -103,7 +107,7 @@ export function orderView(order: Order): OrderView {
     case "refunded":
       return refundedView(order);
     default:
-      if (order.state === "cancelled" && order.eventCancelled) {
+      if (order.eventCancelled) {
         return eventCancelledView(order);
       }
       // Money came back, so it was paid: Shows can report a refunded order as
