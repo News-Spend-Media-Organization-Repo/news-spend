@@ -379,6 +379,15 @@ function ordersWhere(
                 { and: [noEnd, { sessionAt: { exists: false } }] },
               ],
             },
+            // Not called off while unpaid: that one can no longer be paid. One
+            // being checked, or never reported on, may have been paid.
+            {
+              or: [
+                { eventCancelledAt: { exists: false } },
+                { state: { equals: "paid" } },
+                { paymentStage: { not_equals: "unpaid" } },
+              ],
+            },
           ],
         }
       : {
@@ -387,6 +396,18 @@ function ordersWhere(
             { eventEndsAt: { less_than_equal: nowIso } },
             {
               and: [noEnd, { sessionAt: { less_than_equal: untimedCutoff } }],
+            },
+            {
+              and: [
+                {
+                  or: [
+                    { state: { equals: "pending" } },
+                    { state: { exists: false } },
+                  ],
+                },
+                { eventCancelledAt: { exists: true } },
+                { paymentStage: { equals: "unpaid" } },
+              ],
             },
           ],
         };
@@ -416,7 +437,9 @@ function isDueForRefresh(order: TicketOrder, now: number): boolean {
     : Number.NaN;
   const spacing =
     age < YOUNG_ORDER_MS ? YOUNG_ORDER_REFRESH_MS : ORDER_REFRESH_MS;
-  return !(Number.isFinite(lastSynced) && now - lastSynced < spacing);
+  const since = now - lastSynced;
+  // A time in the future (clock skew, a bad write) must not block the read.
+  return !(since >= 0 && since < spacing);
 }
 
 /** One order by reference, only when it belongs to this buyer. */
@@ -745,7 +768,7 @@ const checkout = protectedNoGuestProcedure
               idempotencyKey: crypto.randomUUID(),
               state: "pending",
               eventId: input.eventId,
-              ...ticketDetails(event, session),
+              ...ticketDetails(event, session, sessions.items.length),
               sessionId: input.sessionId,
               sessionRevision: input.sessionRevision,
               sessionAt: session.starts_at,
@@ -918,7 +941,8 @@ const orders = protectedNoGuestProcedure
     const docs: TicketOrder[] = found.docs;
 
     return {
-      data: docs.map(mapOrder),
+      // No payment links in bulk: only the order screen hands one out.
+      data: docs.map((doc) => ({ ...mapOrder(doc), resumeCheckout: null })),
       nextPage: found.nextPage ?? null,
     };
   });

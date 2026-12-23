@@ -191,7 +191,11 @@ export async function saveAccountPhone(
  * What the ticket shows about its event, kept on the order so it still renders
  * after the event is gone from Shows. The chosen date wins over the event.
  */
-export function ticketDetails(event: ShowsEvent, session: ShowsSession) {
+export function ticketDetails(
+  event: ShowsEvent,
+  session: ShowsSession,
+  sessionCount: number
+) {
   const venue = session.location?.venue ?? event.location?.venue ?? null;
   // The event's address belongs to the event's venue; a date held somewhere
   // else must not send the buyer there.
@@ -203,7 +207,10 @@ export function ticketDetails(event: ShowsEvent, session: ShowsSession) {
     eventImageUrl: event.image_url ?? event.image_urls?.[0] ?? null,
     eventVenue: venue,
     eventAddress: session.location?.address ?? eventAddress ?? null,
-    eventEndsAt: session.ends_at ?? event.ends_at ?? null,
+    // With several dates the event ends when the last one does, which would
+    // keep an earlier date's ticket open until then.
+    eventEndsAt:
+      session.ends_at ?? (sessionCount === 1 ? event.ends_at : null) ?? null,
     eventTimezone: session.timezone ?? null,
   };
 }

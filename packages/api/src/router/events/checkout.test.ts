@@ -1534,6 +1534,34 @@ describe("eventsRouter.checkout booking details", () => {
     });
   });
 
+  it.each([
+    ["its only date the event's end", null, 1, "2026-12-01T22:00:00.000Z"],
+    ["one of several dates no end", null, 2, null],
+    [
+      "a date with its own end that end",
+      "2026-12-01T21:00:00.000Z",
+      2,
+      "2026-12-01T21:00:00.000Z",
+    ],
+  ])("gives %s", async (_, endsAt, dates, expected) => {
+    const items = [
+      session({ ends_at: endsAt }),
+      session({ reference: "sess-2", starts_at: "2026-12-08T19:00:00.000Z" }),
+    ].slice(0, dates);
+    const { ctx, payload } = setup({
+      routes: {
+        ...routes,
+        sessions: { body: { data: { event: "evt-1", items } } },
+      },
+    });
+
+    await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(payload.docs("ticket-orders")[0]?.eventEndsAt ?? null).toBe(
+      expected
+    );
+  });
+
   it("falls back to the event, and never pairs a venue with another's address", async () => {
     const run = async (location: ShowsSession["location"]) => {
       const { ctx, payload } = setup({
@@ -2476,6 +2504,17 @@ describe("eventsRouter.order for the order screen", () => {
 
       expect(calls).toHaveLength(reads);
     }
+  });
+
+  it("does not let a sync time in the future block a refresh", async () => {
+    const { calls, ctx } = setup({
+      orders: [order({ state: "pending", lastSyncedAt: ago(-60 * 60) })],
+      routes: unpaid,
+    });
+
+    await read(ctx);
+
+    expect(calls).toHaveLength(1);
   });
 
   it("finds a late payment on an expired order", async () => {

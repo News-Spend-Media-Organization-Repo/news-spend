@@ -12,6 +12,7 @@ import {
   createFakePayload,
   type Doc,
   expectError,
+  matchesWhere,
   mockContext,
 } from "../../test-utils";
 import { eventsRouter } from "./index";
@@ -127,32 +128,71 @@ describe("eventsRouter.orders", () => {
     for (const state of states) {
       for (const endsAt of times) {
         for (const sessionAt of times) {
-          orders.push(
-            row(`${state}:${endsAt}:${sessionAt}`, {
-              state,
-              eventEndsAt: endsAt === null ? null : hours(endsAt),
-              sessionAt: sessionAt === null ? null : hours(sessionAt),
-            })
-          );
+          for (const calledOff of [hours(-1), null]) {
+            for (const paymentStage of ["unpaid", "checking", null]) {
+              orders.push(
+                row(
+                  `${state}:${endsAt}:${sessionAt}:${calledOff}:${paymentStage}`,
+                  {
+                    state,
+                    eventEndsAt: endsAt === null ? null : hours(endsAt),
+                    sessionAt: sessionAt === null ? null : hours(sessionAt),
+                    eventCancelledAt: calledOff,
+                    paymentStage,
+                  }
+                )
+              );
+            }
+          }
         }
       }
     }
-    const { list } = setup(orders);
+    const { list, payload } = setup(orders);
+    await list({ when: "upcoming" });
+    await list({ when: "past" });
+    // Too many rows to page through, so the two queries are applied directly.
+    const [upcoming, past] = payload.calls
+      .filter((entry) => entry.collection === "ticket-orders")
+      .map((entry) => entry.args.where);
 
-    const seen: string[] = [];
-    for (const when of ["upcoming", "past"] as const) {
-      let page: number | null = 1;
-      while (page !== null) {
-        const result: Awaited<ReturnType<typeof list>> = await list({
-          when,
-          page,
-        });
-        seen.push(...result.data.map((order) => order.reference));
-        page = result.nextPage;
-      }
-    }
+    const misplaced = orders.filter(
+      (order) => matchesWhere(order, upcoming) === matchesWhere(order, past)
+    );
 
-    expect(seen.sort()).toEqual(orders.map((order) => order.id).sort());
+    expect(misplaced.map((order) => order.id)).toEqual([]);
+  });
+
+  it("moves a called-off order that can no longer be paid to past", async () => {
+    const calledOff = { eventCancelledAt: hours(-1) };
+    const { references } = setup([
+      row("unpaid", {
+        ...calledOff,
+        state: "pending",
+        paymentStage: "unpaid",
+      }),
+      row("unpaid-no-state", {
+        ...calledOff,
+        state: null,
+        paymentStage: "unpaid",
+        createdAt: hours(-72),
+      }),
+      row("checking", {
+        ...calledOff,
+        state: "pending",
+        paymentStage: "checking",
+      }),
+      row("unheard", { ...calledOff, state: "pending" }),
+      row("paid", { ...calledOff, paymentStage: "unpaid" }),
+      row("still-on", { state: "pending", paymentStage: "unpaid" }),
+    ]);
+
+    expect(await references("upcoming")).toEqual([
+      "checking",
+      "paid",
+      "still-on",
+      "unheard",
+    ]);
+    expect(await references("past")).toEqual(["unpaid", "unpaid-no-state"]);
   });
 
   it("ends an event with no end time 24 hours after it starts", async () => {
@@ -343,9 +383,12 @@ describe("eventsRouter.orders", () => {
     });
   });
 
-  it("returns no buyer details, keys or raw checkout link", async () => {
+  it("returns no buyer details, keys or payment link", async () => {
     const { list } = setup([
       row("mine", {
+        // A link the order screen would offer: unpaid and not yet expired.
+        state: "pending",
+        checkoutExpiresAt: hours(1),
         buyer: { name: "Ada Obi", email: "ada@test.dev" },
         idempotencyKey: "key-1",
         clientRef: "client-1",
@@ -353,7 +396,10 @@ describe("eventsRouter.orders", () => {
       }),
     ]);
 
-    const text = JSON.stringify(await list({ when: "upcoming" }));
+    const result = await list({ when: "upcoming" });
+    const text = JSON.stringify(result);
+
+    expect(result.data.map((order) => order.resumeCheckout)).toEqual([null]);
 
     expect(text).not.toContain("ada@test.dev");
     expect(text).not.toContain("key-1");
