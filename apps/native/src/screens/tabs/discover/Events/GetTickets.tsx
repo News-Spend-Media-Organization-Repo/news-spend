@@ -105,12 +105,13 @@ export function GetTicketsScreen(_props: Props) {
   const allFree =
     tiers.length > 0 && tiers.every(({ priceMinor }) => priceMinor === 0);
   const free = total === null ? allFree : total === 0;
-  const unavailable =
-    closed ??
-    (session && !session.revision
-      ? "This date can't be booked right now"
-      : null);
-  const disabled = total === null || unavailable !== null || !session?.revision;
+  const noRevision =
+    session && !session.revision ? "This date can't be booked right now" : null;
+  const disabled =
+    total === null ||
+    closed !== null ||
+    noRevision !== null ||
+    !session?.revision;
 
   const checkout = useCheckout({
     eventId: params.id,
@@ -175,7 +176,7 @@ export function GetTicketsScreen(_props: Props) {
           <TicketCard
             artwork={false}
             date={date}
-            status={closed ?? choice.notice}
+            status={closed ? null : choice.notice}
             tickets={
               lines.length > 0
                 ? ticketsLabel(lines)
@@ -231,8 +232,8 @@ export function GetTicketsScreen(_props: Props) {
       <BottomBar
         notice={checkout.notice}
         summary={
-          unavailable ? (
-            <Text className="text-muted text-sm">{unavailable}</Text>
+          closed ? null : noRevision ? (
+            <Text className="text-muted text-sm">{noRevision}</Text>
           ) : total === null ? (
             <Text className="text-muted text-sm">
               {checking ? "Checking prices…" : "Pick tickets to continue"}
@@ -258,7 +259,7 @@ export function GetTicketsScreen(_props: Props) {
         >
           {starting ? <ActivityIndicator color="white" /> : null}
           <Button.Label>
-            {unavailable ?? (free ? "Get tickets" : "Pay on Shows")}
+            {closed ?? (free ? "Get tickets" : "Pay on Shows")}
           </Button.Label>
         </Button>
       </BottomBar>

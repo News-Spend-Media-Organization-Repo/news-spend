@@ -965,9 +965,10 @@ describe("loading the event", () => {
     mockGet.mockResolvedValue(closed);
     await render(tree());
 
-    await screen.findAllByText(label);
+    await screen.findByText(label);
     const button = payButton(label);
     expect(button.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.getAllByText(label)).toHaveLength(1);
     expect(screen.queryByText("Pick tickets to continue")).toBeNull();
     expect(screen.queryByText("Pay on Shows")).toBeNull();
     expect(screen.queryByText("Get tickets")).toBeNull();
@@ -975,18 +976,36 @@ describe("loading the event", () => {
     expect(mockCheckout).not.toHaveBeenCalled();
   });
 
-  it("disables the button and explains when the date has no revision", async () => {
+  it("disables the button and explains in the summary when the date has no revision", async () => {
     mockGet.mockResolvedValue(
       event({ sessions: [session({ revision: null })] })
     );
     await render(tree());
 
     await screen.findByText("Regular");
-    const button = payButton("This date can't be booked right now");
+    expect(
+      screen.getAllByText("This date can't be booked right now")
+    ).toHaveLength(1);
+    const button = payButton("Pay on Shows");
     expect(button.props.accessibilityState).toMatchObject({ disabled: true });
     expect(screen.queryByText("Pick tickets to continue")).toBeNull();
-    expect(screen.queryByText("Pay on Shows")).toBeNull();
-    await pay("This date can't be booked right now");
+    await pay("Pay on Shows");
     expect(mockCheckout).not.toHaveBeenCalled();
+  });
+
+  it("keeps the free normal label when the date has no revision", async () => {
+    stock.fri = [regular({ priceMinor: 0 })];
+    mockGet.mockResolvedValue(
+      event({ sessions: [session({ revision: null })] })
+    );
+    await render(tree());
+
+    await screen.findAllByText("Free");
+    expect(
+      screen.getByText("This date can't be booked right now")
+    ).toBeTruthy();
+    expect(payButton("Get tickets").props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
   });
 });

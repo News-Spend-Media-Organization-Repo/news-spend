@@ -4,9 +4,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import type { AppStateStatus } from "react-native";
-import { AppState, Linking } from "react-native";
+import { AppState, Linking, ScrollView } from "react-native";
 
 import { EventDetailScreen } from "../EventDetail";
 import { OrderScreen } from "../Order";
@@ -19,6 +20,7 @@ const mockRefetch = jest.fn();
 const mockNavigate = jest.fn();
 const mockDispatch = jest.fn();
 const mockResume = jest.fn();
+let mockResumeOptions: Record<string, unknown> | undefined;
 const mockOpenAuth = jest.fn();
 const mockContactSupport = jest.fn();
 const mockTrack = jest.fn();
@@ -180,10 +182,13 @@ jest.mock("#/lib/orpc", () => ({
       inventory: { queryOptions: (options: unknown) => options },
       order: { queryOptions: (options: unknown) => options },
       resume: {
-        mutationOptions: (options: object = {}) => ({
-          mutationFn: (input: { reference: string }) => mockResume(input),
-          ...options,
-        }),
+        mutationOptions: (options: Record<string, unknown> = {}) => {
+          mockResumeOptions = options;
+          return {
+            mutationFn: (input: { reference: string }) => mockResume(input),
+            ...options,
+          };
+        },
       },
     },
   },
@@ -231,12 +236,19 @@ jest.mock("#/components/heroui/button", () => {
     children,
     isDisabled,
     onPress,
+    accessibilityState,
   }: {
     children: React.ReactNode;
     isDisabled?: boolean;
     onPress?: () => void;
+    accessibilityState?: object;
   }) => (
-    <Pressable disabled={isDisabled} onPress={onPress}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={accessibilityState}
+      disabled={isDisabled}
+      onPress={onPress}
+    >
       {children}
     </Pressable>
   );
@@ -272,6 +284,7 @@ beforeEach(() => {
   mockRefetch.mockResolvedValue(undefined);
   mockOpenAuth.mockResolvedValue({ type: "success" });
   mockResume.mockResolvedValue(RESUME_LINK);
+  mockResumeOptions = undefined;
   mockContactSupport.mockResolvedValue(undefined);
   appStateListener = null;
   jest
@@ -396,7 +409,7 @@ describe("OrderScreen states", () => {
 
     expect(screen.getAllByText("2 × Regular").length).toBeGreaterThan(0);
     expect(screen.getAllByText("₦10,000").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("Total · 2 tickets")).toBeTruthy();
+    expect(screen.getByText("Tickets · 2 tickets")).toBeTruthy();
     expect(screen.getByText("ref-1")).toBeTruthy();
   });
 
@@ -497,6 +510,113 @@ describe("OrderScreen actions", () => {
     expect(screen.getByText("Your tickets are confirmed")).toBeTruthy();
     expect(screen.getAllByText("Lagos Live").length).toBeGreaterThan(0);
     expect(mockOpenAuth).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
+  });
+
+  it("uses the network always for resume so offline fails instead of pausing", async () => {
+    mockOrder = order({ state: "paid", paymentStage: null });
+    await render(<OrderScreen />);
+
+    expect(mockResumeOptions).toMatchObject({ networkMode: "always" });
+  });
+
+  it("does not open the browser after leaving while the link loads", async () => {
+    mockOrder = order({ state: "paid", paymentStage: null });
+    const pending = deferred<typeof RESUME_LINK>();
+    mockResume.mockReturnValue(pending.promise);
+    const view = await render(<OrderScreen />);
+    await fireEvent.press(screen.getByText("View receipt"));
+    await waitFor(() => expect(mockResume).toHaveBeenCalled());
+
+    await act(async () => {
+      mockFocused = false;
+      view.rerender(<OrderScreen />);
+    });
+    await act(async () => pending.resolve(RESUME_LINK));
+
+    expect(mockOpenAuth).not.toHaveBeenCalled();
+  });
+
+  it("does not open the browser after unmounting while the link loads", async () => {
+    mockOrder = order({ state: "paid", paymentStage: null });
+    const pending = deferred<typeof RESUME_LINK>();
+    mockResume.mockReturnValue(pending.promise);
+    const view = await render(<OrderScreen />);
+    await fireEvent.press(screen.getByText("View receipt"));
+    await waitFor(() => expect(mockResume).toHaveBeenCalled());
+
+    await view.unmount();
+    await act(async () => pending.resolve(RESUME_LINK));
+
+    expect(mockOpenAuth).not.toHaveBeenCalled();
+  });
+
+  it("disables both buttons and spins the pressed one while the link loads", async () => {
+    mockOrder = order({
+      paymentStage: "unpaid",
+      payBy: "2099-01-01T10:15:00.000Z",
+    });
+    const pending = deferred<typeof RESUME_LINK>();
+    mockResume.mockReturnValue(pending.promise);
+    await render(<OrderScreen />);
+    await fireEvent.press(screen.getByText("Continue payment"));
+
+    const primary = screen.getByRole("button", { name: "Continue payment" });
+    const secondary = screen.getByRole("button", { name: "Change tickets" });
+    expect(primary.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    expect(secondary.props.accessibilityState).toMatchObject({
+      disabled: true,
+    });
+    expect(within(primary).getByTestId("order-busy-spinner")).toBeTruthy();
+    expect(within(secondary).queryByTestId("order-busy-spinner")).toBeNull();
+
+    await act(async () => pending.resolve(RESUME_LINK));
+    expect(screen.queryByText("Continue payment")).toBeTruthy();
+  });
+
+  it("spins the secondary button when it was the one pressed", async () => {
+    mockOrder = order({ paymentStage: "checking" });
+    const pending = deferred<typeof RESUME_LINK>();
+    mockResume.mockReturnValue(pending.promise);
+    await render(<OrderScreen />);
+    await fireEvent.press(
+      screen.getByText("Haven't paid yet? Continue payment")
+    );
+
+    const secondary = screen.getByRole("button", {
+      name: "Haven't paid yet? Continue payment",
+    });
+    expect(secondary.props.accessibilityState).toMatchObject({
+      disabled: true,
+      busy: true,
+    });
+    const primary = screen.getByRole("button", { name: "My tickets" });
+    expect(primary.props.accessibilityState).toMatchObject({ disabled: true });
+    expect(within(secondary).getByTestId("order-busy-spinner")).toBeTruthy();
+    expect(within(primary).queryByTestId("order-busy-spinner")).toBeNull();
+
+    await act(async () => pending.resolve(RESUME_LINK));
+  });
+
+  it("scrolls a refunded order's View receipt to the receipt's layout", async () => {
+    const scrollTo = jest
+      .spyOn(ScrollView.prototype, "scrollTo")
+      .mockImplementation(() => {});
+    mockOrder = order({
+      state: "refunded",
+      paymentStage: null,
+      refundedMinor: 500_000,
+    });
+    await render(<OrderScreen />);
+    await fireEvent(screen.getByTestId("order-receipt"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 420, width: 320, height: 240 } },
+    });
+    await fireEvent.press(screen.getByText("View receipt"));
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 404, animated: true });
   });
 
   it("reveals the receipt without resuming for a refunded order", async () => {
@@ -687,10 +807,16 @@ describe("OrderScreen actions", () => {
   });
 
   it.each([
-    ["paid", order({ state: "paid", paymentStage: null })],
+    ["paid", order({ state: "paid", paymentStage: null }), "Receipt"],
+    [
+      "partly refunded",
+      order({ state: "paid", paymentStage: null, refundedMinor: 500_000 }),
+      "Receipt",
+    ],
     [
       "refunded",
       order({ state: "refunded", paymentStage: null, refundedMinor: 500_000 }),
+      "Receipt",
     ],
     [
       "cancelled event",
@@ -699,13 +825,53 @@ describe("OrderScreen actions", () => {
         paymentStage: null,
         eventCancelled: true,
       }),
+      "Order details",
     ],
-  ])("shows the receipt on screen for a %s order", async (_name, value) => {
+  ])("titles the section for a %s order", async (_name, value, heading) => {
     mockOrder = value;
     await render(<OrderScreen />);
 
-    expect(screen.getByText("Receipt")).toBeTruthy();
+    expect(screen.getByText(heading)).toBeTruthy();
     expect(screen.getByText("ref-1")).toBeTruthy();
+  });
+
+  it.each([
+    ["pending", order({ paymentStage: "checking" })],
+    ["expired", order({ state: "expired", paymentStage: null })],
+  ])("titles the section Order details for a %s order", async (_name, value) => {
+    mockOrder = value;
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("Order details")).toBeTruthy();
+    expect(screen.queryByText("Receipt")).toBeNull();
+  });
+
+  it("shows a Fees row when the amount is higher than the ticket lines", async () => {
+    mockOrder = order({
+      state: "paid",
+      paymentStage: null,
+      amountMinor: 1_050_000,
+    });
+    await render(<OrderScreen />);
+
+    expect(screen.getByText("Fees")).toBeTruthy();
+    const fees = screen.getByText("Fees").parent;
+    expect(fees && within(fees).getByText("₦500")).toBeTruthy();
+    const total = screen.getByText("Total · 2 tickets").parent;
+    expect(total && within(total).getByText("₦10,500")).toBeTruthy();
+  });
+
+  it("totals the ticket lines when the amount is null", async () => {
+    mockOrder = order({
+      state: "paid",
+      paymentStage: null,
+      amountMinor: null,
+    });
+    await render(<OrderScreen />);
+
+    expect(screen.queryByText("Fees")).toBeNull();
+    const total = screen.getByText("Total · 2 tickets").parent;
+    expect(total && within(total).getByText("₦10,000")).toBeTruthy();
   });
 
   it("renders an old order with no ticket names, venue or image", async () => {

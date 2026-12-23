@@ -173,6 +173,20 @@ function Receipt({
   const when = order.sessionAt
     ? formatEventDate(order.sessionAt, order.timezone, "long")
     : null;
+  const linesTotal = order.items.reduce(
+    (sum, item) => sum + item.unitPriceMinor * item.quantity,
+    0
+  );
+  const fees =
+    order.amountMinor !== null && order.amountMinor > linesTotal
+      ? order.amountMinor - linesTotal
+      : 0;
+  const amount = order.amountMinor ?? linesTotal;
+  const heading =
+    order.state === "paid" || order.refundedMinor > 0
+      ? "Receipt"
+      : "Order details";
+  const totalLabel = `${order.state === "pending" ? "Tickets" : "Total"} · ${tickets} ${tickets === 1 ? "ticket" : "tickets"}`;
 
   return (
     <View
@@ -180,7 +194,7 @@ function Receipt({
       onLayout={onLayout}
       testID="order-receipt"
     >
-      <Text className="py-2 font-semibold text-base">Receipt</Text>
+      <Text className="py-2 font-semibold text-base">{heading}</Text>
       {order.eventName ? <Row label="Event">{order.eventName}</Row> : null}
       {when ? <Row label="Date">{when}</Row> : null}
       {order.items.map((item) => (
@@ -191,12 +205,10 @@ function Receipt({
           {formatNaira(item.unitPriceMinor * item.quantity)}
         </Row>
       ))}
+      {fees > 0 ? <Row label="Fees">{formatNaira(fees)}</Row> : null}
       <View className="my-1 border-border border-t" />
-      <Row
-        label={`Total · ${tickets} ${tickets === 1 ? "ticket" : "tickets"}`}
-        strong
-      >
-        {formatNaira(order.amountMinor ?? 0)}
+      <Row label={totalLabel} strong>
+        {formatNaira(amount)}
       </Row>
       {order.refundedMinor > 0 ? (
         <Row label="Refund" strong>
@@ -231,14 +243,21 @@ function actionLabel(action: OrderAction, view: OrderView): string {
 function OrderActions({
   view,
   notice,
+  busyAction,
   onAction,
 }: {
   view: OrderView;
   notice: string | null;
+  busyAction: OrderAction | null;
   onAction: (action: OrderAction) => void;
 }) {
   const tabBarHeight = useTabBarHeight();
   const secondary = view.secondary;
+  const busy = busyAction !== null;
+  const state = (action: OrderAction) => ({
+    disabled: busy,
+    busy: busyAction === action,
+  });
 
   return (
     <View
@@ -249,17 +268,27 @@ function OrderActions({
         <Text className="text-center text-muted text-sm">{notice}</Text>
       ) : null}
       <Button
+        accessibilityState={state(view.primary)}
         className="h-auto min-h-12 py-3"
+        isDisabled={busy}
         onPress={() => onAction(view.primary)}
       >
+        {busyAction === view.primary ? (
+          <ActivityIndicator color="white" testID="order-busy-spinner" />
+        ) : null}
         <Button.Label>{actionLabel(view.primary, view)}</Button.Label>
       </Button>
       {secondary ? (
         <Button
+          accessibilityState={state(secondary)}
           className="h-auto min-h-12 py-3"
+          isDisabled={busy}
           onPress={() => onAction(secondary)}
           variant="ghost"
         >
+          {busyAction === secondary ? (
+            <ActivityIndicator testID="order-busy-spinner" />
+          ) : null}
           <Button.Label>{actionLabel(secondary, view)}</Button.Label>
         </Button>
       ) : null}
@@ -281,14 +310,30 @@ export function OrderScreen() {
   const orderQuery = useQuery(
     orpc.events.order.queryOptions({ input: { reference } })
   );
-  const resumeMutation = useMutation(orpc.events.resume.mutationOptions());
+  const resumeMutation = useMutation(
+    // Offline, fail now: a paused request leaves the button locked.
+    orpc.events.resume.mutationOptions({ networkMode: "always" })
+  );
   const order = orderQuery.data;
   const pending = order?.state === "pending";
   const { refetch } = orderQuery;
   const resuming = useRef(false);
+  const focused = useRef(isFocused);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const receiptY = useRef<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<OrderAction | null>(null);
+
+  useEffect(() => {
+    focused.current = isFocused;
+  }, [isFocused]);
+
+  useEffect(
+    () => () => {
+      focused.current = false;
+    },
+    []
+  );
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
@@ -364,26 +409,38 @@ export function OrderScreen() {
     : null;
   const tickets = order.items.length > 0 ? ticketsLabel(order.items) : null;
 
-  const openShows = async () => {
+  const openShows = async (action: OrderAction) => {
     if (resuming.current) {
       return;
     }
     resuming.current = true;
+    setBusyAction(action);
     setNotice(null);
     try {
       const link = await resumeMutation.mutateAsync({ reference });
+      if (!focused.current) {
+        return;
+      }
       const opened = await openCheckout(link.checkoutUrl).then(
         () => true,
         () => false
       );
-      if (!opened) {
+      if (opened) {
+        if (!focused.current) {
+          return;
+        }
+      } else if (focused.current) {
         setNotice(RESUME_FAILED);
       }
       await refetch().catch(() => null);
     } catch {
-      setNotice(RESUME_FAILED);
+      if (focused.current) {
+        setNotice(RESUME_FAILED);
+      }
+      await refetch().catch(() => null);
     } finally {
       resuming.current = false;
+      setBusyAction(null);
     }
   };
 
@@ -413,12 +470,12 @@ export function OrderScreen() {
     switch (action) {
       case "continuePayment":
         if (order.state === "pending" && !order.eventCancelled) {
-          openShows();
+          openShows("continuePayment");
         }
         return;
       case "receipt":
         if (order.state === "paid" && !order.eventCancelled) {
-          openShows();
+          openShows("receipt");
         } else {
           scrollToReceipt();
         }
@@ -477,19 +534,24 @@ export function OrderScreen() {
                 <Text className="text-sm">Added to your balance.</Text>
               </View>
             ) : null}
-
-            <Directions address={order.address} venue={order.venue} />
-            <Receipt
-              onLayout={(event) => {
-                receiptY.current = event.nativeEvent.layout.y;
-              }}
-              order={order}
-            />
           </View>
         </TicketCard>
+
+        <Directions address={order.address} venue={order.venue} />
+        <Receipt
+          onLayout={(event) => {
+            receiptY.current = event.nativeEvent.layout.y;
+          }}
+          order={order}
+        />
       </ScrollView>
 
-      <OrderActions notice={notice} onAction={onAction} view={view} />
+      <OrderActions
+        busyAction={busyAction}
+        notice={notice}
+        onAction={onAction}
+        view={view}
+      />
     </Screen>
   );
 }
