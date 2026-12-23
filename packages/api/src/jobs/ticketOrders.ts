@@ -1,24 +1,26 @@
 import { getPayload } from "@news-spend-media/payload";
 import { Cron } from "croner";
-import type { BasePayload } from "payload";
+import type { BasePayload, Where } from "payload";
 
 import type { ShowsConfig } from "../lib/shows/config";
 import { showsConfigFromEnv } from "../lib/shows/config";
 import { settleFromShows } from "../lib/shows/settle";
+import { RECHECK_WINDOW_MS } from "../lib/ticketOrders";
 
 /**
  * Reconcile orders a webhook missed.
  *
  * The webhook is the primary source, but a lost delivery leaves a pending row
  * behind and a crash between storing `paid` and awarding points leaves the
- * points unpaid. Both are picked up here: Shows is read through the same
- * `settleFromShows` the webhook and the order screen use, and `applyOrderState`
- * remains the only state writer, so a replay is idempotent and the award
- * follows the same rules as a webhook.
+ * points unpaid. An order we called expired can also still be paid, by a slow
+ * bank transfer for example. All are picked up here: Shows is read through the
+ * same `settleFromShows` the webhook and the order screen use, and the ticket
+ * order state module remains the only state writer, so a replay is idempotent
+ * and the award follows the same rules as a webhook.
  */
 
 const STALE_AFTER_MS = 30 * 1000;
-const DEFAULT_MAX_AGE_HOURS = 72;
+const DEFAULT_MAX_AGE_HOURS = RECHECK_WINDOW_MS / (60 * 60 * 1000);
 const MAX_ROWS = 50;
 
 function errorMessage(error: unknown): string {
@@ -122,6 +124,71 @@ async function findStalePending(
   return docs;
 }
 
+/**
+ * Expired rows Shows may since have been paid for, on the same window and
+ * staleness rules as pending ones.
+ *
+ * Most of these never change, and the job runs far less often than rows go
+ * stale, so oldest-created first would re-read the same rows every time. The
+ * least recently checked go first instead, starting with those never checked;
+ * that takes two queries because Postgres sorts nulls last.
+ */
+async function findRecentExpired(
+  payload: BasePayload,
+  now: Date,
+  maxAgeHours: number,
+  limit: number
+) {
+  if (limit <= 0) {
+    return [];
+  }
+
+  const staleBefore = new Date(now.getTime() - STALE_AFTER_MS).toISOString();
+  const windowStart = new Date(
+    now.getTime() - maxAgeHours * 60 * 60 * 1000
+  ).toISOString();
+  const recentExpired: Where[] = [
+    { reference: { exists: true } },
+    { createdAt: { greater_than: windowStart } },
+    { state: { equals: "expired" } },
+  ];
+
+  const { docs: neverSynced } = await payload.find({
+    collection: "ticket-orders",
+    where: {
+      and: [
+        ...recentExpired,
+        { lastSyncedAt: { exists: false } },
+        { createdAt: { less_than: staleBefore } },
+      ],
+    },
+    sort: "createdAt",
+    limit,
+    depth: 0,
+  });
+
+  const remaining = limit - neverSynced.length;
+  if (remaining <= 0) {
+    return neverSynced;
+  }
+
+  const { docs: synced } = await payload.find({
+    collection: "ticket-orders",
+    where: {
+      and: [
+        ...recentExpired,
+        { lastSyncedAt: { exists: true } },
+        { lastSyncedAt: { less_than: staleBefore } },
+      ],
+    },
+    sort: "lastSyncedAt",
+    limit: remaining,
+    depth: 0,
+  });
+
+  return [...neverSynced, ...synced];
+}
+
 type RowOutcome = "changed" | "unchanged" | "failed";
 
 /**
@@ -184,11 +251,21 @@ export async function reconcileTicketOrders(
     maxAgeHours,
     limit - paid.length
   );
-  // Paid recovery has already claimed its rows; oldest first decides the order
-  // the remaining budget is spent in.
-  const rows = [...paid, ...pending].sort((left, right) =>
-    String(left.createdAt).localeCompare(String(right.createdAt))
+  const expired = await findRecentExpired(
+    payload,
+    now,
+    maxAgeHours,
+    limit - paid.length - pending.length
   );
+  // Paid recovery has already claimed its rows; oldest first decides the order
+  // the remaining budget is spent in. Expired rows are the long shot, so they
+  // are always read last.
+  const rows = [
+    ...[...paid, ...pending].sort((left, right) =>
+      String(left.createdAt).localeCompare(String(right.createdAt))
+    ),
+    ...expired,
+  ];
 
   for (const row of rows) {
     result.checked += 1;

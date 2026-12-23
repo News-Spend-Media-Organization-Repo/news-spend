@@ -1,10 +1,13 @@
 import { getPayload } from "@news-spend-media/payload";
-import type { BasePayload } from "payload";
+import type { BasePayload, Where } from "payload";
 import type { ShowsConfig } from "../../lib/shows/config";
 import { showsConfigFromEnv } from "../../lib/shows/config";
 import { settleFromShows } from "../../lib/shows/settle";
 import { verifyShowsSignature } from "../../lib/shows/signature";
-import { applyOrderState } from "../../lib/ticketOrders";
+import {
+  applyOrderState,
+  stampUnpaidEventCancelled,
+} from "../../lib/ticketOrders";
 
 /** A webhook envelope is small; anything larger is not a Shows event. */
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -138,39 +141,59 @@ async function applyCancellation(
     return "ignored";
   }
 
+  // Pending and expired orders are included: either can still be paid after the
+  // event is called off, and must not then read as a valid ticket.
+  const uncancelled: Where = {
+    and: [
+      { eventId: { equals: eventId } },
+      { state: { in: ["paid", "pending", "expired"] } },
+      { eventCancelledAt: { exists: false } },
+    ],
+  };
   let applied = false;
   let processed = 0;
 
   while (processed < CANCEL_LIMIT) {
-    // Page one each time: cancelling a row takes it out of the filter, so the
+    // Page one each time: stamping a row takes it out of the filter, so the
     // next batch moves up rather than being skipped by a growing page number.
     const { docs: orders } = await payload.find({
       collection: "ticket-orders",
-      where: {
-        and: [{ eventId: { equals: eventId } }, { state: { equals: "paid" } }],
-      },
+      where: uncancelled,
       limit: CANCEL_BATCH,
       page: 1,
       depth: 0,
     });
 
-    let batchApplied = false;
+    let progressed = false;
     for (const row of orders) {
       processed += 1;
+      if (row.state === "pending" || row.state === "expired") {
+        const stamped = await stampUnpaidEventCancelled(
+          payload,
+          row,
+          row.state
+        );
+        applied ||= stamped;
+        // Unstamped means its state changed since the read; the next query
+        // finds it again in its new state.
+        progressed = true;
+        continue;
+      }
       if (!row.reference) {
         continue;
       }
       const result = await applyOrderState(payload, {
         reference: row.reference,
         state: "cancelled",
+        eventCancelled: true,
       });
       applied ||= result === "applied";
-      batchApplied ||= result === "applied";
+      progressed ||= result === "applied";
     }
 
     // Nothing in this batch could be cancelled (for example a paid row with no
     // reference); stop rather than querying the same rows for ever.
-    if (!batchApplied) {
+    if (!progressed) {
       break;
     }
   }
@@ -178,15 +201,13 @@ async function applyCancellation(
   if (processed >= CANCEL_LIMIT) {
     // A full budget means there is more to do than one delivery can hold.
     // Failing the event asks Shows to redeliver, and the next delivery resumes
-    // from the rows still paid instead of repeating this budget.
+    // from the rows not yet stamped instead of repeating this budget.
     const { totalDocs } = await payload.count({
       collection: "ticket-orders",
-      where: {
-        and: [{ eventId: { equals: eventId } }, { state: { equals: "paid" } }],
-      },
+      where: uncancelled,
     });
     payload.logger.warn(
-      `event cancellation paused after ${CANCEL_LIMIT} orders; ${totalDocs} still paid for ${eventId}`
+      `event cancellation paused after ${CANCEL_LIMIT} orders; ${totalDocs} still to update for ${eventId}`
     );
     return "failed";
   }

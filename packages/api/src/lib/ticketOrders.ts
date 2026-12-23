@@ -16,6 +16,12 @@ import { withKeyedLock } from "./keyedLock";
  *   10 is newer than 9 rather than older because "1" sorts before "9".
  */
 
+/**
+ * How long after it was created an order is still checked against Shows. A
+ * bank transfer can confirm long after the row was called expired.
+ */
+export const RECHECK_WINDOW_MS = 72 * 60 * 60 * 1000;
+
 export type TicketOrderState =
   | "paid"
   | "expired"
@@ -38,6 +44,15 @@ export type OrderStateInput = {
   orderReference?: string;
   refundedMinor?: number;
   refundId?: string;
+  /** The event itself was called off, rather than Shows cancelling the order. */
+  eventCancelled?: true;
+};
+
+export type PendingOrderInput = {
+  reference: string;
+  paymentStage: "unpaid" | "checking";
+  purchaseExpiresAt: string | null;
+  orderReference: string | null;
 };
 
 export type TicketOrderWithRefund = TicketOrder & { refundId?: string };
@@ -159,7 +174,19 @@ async function paidOrdersForEvent(
       and: [
         { user: { equals: userId } },
         { eventId: { equals: order.eventId } },
-        { state: { equals: "paid" } },
+        {
+          or: [
+            { state: { equals: "paid" } },
+            // Calling the event off must not free up the cap, or a later
+            // refund update would award an order that was already refused.
+            {
+              and: [
+                { eventCancelledAt: { exists: true } },
+                { pointsAwarded: { greater_than: 0 } },
+              ],
+            },
+          ],
+        },
         { createdAt: { greater_than: since } },
       ],
     },
@@ -364,7 +391,29 @@ async function findOrderRow(payload: BasePayload, reference: string) {
   return docs[0] ?? null;
 }
 
+/** The state to store, once refunds and a cancelled event have had their say. */
+function nextStateFor(
+  row: TicketOrder,
+  input: OrderStateInput,
+  fullyRefunded: boolean
+): TicketOrderState {
+  // The money is already back; the cancellation must not hide that.
+  if (input.eventCancelled && row.state === "refunded") {
+    return "refunded";
+  }
+  if (input.state !== "paid") {
+    return input.state;
+  }
+  if (fullyRefunded) {
+    return "refunded";
+  }
+  // Shows keeps calling the order confirmed after the event is called off, so
+  // a later refund update would otherwise bring the ticket back to life.
+  return row.eventCancelledAt ? "cancelled" : "paid";
+}
+
 function orderPatch(
+  row: TicketOrder,
   input: OrderStateInput,
   refundAggregate: boolean,
   nextState: TicketOrderState,
@@ -381,6 +430,9 @@ function orderPatch(
   }
   if (input.orderReference) {
     data.orderReference = input.orderReference;
+  }
+  if (input.eventCancelled && !row.eventCancelledAt) {
+    data.eventCancelledAt = new Date().toISOString();
   }
   // The signed amount is only the order total on a paid transition, and only
   // when it is a real amount: a cancellation carrying 0 must not wipe it.
@@ -443,6 +495,86 @@ async function payOrder(
   await reversePreAwardRefund(payload, order, fresh?.pointsAwarded ?? null);
 }
 
+function orderLock(reference: string): string {
+  return `ticket-order:${reference}`;
+}
+
+/** Update one row only while it is still in `state`; `false` when it moved on. */
+async function updateWhile(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  state: "pending" | "expired",
+  data: Partial<TicketOrder>
+): Promise<boolean> {
+  const { docs, errors } = await payload.update({
+    collection: "ticket-orders",
+    where: { and: [{ id: { equals: id } }, { state: { equals: state } }] },
+    data,
+  });
+  // A bulk update reports a refused write instead of throwing it.
+  const [error] = errors;
+  if (error) {
+    throw new Error(`Ticket order update failed: ${error.message}`);
+  }
+  return docs.length > 0;
+}
+
+/**
+ * Record that Shows still reports a purchase as unfinished.
+ *
+ * We can call an order expired before Shows does, so an expired row goes back
+ * to pending here. That is the only state this writes: every other state is
+ * terminal as far as a pending report goes, and is left untouched. The lock is
+ * the one `applyOrderState` takes, so a payment cannot land halfway through.
+ */
+export async function recordPendingOrder(
+  payload: BasePayload,
+  input: PendingOrderInput
+): Promise<"applied" | "ignored" | "failed"> {
+  return await withKeyedLock(orderLock(input.reference), async () => {
+    const row = await findOrderRow(payload, input.reference);
+    if (!row) {
+      return "failed";
+    }
+
+    const data: Partial<TicketOrder> = {
+      paymentStage: input.paymentStage,
+      lastSyncedAt: new Date().toISOString(),
+      ...(input.purchaseExpiresAt
+        ? { purchaseExpiresAt: input.purchaseExpiresAt }
+        : {}),
+      ...(input.orderReference ? { orderReference: input.orderReference } : {}),
+    };
+
+    if (row.state === "expired") {
+      const reopened = await updateWhile(payload, row.id, "expired", {
+        ...data,
+        state: "pending",
+      });
+      return reopened ? "applied" : "ignored";
+    }
+    await updateWhile(payload, row.id, "pending", data);
+    return "ignored";
+  });
+}
+
+/**
+ * Mark an unpaid order's event as called off without touching its state: only
+ * Shows can say whether it was paid, and an expired order can still turn out
+ * to be. `false` when the order already moved on from `state`.
+ */
+export async function stampUnpaidEventCancelled(
+  payload: BasePayload,
+  order: Pick<TicketOrder, "id" | "reference">,
+  state: "pending" | "expired"
+): Promise<boolean> {
+  return await withKeyedLock(orderLock(order.reference ?? order.id), () =>
+    updateWhile(payload, order.id, state, {
+      eventCancelledAt: new Date().toISOString(),
+    })
+  );
+}
+
 /** All decisions for one row; kept apart so the lock body stays readable. */
 async function applyRow(
   payload: BasePayload,
@@ -468,8 +600,7 @@ async function applyRow(
   // points straight back, and a fully refunded order must not read as paid.
   const fullyRefunded =
     nextRefunded > 0 && amountMinor > 0 && nextRefunded >= amountMinor;
-  const nextState =
-    input.state === "paid" && fullyRefunded ? "refunded" : input.state;
+  const nextState = nextStateFor(row, input, fullyRefunded);
   const order = { ...row, amountMinor, refundedMinor: nextRefunded };
 
   const hasRefund =
@@ -508,7 +639,7 @@ async function applyRow(
   await payload.update({
     collection: "ticket-orders",
     id: row.id,
-    data: orderPatch(input, refundAggregate, nextState, nextRefunded),
+    data: orderPatch(row, input, refundAggregate, nextState, nextRefunded),
   });
   return "applied";
 }
@@ -538,7 +669,7 @@ export async function applyOrderState(
       ? { ...input, orderVersion: undefined }
       : input;
 
-  return await withKeyedLock(`ticket-order:${input.reference}`, async () => {
+  return await withKeyedLock(orderLock(input.reference), async () => {
     const row = await findOrderRow(payload, input.reference);
     if (!row) {
       return "failed";

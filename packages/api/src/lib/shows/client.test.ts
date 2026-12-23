@@ -303,6 +303,7 @@ describe("typed calls", () => {
             reference: "p-1",
             state: "confirmed",
             order_reference: "o-1",
+            expires_at: "2026-11-23T10:30:00.000Z",
           },
         },
       },
@@ -377,6 +378,7 @@ describe("typed calls", () => {
       reference: "p-1",
       state: "confirmed",
       orderReference: "o-1",
+      expiresAt: "2026-11-23T10:30:00.000Z",
     });
     expect(order).toEqual({
       reference: "o-1",
@@ -443,6 +445,22 @@ describe("typed calls", () => {
 
     expect(order.totalMinor).toBe(500_000);
     expect(order.refundedMinor).toBe(0);
+  });
+
+  it.each([
+    ["missing", {}],
+    ["null", { expires_at: null }],
+  ])("reads a %s purchase expiry as null", async (_label, extra) => {
+    const { fetchImpl } = fakeFetch([
+      { body: { data: { reference: "p-1", state: "ready", ...extra } } },
+    ]);
+
+    await expect(getPurchase(cfg({ fetchImpl }), "p-1")).resolves.toEqual({
+      reference: "p-1",
+      state: "ready",
+      orderReference: null,
+      expiresAt: null,
+    });
   });
 });
 

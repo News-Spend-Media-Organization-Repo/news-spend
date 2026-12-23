@@ -352,6 +352,7 @@ export async function getPurchase(
     reference: body.data.reference,
     state: body.data.state,
     orderReference: body.data.order_reference ?? null,
+    expiresAt: body.data.expires_at ?? null,
   };
 }
 

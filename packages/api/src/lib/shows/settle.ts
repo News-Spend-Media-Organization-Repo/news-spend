@@ -1,18 +1,22 @@
 import type { BasePayload } from "payload";
 
-import { applyOrderState, type TicketOrderState } from "../ticketOrders";
+import {
+  applyOrderState,
+  recordPendingOrder,
+  type TicketOrderState,
+} from "../ticketOrders";
 import { getOrder, getPurchase } from "./client";
 import type { ShowsConfig } from "./config";
-import type { ShowsOrder } from "./types";
+import type { ShowsOrder, ShowsPurchase } from "./types";
 
 /**
  * Settle one ticket order from Shows' live state.
  *
  * Webhooks only say that something changed; they never carry an amount. The
  * purchase is the only source of state, and once Shows has committed an order
- * the order is the only source of money. `applyOrderState` stays the single
- * writer, so a webhook, a refresh and the reconcile job all agree and replay
- * without awarding twice.
+ * the order is the only source of money. State is only ever written by the
+ * ticket order state module, so a webhook, a refresh and the reconcile job all
+ * agree and replay without awarding twice.
  */
 export type ShowsSettleResult = "applied" | "ignored" | "failed";
 
@@ -71,29 +75,20 @@ function fromPurchase(
   }
 }
 
-/** Stamp a still-pending row so the 30-second refresh throttle rotates it. */
-async function touchPending(
-  payload: BasePayload,
-  reference: string
-): Promise<ShowsSettleResult> {
-  const { docs } = await payload.find({
-    collection: "ticket-orders",
-    where: { reference: { equals: reference } },
-    limit: 1,
-    depth: 0,
-  });
-  const row = docs[0];
-  if (!row) {
-    console.warn("[events] Shows settle found no ticket order", { reference });
-    return "failed";
-  }
+const CHECKING_STATES: readonly string[] = [
+  "payment_pending",
+  "confirmed",
+  "completed",
+];
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: row.id,
-    data: { lastSyncedAt: new Date().toISOString() },
-  });
-  return "ignored";
+/**
+ * Whether the buyer may already have paid. Shows commits an order once payment
+ * starts, so an order reference alone is enough to stop asking them to pay.
+ */
+function paymentStage(purchase: ShowsPurchase): "unpaid" | "checking" {
+  return purchase.orderReference || CHECKING_STATES.includes(purchase.state)
+    ? "checking"
+    : "unpaid";
 }
 
 export async function settleFromShows(
@@ -131,7 +126,18 @@ export async function settleFromShows(
     : fromPurchase(purchase.state, purchaseRef);
 
   if (state === "pending") {
-    return await touchPending(payload, purchaseRef);
+    const recorded = await recordPendingOrder(payload, {
+      reference: purchaseRef,
+      paymentStage: paymentStage(purchase),
+      purchaseExpiresAt: purchase.expiresAt,
+      orderReference: purchase.orderReference,
+    });
+    if (recorded === "failed") {
+      console.warn("[events] Shows settle found no ticket order", {
+        reference: purchaseRef,
+      });
+    }
+    return recorded;
   }
 
   const refundedMinor = order?.refundedMinor ?? 0;

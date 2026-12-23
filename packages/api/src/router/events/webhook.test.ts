@@ -837,4 +837,241 @@ describe("applyEvent", () => {
       )
     ).resolves.toBe("ignored");
   });
+
+  const CANCELLED_EVENT = envelope({
+    type: "event.cancelled",
+    aggregate: { type: "event", reference: "event-1", version: "2" },
+    data: { event: "event-1", state: "cancelled" },
+  });
+  const REFUND = envelope({
+    type: "refund.updated",
+    aggregate: { type: "order", reference: "ord_1", version: "1" },
+    data: { purchase: PURCHASE, entity: "refund_request", state: "completed" },
+  });
+
+  function eventRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "order-1",
+      user: "user-1",
+      reference: PURCHASE,
+      state: "paid",
+      eventId: "event-1",
+      eventName: "Lagos Live",
+      amountMinor: 850_000,
+      refundedMinor: 0,
+      pointsAwarded: 250,
+      pointsReversed: 0,
+      createdAt: new Date().toISOString(),
+      ...overrides,
+    };
+  }
+
+  function withRows(...rows: Record<string, unknown>[]) {
+    return createFakePayload({
+      collections: {
+        "ticket-orders": rows,
+        activities: [
+          {
+            id: "activity-1",
+            user: "user-1",
+            action: "eventTicket",
+            point: 250,
+            providerRef: `shows:order:${PURCHASE}`,
+          },
+        ],
+      },
+    });
+  }
+
+  /** Shows still calls the order confirmed, with this much given back. */
+  function refundedShows(refundedMinor: string) {
+    return fakeShows({
+      order: {
+        body: {
+          data: {
+            reference: "ord_1",
+            purchase: PURCHASE,
+            payment_state: "confirmed",
+            refund_state: "completed",
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: refundedMinor,
+          },
+        },
+      },
+    }).config;
+  }
+
+  it("records event cancellation on paid and pending orders", async () => {
+    const payload = withRows(
+      eventRow(),
+      eventRow({
+        id: "order-2",
+        reference: "ref_2",
+        state: "pending",
+        pointsAwarded: 0,
+      }),
+      eventRow({
+        id: "order-3",
+        reference: null,
+        state: "pending",
+        pointsAwarded: 0,
+      })
+    );
+
+    await expect(
+      applyEvent(CANCELLED_EVENT as never, payload as never, fakeShows().config)
+    ).resolves.toBe("applied");
+
+    const [paid, pending, noReference] = payload.docs("ticket-orders");
+    expect(paid).toMatchObject({
+      state: "cancelled",
+      eventCancelledAt: expect.any(String),
+      pointsAwarded: 250,
+      pointsReversed: 0,
+    });
+    for (const row of [pending, noReference]) {
+      expect(row).toMatchObject({
+        state: "pending",
+        eventCancelledAt: expect.any(String),
+        pointsAwarded: 0,
+      });
+    }
+    expect(payload.docs("activities")).toHaveLength(1);
+
+    // Nothing is left to stamp, so a redelivery changes nothing.
+    await expect(
+      applyEvent(CANCELLED_EVENT as never, payload as never, fakeShows().config)
+    ).resolves.toBe("ignored");
+  });
+
+  it("stamps an expired order when its event is cancelled, keeping it expired", async () => {
+    const payload = withRows(eventRow({ state: "expired", pointsAwarded: 0 }));
+
+    await expect(
+      applyEvent(CANCELLED_EVENT as never, payload as never, fakeShows().config)
+    ).resolves.toBe("applied");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "expired",
+      eventCancelledAt: expect.any(String),
+      pointsAwarded: 0,
+    });
+  });
+
+  it("stores an expired order paid after event cancellation as cancelled", async () => {
+    const payload = withRows(eventRow({ state: "expired", pointsAwarded: 0 }));
+    await applyEvent(
+      CANCELLED_EVENT as never,
+      payload as never,
+      fakeShows().config
+    );
+
+    await expect(
+      applyEvent(envelope() as never, payload as never, fakeShows().config)
+    ).resolves.toBe("applied");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      eventCancelledAt: expect.any(String),
+    });
+  });
+
+  it("cancels an order whose payment lands while the event is being cancelled", async () => {
+    const payload = withRows(eventRow({ state: "pending" }));
+    const find = payload.find;
+    let raced = false;
+    payload.find = async (args) => {
+      const result = await find(args);
+      const docs = result.docs.map((doc) => ({ ...doc }));
+      if (!raced) {
+        raced = true;
+        Object.assign(payload.docs("ticket-orders")[0] ?? {}, {
+          state: "paid",
+        });
+      }
+      return { ...result, docs };
+    };
+
+    await applyEvent(
+      CANCELLED_EVENT as never,
+      payload as never,
+      fakeShows().config
+    );
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      eventCancelledAt: expect.any(String),
+    });
+  });
+
+  it("counts pending and paid orders against one cancellation budget", async () => {
+    const rows = Array.from({ length: 600 }, (_, index) =>
+      eventRow({
+        id: `order-${index}`,
+        reference: `ref-${index}`,
+        state: index % 2 === 0 ? "paid" : "pending",
+      })
+    );
+    const payload = withRows(...rows);
+    const stamped = () =>
+      payload.docs("ticket-orders").filter((row) => row.eventCancelledAt);
+
+    await expect(
+      applyEvent(CANCELLED_EVENT as never, payload as never, fakeShows().config)
+    ).resolves.toBe("failed");
+    expect(stamped()).toHaveLength(500);
+
+    await expect(
+      applyEvent(CANCELLED_EVENT as never, payload as never, fakeShows().config)
+    ).resolves.toBe("applied");
+    expect(stamped()).toHaveLength(600);
+  });
+
+  it("stays cancelled when a partial refund follows event cancellation", async () => {
+    const payload = withRows(eventRow());
+    await applyEvent(
+      CANCELLED_EVENT as never,
+      payload as never,
+      fakeShows().config
+    );
+
+    await applyEvent(
+      REFUND as never,
+      payload as never,
+      refundedShows("425000")
+    );
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      refundedMinor: 425_000,
+      pointsReversed: 125,
+      eventCancelledAt: expect.any(String),
+    });
+  });
+
+  it("becomes refunded when a full refund follows event cancellation", async () => {
+    const payload = withRows(eventRow());
+    await applyEvent(
+      CANCELLED_EVENT as never,
+      payload as never,
+      fakeShows().config
+    );
+    const cancelledAt = payload.docs("ticket-orders")[0]?.eventCancelledAt;
+    expect(cancelledAt).toEqual(expect.any(String));
+
+    await applyEvent(
+      REFUND as never,
+      payload as never,
+      refundedShows("850000")
+    );
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "refunded",
+      refundedMinor: 850_000,
+      pointsReversed: 250,
+      eventCancelledAt: cancelledAt,
+    });
+  });
 });

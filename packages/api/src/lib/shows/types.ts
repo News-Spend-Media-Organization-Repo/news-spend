@@ -174,6 +174,7 @@ export type ShowsPurchaseResponse = {
     reference: string;
     state: string;
     order_reference?: string | null;
+    expires_at?: string | null;
   };
 };
 
@@ -185,6 +186,8 @@ export type ShowsPurchase = {
   reference: string;
   state: string;
   orderReference: string | null;
+  /** When the purchase itself lapses, not when its checkout link does. */
+  expiresAt: string | null;
 };
 
 /** `GET /products/ticketing/orders/{order}` (`PartnerOrder`). */
