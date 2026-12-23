@@ -725,6 +725,10 @@ export const enum_ticket_orders_state = pgEnum("enum_ticket_orders_state", [
   "refunded",
   "failed",
 ]);
+export const enum_ticket_orders_payment_stage = pgEnum(
+  "enum_ticket_orders_payment_stage",
+  ["unpaid", "checking"],
+);
 export const enum_witness_reports_report_type = pgEnum(
   "enum_witness_reports_report_type",
   ["shortMessage", "video", "picture"],
@@ -5616,11 +5620,31 @@ export const ticket_orders = pgTable(
       withTimezone: true,
       precision: 3,
     }),
+    purchaseExpiresAt: timestamp("purchase_expires_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
     state: enum_ticket_orders_state("state").default("pending"),
+    paymentStage: enum_ticket_orders_payment_stage("payment_stage"),
     orderVersion: varchar("order_version"),
     refundVersion: varchar("refund_version"),
     eventId: varchar("event_id"),
     eventName: varchar("event_name"),
+    eventImageUrl: varchar("event_image_url"),
+    eventVenue: varchar("event_venue"),
+    eventAddress: varchar("event_address"),
+    eventEndsAt: timestamp("event_ends_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
+    eventTimezone: varchar("event_timezone"),
+    eventCancelledAt: timestamp("event_cancelled_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
     sessionId: varchar("session_id"),
     sessionRevision: varchar("session_revision"),
     sessionAt: timestamp("session_at", {
@@ -5668,6 +5692,7 @@ export const ticket_orders = pgTable(
     uniqueIndex("ticket_orders_idempotency_key_idx").on(columns.idempotencyKey),
     uniqueIndex("ticket_orders_reference_idx").on(columns.reference),
     uniqueIndex("ticket_orders_order_reference_idx").on(columns.orderReference),
+    index("ticket_orders_event_ends_at_idx").on(columns.eventEndsAt),
     index("ticket_orders_session_id_idx").on(columns.sessionId),
     index("ticket_orders_updated_at_idx").on(columns.updatedAt),
     index("ticket_orders_created_at_idx").on(columns.createdAt),
@@ -9785,6 +9810,7 @@ type DatabaseSchema = {
   enum_shop_analytics_device: typeof enum_shop_analytics_device;
   enum_shop_analytics_platform: typeof enum_shop_analytics_platform;
   enum_ticket_orders_state: typeof enum_ticket_orders_state;
+  enum_ticket_orders_payment_stage: typeof enum_ticket_orders_payment_stage;
   enum_witness_reports_report_type: typeof enum_witness_reports_report_type;
   enum_audit_logs_operation: typeof enum_audit_logs_operation;
   enum_payload_jobs_log_task_slug: typeof enum_payload_jobs_log_task_slug;
