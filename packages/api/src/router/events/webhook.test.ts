@@ -9,7 +9,11 @@ import {
 import { createHmac } from "node:crypto";
 
 import type { ShowsConfig } from "../../lib/shows/config";
-import { createFakePayload } from "../../test-utils";
+import {
+  createFakePayload,
+  databaseError,
+  quotedBuyerData,
+} from "../../test-utils";
 import { applyEvent, showsWebhookHandler } from "./webhook";
 
 /**
@@ -432,16 +436,22 @@ describe("showsWebhookHandler", () => {
     expect(response.status).toBe(503);
   });
 
-  it("answers 500 when the effect fails", async () => {
+  it("answers 500 when the effect fails, and logs only the error's code", async () => {
     const original = console.error;
-    console.error = () => undefined;
+    const logged: unknown[][] = [];
+    console.error = (...args: unknown[]) => {
+      logged.push(args);
+    };
 
     try {
       const response = await showsWebhookHandler(request(), () => {
-        throw new Error("database is unreachable");
+        throw databaseError();
       });
 
       expect(response.status).toBe(500);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]?.[1]).toMatchObject({ error: { code: "40001" } });
+      expect(quotedBuyerData(logged)).toEqual([]);
     } finally {
       console.error = original;
     }

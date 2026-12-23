@@ -86,6 +86,46 @@ export async function expectError(
   throw new Error("expected the call to reject, but it resolved");
 }
 
+/** The buyer details `databaseError` quotes, as a real failed write would. */
+const QUOTED_BUYER = ["Ada Obi", "ada@test.dev", "+2348012345678"];
+
+/**
+ * A refused write as Drizzle throws it: the message and `params` quote the
+ * whole row, and the Postgres error underneath carries the code.
+ */
+export function databaseError(code = "40001"): Error {
+  const cause = Object.assign(new Error(`Key (${QUOTED_BUYER[1]}) refused`), {
+    code,
+  });
+  return Object.assign(
+    new Error(`Failed query: update\nparams: ${QUOTED_BUYER}`, { cause }),
+    { params: QUOTED_BUYER }
+  );
+}
+
+/** Buyer details reachable from a thrown error or a log call, causes included. */
+export function quotedBuyerData(value: unknown): string[] {
+  const texts: string[] = [];
+  const seen = new Set<unknown>();
+  const visit = (current: unknown) => {
+    if (typeof current === "string") {
+      texts.push(current);
+    }
+    if (typeof current !== "object" || current === null || seen.has(current)) {
+      return;
+    }
+    seen.add(current);
+    // Own names, not entries: an error's message, stack and cause are hidden.
+    for (const key of Object.getOwnPropertyNames(current)) {
+      visit(Reflect.get(current, key));
+    }
+  };
+  visit(value);
+  return QUOTED_BUYER.filter((entry) =>
+    texts.some((text) => text.includes(entry))
+  );
+}
+
 type Operation = {
   op: "find" | "findByID" | "create" | "update" | "delete" | "count";
   collection: string;

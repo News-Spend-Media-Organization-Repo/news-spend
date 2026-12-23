@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { createFakePayload } from "../test-utils";
+import {
+  createFakePayload,
+  databaseError,
+  expectError,
+  quotedBuyerData,
+} from "../test-utils";
 import type { ShowsConfig } from "./shows/config";
 import { settleFromShows } from "./shows/settle";
 import {
@@ -819,16 +824,19 @@ describe("settle", () => {
     expect(Date.parse(row?.lastSyncedAt)).toBeGreaterThan(Date.parse(old));
   });
 
-  it("surfaces a stamp the database refused", async () => {
+  it("surfaces a stamp the database refused without quoting the row", async () => {
     const payload = seeded();
     payload.update = async () => ({
       docs: [],
-      errors: [{ id: "order-1", message: "orderReference is not unique" }],
+      errors: [{ id: "order-1", message: databaseError().message }],
     });
 
-    await expect(
+    const error = await expectError(
       settleFromShows(payload as never, shows({ state: "quoted" }), "ref_1")
-    ).rejects.toThrow("orderReference is not unique");
+    );
+
+    expect(error.message).toBe("Ticket order write failed");
+    expect(quotedBuyerData(error)).toEqual([]);
   });
 
   it("fails for a purchase with no row", async () => {
@@ -1260,5 +1268,113 @@ describe("writes that race on one order", () => {
       );
       expect(stored(payload)?.checkoutUrl === LINK.checkoutUrl).toBe(kept);
     }
+  });
+});
+
+describe("a write the database refuses", () => {
+  const paid = { reference: "ref_1", state: "paid", amountMinor: 850_000 };
+  const checkout = {
+    reference: "ref_1",
+    checkoutUrl: "https://pay.test/ref_1",
+    expiresAt: "2026-12-23T12:00:00.000Z",
+  };
+  type Fake = ReturnType<typeof createFakePayload>;
+
+  for (const { title, row, refuse, act } of [
+    {
+      title: "the award's activity",
+      row: {},
+      refuse: "create",
+      act: (payload: Fake) => applyOrderState(payload as never, paid as never),
+    },
+    {
+      title: "the awarded points",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) => applyOrderState(payload as never, paid as never),
+    },
+    {
+      title: "the refund's activity",
+      row: { state: "paid", pointsAwarded: 250 },
+      refuse: "create",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "refunded",
+          refundedMinor: 850_000,
+          refundId: "refund-1",
+        }),
+    },
+    {
+      title: "the reversed points",
+      row: { state: "paid", pointsAwarded: 250 },
+      refuse: "update",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "refunded",
+          refundedMinor: 850_000,
+          refundId: "refund-1",
+        }),
+    },
+    {
+      title: "the new state",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "expired",
+        }),
+    },
+    {
+      title: "the first link",
+      row: { reference: undefined },
+      refuse: "update",
+      act: (payload: Fake) =>
+        recordCheckout(payload as never, "order-1", checkout),
+    },
+    {
+      title: "a renewed link",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) =>
+        storeCheckoutLink(payload as never, "order-1", checkout),
+    },
+    {
+      title: "the close of an unsent order",
+      row: { reference: undefined },
+      refuse: "update",
+      act: (payload: Fake) =>
+        closeUnsentOrder(payload as never, "order-1", "failed"),
+    },
+  ] as const) {
+    it(`throws ${title} with only the error's code`, async () => {
+      const payload = createFakePayload({
+        collections: { "ticket-orders": [order(row)] },
+      });
+      payload[refuse] = async () => {
+        throw databaseError();
+      };
+
+      const error = await expectError(act(payload));
+
+      expect(error.message).toBe("Ticket order write failed");
+      expect(error.code).toBe("40001");
+      expect(quotedBuyerData(error)).toEqual([]);
+    });
+  }
+
+  it("still treats a second award as a duplicate", async () => {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [order()] },
+    });
+    payload.create = async () => {
+      throw databaseError("23505");
+    };
+
+    await expect(
+      applyOrderState(payload as never, paid as never)
+    ).resolves.toBe("applied");
   });
 });

@@ -1,5 +1,6 @@
 import type { BasePayload } from "payload";
 
+import { errorLabel } from "../errorLabel";
 import {
   type ApplyOrderResult,
   applyOrderState,
@@ -20,10 +21,6 @@ import type { ShowsOrder, ShowsPurchase } from "./types";
  * agree and replay without awarding twice.
  */
 export type ShowsSettleResult = "applied" | "ignored" | "failed";
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** The app states Shows can report; anything else is logged and left pending. */
 function fromOrder(
@@ -109,7 +106,7 @@ async function readReport(
   } catch (error) {
     console.warn("[events] Shows purchase read failed", {
       reference: purchaseRef,
-      error: message(error),
+      error: errorLabel(error),
     });
     return null;
   }
@@ -122,7 +119,7 @@ async function readReport(
       console.warn("[events] Shows order read failed", {
         reference: purchaseRef,
         order: purchase.orderReference,
-        error: message(error),
+        error: errorLabel(error),
       });
       return null;
     }

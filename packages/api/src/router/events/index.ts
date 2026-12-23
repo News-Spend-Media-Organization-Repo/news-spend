@@ -2,6 +2,7 @@ import type { TicketOrder } from "@news-spend-media/payload/types";
 import z from "zod";
 import type { Context } from "../../context";
 import { protectedNoGuestProcedure, publicProcedure } from "../../index";
+import { orderWrite } from "../../lib/errorLabel";
 import { withKeyedLock } from "../../lib/keyedLock";
 import { createRateLimitMiddleware } from "../../lib/ratelimit";
 import { cached } from "../../lib/shows/cache";
@@ -618,31 +619,33 @@ const checkout = protectedNoGuestProcedure
 
       const order =
         findUnansweredOrder(pending, choice) ??
-        (await context.payload.create({
-          collection: "ticket-orders",
-          data: {
-            user: userId,
-            clientRef: crypto.randomUUID(),
-            idempotencyKey: crypto.randomUUID(),
-            state: "pending",
-            eventId: input.eventId,
-            ...ticketDetails(event, session),
-            sessionId: input.sessionId,
-            sessionRevision: input.sessionRevision,
-            sessionAt: session.starts_at,
-            items: selection.map((line) => ({
-              type: line.type,
-              name: tiers.get(line.type)?.name ?? null,
-              quantity: line.quantity,
-              // ShowsCheckout carries no amount, so the row records the shelf
-              // price until the purchase itself confirms what was charged.
-              unitPriceMinor: tiers.get(line.type)?.priceMinor ?? 0,
-            })),
-            amountMinor,
-            currency: CURRENCY,
-            buyer,
-          },
-        }));
+        (await orderWrite(() =>
+          context.payload.create({
+            collection: "ticket-orders",
+            data: {
+              user: userId,
+              clientRef: crypto.randomUUID(),
+              idempotencyKey: crypto.randomUUID(),
+              state: "pending",
+              eventId: input.eventId,
+              ...ticketDetails(event, session),
+              sessionId: input.sessionId,
+              sessionRevision: input.sessionRevision,
+              sessionAt: session.starts_at,
+              items: selection.map((line) => ({
+                type: line.type,
+                name: tiers.get(line.type)?.name ?? null,
+                quantity: line.quantity,
+                // ShowsCheckout carries no amount, so the row records the shelf
+                // price until the purchase itself confirms what was charged.
+                unitPriceMinor: tiers.get(line.type)?.priceMinor ?? 0,
+              })),
+              amountMinor,
+              currency: CURRENCY,
+              buyer,
+            },
+          })
+        ));
 
       let shown: ShowsCheckout;
       try {

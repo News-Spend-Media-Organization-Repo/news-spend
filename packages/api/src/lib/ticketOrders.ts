@@ -2,6 +2,7 @@ import type { TicketOrder } from "@news-spend-media/payload/types";
 import type { BasePayload } from "payload";
 
 import { isUniqueViolation } from "../router/survey/providerPoints";
+import { orderWrite, orderWriteError } from "./errorLabel";
 import { withKeyedLock } from "./keyedLock";
 import type { ShowsCheckout } from "./shows/types";
 
@@ -152,11 +153,13 @@ async function reconcileAward(
   points: number
 ): Promise<void> {
   if (points !== (order.pointsAwarded ?? 0)) {
-    await payload.update({
-      collection: "ticket-orders",
-      id: order.id,
-      data: { pointsAwarded: points },
-    });
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id: order.id,
+        data: { pointsAwarded: points },
+      })
+    );
   }
 }
 
@@ -280,14 +283,16 @@ export async function awardEventTicketPoints(
       }
       return "duplicate";
     }
-    throw error;
+    throw orderWriteError(error);
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { pointsAwarded: points },
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { pointsAwarded: points },
+    })
+  );
   return "awarded";
 }
 
@@ -337,11 +342,13 @@ export async function reverseEventTicketPoints(
 
   if (points <= 0) {
     if (target > reversed) {
-      await payload.update({
-        collection: "ticket-orders",
-        id: order.id,
-        data: { pointsReversed: target },
-      });
+      await orderWrite(() =>
+        payload.update({
+          collection: "ticket-orders",
+          id: order.id,
+          data: { pointsReversed: target },
+        })
+      );
     }
     return "nothing_to_reverse";
   }
@@ -375,14 +382,16 @@ export async function reverseEventTicketPoints(
     if (isUniqueViolation(error)) {
       return "nothing_to_reverse";
     }
-    throw error;
+    throw orderWriteError(error);
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { pointsReversed: target },
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { pointsReversed: target },
+    })
+  );
   return "reversed";
 }
 
@@ -498,11 +507,13 @@ async function payOrder(
   // A skip (per-event cap, cancelled event, fully refunded, no user) leaves
   // `pointsAwarded` at 0, so the marker is what stops reconciliation retrying
   // it forever. A throw never reaches this line, leaving the row to be retried.
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { awardAttemptedAt: new Date().toISOString() },
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { awardAttemptedAt: new Date().toISOString() },
+    })
+  );
   if (award === "skipped" || !reversePreAward) {
     return;
   }
@@ -564,15 +575,17 @@ export async function recordCheckout(
   checkout: ShowsCheckout
 ): Promise<void> {
   await withKeyedLock(rowLock(id), () =>
-    payload.update({
-      collection: "ticket-orders",
-      id,
-      data: {
-        reference: checkout.reference,
-        checkoutUrl: checkout.checkoutUrl,
-        checkoutExpiresAt: checkout.expiresAt,
-      },
-    })
+    orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: {
+          reference: checkout.reference,
+          checkoutUrl: checkout.checkoutUrl,
+          checkoutExpiresAt: checkout.expiresAt,
+        },
+      })
+    )
   );
 }
 
@@ -598,14 +611,16 @@ export async function storeCheckoutLink(
     if (!open || isCalledOff(row)) {
       return false;
     }
-    await payload.update({
-      collection: "ticket-orders",
-      id,
-      data: {
-        checkoutUrl: checkout.checkoutUrl,
-        checkoutExpiresAt: checkout.expiresAt,
-      },
-    });
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: {
+          checkoutUrl: checkout.checkoutUrl,
+          checkoutExpiresAt: checkout.expiresAt,
+        },
+      })
+    );
     return true;
   });
   return stored ?? false;
@@ -624,11 +639,13 @@ export async function closeUnsentOrder(
     if (row.reference || row.state !== "pending") {
       return false;
     }
-    await payload.update({
-      collection: "ticket-orders",
-      id,
-      data: { state },
-    });
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: { state },
+      })
+    );
     return true;
   });
   return closed ?? false;
@@ -641,15 +658,17 @@ async function updateWhile(
   state: "pending" | "expired",
   data: Partial<TicketOrder>
 ): Promise<boolean> {
-  const { docs, errors } = await payload.update({
-    collection: "ticket-orders",
-    where: { and: [{ id: { equals: id } }, { state: { equals: state } }] },
-    data,
-  });
+  const { docs, errors } = await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      where: { and: [{ id: { equals: id } }, { state: { equals: state } }] },
+      data,
+    })
+  );
   // A bulk update reports a refused write instead of throwing it.
   const [error] = errors;
   if (error) {
-    throw new Error(`Ticket order update failed: ${error.message}`);
+    throw orderWriteError(error);
   }
   return docs.length > 0;
 }
@@ -801,11 +820,13 @@ async function applyRow(
     return "ignored";
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: row.id,
-    data: orderPatch(row, input, refundAggregate, nextState, nextRefunded),
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: row.id,
+      data: orderPatch(row, input, refundAggregate, nextState, nextRefunded),
+    })
+  );
   return "applied";
 }
 

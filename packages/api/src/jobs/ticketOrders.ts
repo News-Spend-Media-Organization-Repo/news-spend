@@ -2,6 +2,7 @@ import { getPayload } from "@news-spend-media/payload";
 import { Cron } from "croner";
 import type { BasePayload, Where } from "payload";
 
+import { errorLabel } from "../lib/errorLabel";
 import type { ShowsConfig } from "../lib/shows/config";
 import { showsConfigFromEnv } from "../lib/shows/config";
 import { settleFromShows } from "../lib/shows/settle";
@@ -22,10 +23,6 @@ import { RECHECK_WINDOW_MS } from "../lib/ticketOrders";
 const STALE_AFTER_MS = 30 * 1000;
 const DEFAULT_MAX_AGE_HOURS = RECHECK_WINDOW_MS / (60 * 60 * 1000);
 const MAX_ROWS = 50;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export type ReconcileOptions = {
   now?: Date;
@@ -227,7 +224,8 @@ export async function reconcileTicketOrders(
     } catch (error) {
       result.failed += 1;
       payload.logger.error(
-        `ticket order reconcile failed for ${row.reference}: ${errorMessage(error)}`
+        { error: errorLabel(error) },
+        `ticket order reconcile failed for ${row.reference}`
       );
     }
   }
@@ -243,7 +241,7 @@ export function startTicketOrderReconcileJob(): Cron {
     expr,
     {
       catch: (error: unknown) =>
-        console.error("ticket order reconcile job failed", error),
+        console.error("ticket order reconcile job failed", errorLabel(error)),
     },
     async () => {
       try {
@@ -257,7 +255,7 @@ export function startTicketOrderReconcileJob(): Cron {
           );
         }
       } catch (error) {
-        console.error("ticket order reconcile job failed", error);
+        console.error("ticket order reconcile job failed", errorLabel(error));
       }
     }
   );

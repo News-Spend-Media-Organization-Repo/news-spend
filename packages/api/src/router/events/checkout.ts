@@ -2,6 +2,7 @@ import type { TicketOrder } from "@news-spend-media/payload/types";
 import { sql } from "@payloadcms/db-postgres/drizzle";
 import type { BasePayload } from "payload";
 
+import { errorLabel } from "../../lib/errorLabel";
 import { createCheckout, ShowsApiError } from "../../lib/shows/client";
 import type { ShowsConfig } from "../../lib/shows/config";
 import { settleFromShows } from "../../lib/shows/settle";
@@ -40,25 +41,6 @@ type SignedInUser = {
   email?: string | null;
   phone?: string | null;
 };
-
-/**
- * What a log may say about an error. Never its message: a database error
- * quotes every value of the row, and a Shows error may echo the buyer's input.
- */
-function errorLabel(error: unknown): { name: string; code?: string } {
-  if (!(error instanceof Error)) {
-    return { name: "unknown" };
-  }
-  // Drizzle wraps the database error that carries the code.
-  for (const source of [error, error.cause]) {
-    const code =
-      source instanceof Error && "code" in source ? source.code : undefined;
-    if (typeof code === "string") {
-      return { name: error.name, code };
-    }
-  }
-  return { name: error.name };
-}
 
 /** `items` is a json column, so read it defensively rather than trusting it. */
 export function readItems(value: TicketOrder["items"]): StoredItem[] {
@@ -333,6 +315,14 @@ function fitsRevision(order: TicketOrder, choice: CheckoutChoice): boolean {
   );
 }
 
+/**
+ * An unpaid order for a called-off event is not offered again. One being
+ * checked is: a new order could charge a buyer whose payment went through.
+ */
+function isWithdrawn(order: TicketOrder): boolean {
+  return isCalledOff(order) && order.paymentStage !== "checking";
+}
+
 /** The link to reuse without asking Shows: recent, live and for this choice. */
 function reusableLink(
   order: TicketOrder,
@@ -370,7 +360,7 @@ export async function findStoredCheckout(
   });
 
   for (const order of found.docs) {
-    if (isCalledOff(order) || !sameSelection(order, choice.selection)) {
+    if (isWithdrawn(order) || !sameSelection(order, choice.selection)) {
       continue;
     }
     const link = reusableLink(order, choice, now);
@@ -501,7 +491,7 @@ export async function reuseOrder(
   for (const order of pending) {
     if (
       !order.reference ||
-      isCalledOff(order) ||
+      isWithdrawn(order) ||
       !sameSelection(order, choice.selection)
     ) {
       continue;
@@ -523,7 +513,7 @@ export async function reuseOrder(
       fresh?.state === "paid" ||
       (fresh?.state === "pending" &&
         (settled === "failed" || fitsRevision(fresh, choice)));
-    if (!(fresh && open) || isCalledOff(fresh)) {
+    if (!(fresh && open) || isWithdrawn(fresh)) {
       continue;
     }
 

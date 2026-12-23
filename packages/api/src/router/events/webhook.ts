@@ -1,5 +1,6 @@
 import { getPayload } from "@news-spend-media/payload";
 import type { BasePayload, Where } from "payload";
+import { errorLabel } from "../../lib/errorLabel";
 import type { ShowsConfig } from "../../lib/shows/config";
 import { showsConfigFromEnv } from "../../lib/shows/config";
 import { settleFromShows } from "../../lib/shows/settle";
@@ -401,7 +402,7 @@ export async function showsWebhookHandler(
     console.error("[events] Shows webhook failed", {
       id: envelope.id,
       type: envelope.type,
-      err: error,
+      error: errorLabel(error),
     });
     return json({ message: "Could not process the webhook" }, 500);
   }

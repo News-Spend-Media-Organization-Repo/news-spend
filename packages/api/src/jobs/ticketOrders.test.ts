@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 
 import type { ShowsConfig } from "../lib/shows/config";
-import { createFakePayload } from "../test-utils";
+import {
+  createFakePayload,
+  databaseError,
+  quotedBuyerData,
+} from "../test-utils";
 import { reconcileTicketOrders } from "./ticketOrders";
 
 /**
@@ -310,6 +314,31 @@ describe("reconcileTicketOrders", () => {
       pointsAwarded: 0,
     });
   });
+
+  for (const op of ["update", "findByID"] as const) {
+    it(`counts a failed ${op} and logs only its code`, async () => {
+      const payload = createFakePayload({
+        collections: { "ticket-orders": [order()] },
+      });
+      payload[op] = async () => {
+        throw databaseError();
+      };
+      const logged: unknown[] = [];
+      payload.logger.error = (...args: unknown[]) => {
+        logged.push(args);
+      };
+
+      const result = await reconcileTicketOrders(payload as never, {
+        now: NOW,
+        shows: shows({ ref_1: PAID_PURCHASE }),
+      });
+
+      expect(result).toEqual({ checked: 1, changed: 0, failed: 1 });
+      expect(JSON.stringify(logged)).toContain("ref_1");
+      expect(JSON.stringify(logged)).toContain("40001");
+      expect(quotedBuyerData(logged)).toEqual([]);
+    });
+  }
 
   it("re-selects a row whose award attempt threw", async () => {
     const payload = createFakePayload({

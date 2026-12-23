@@ -20,9 +20,11 @@ import type {
 import {
   createFakePayload,
   type Doc,
+  databaseError,
   expectError,
   type FakePayload,
   mockContext,
+  quotedBuyerData,
   stubDrizzle,
 } from "../../test-utils";
 import { eventsRouter } from "./index";
@@ -1841,10 +1843,6 @@ describe("orders whose event was called off", () => {
     { title: "with a live link", row: () => live() },
     { title: "with an expired link", row: () => lapsedOrder(CANCELLED) },
     {
-      title: "being checked",
-      row: () => live({ paymentStage: "checking" }),
-    },
-    {
       title: "that never got a reference",
       row: () => live({ reference: undefined, checkoutUrl: undefined }),
     },
@@ -1894,6 +1892,72 @@ describe("orders whose event was called off", () => {
       expect(payload.docs("ticket-orders")).toHaveLength(1);
     });
   }
+
+  for (const { title, row, purchases } of [
+    {
+      title: "with a live link",
+      row: () => live({ paymentStage: "checking" }),
+      purchases: { status: 500 },
+    },
+    {
+      title: "with an expired link",
+      row: () => lapsedOrder({ ...CANCELLED, paymentStage: "checking" }),
+      purchases: {
+        body: { data: unpaidPurchase({ state: "payment_pending" }) },
+      },
+    },
+    {
+      title: "with an expired link when Shows cannot be read",
+      row: () => lapsedOrder({ ...CANCELLED, paymentStage: "checking" }),
+      purchases: { status: 500 },
+    },
+    {
+      title: "that Shows only now reports as being checked",
+      row: () => lapsedOrder(),
+      purchases: {
+        body: { data: unpaidPurchase({ state: "payment_pending" }) },
+      },
+    },
+  ]) {
+    it(`returns one being checked ${title}, without a replay`, async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [row()],
+        routes: { checkouts: second, purchases },
+        onFetch: (_entry, fake) => {
+          Object.assign(fake.docs("ticket-orders")[0] ?? {}, CANCELLED);
+        },
+      });
+
+      expect(await buy(ctx)).toMatchObject({
+        reference: "ref-1",
+        checkoutUrl: "https://pay.test/ref-1",
+        reused: true,
+      });
+      expect(postsIn(calls)).toHaveLength(0);
+      expect(payload.docs("ticket-orders")).toHaveLength(1);
+    });
+  }
+
+  it("does not reuse one that was being checked once Shows says it is unpaid", async () => {
+    const { ctx } = setup({
+      orders: [lapsedOrder({ ...CANCELLED, paymentStage: "checking" })],
+      routes: {
+        checkouts: second,
+        purchases: { body: { data: unpaidPurchase() } },
+      },
+    });
+
+    expect(await buy(ctx)).toMatchObject({ reference: "ref-2", reused: false });
+  });
+
+  it("does not resume one being checked", async () => {
+    const { calls, ctx } = setup({
+      orders: [live({ paymentStage: "checking" })],
+    });
+
+    expect((await expectError(resume(ctx))).code).toBe("BAD_REQUEST");
+    expect(calls).toHaveLength(0);
+  });
 
   it("does not reuse an order called off while Shows was asked about it", async () => {
     const { ctx } = setup({
@@ -2377,5 +2441,87 @@ describe("eventsRouter.order", () => {
     );
 
     expect(error.code).toBe("SERVICE_UNAVAILABLE");
+  });
+});
+
+describe("errors that leave the events procedures", () => {
+  useNewBuyerPerTest();
+
+  const fresh = {
+    body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+  };
+  type Ctx = ReturnType<typeof setup>["ctx"];
+
+  // sentryMiddleware reports exactly the error these calls reject with.
+  for (const { title, orders, refuse, act } of [
+    {
+      title: "checkout when the order cannot be created",
+      orders: () => [],
+      refuse: "create",
+      act: (ctx: Ctx) => call(eventsRouter.checkout, INPUT, { context: ctx }),
+    },
+    {
+      title: "checkout when the first link cannot be stored",
+      orders: () => [],
+      refuse: "update",
+      act: (ctx: Ctx) => call(eventsRouter.checkout, INPUT, { context: ctx }),
+    },
+    {
+      title: "resume when the link cannot be stored",
+      orders: () => [lapsedOrder()],
+      refuse: "update",
+      act: (ctx: Ctx) =>
+        call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx }),
+    },
+    {
+      title: "order when the refresh cannot be stored",
+      orders: () => [lapsedOrder()],
+      refuse: "update",
+      act: (ctx: Ctx) =>
+        call(eventsRouter.order, { reference: "ref-1" }, { context: ctx }),
+    },
+  ] as const) {
+    it(`carry no buyer data from ${title}`, async () => {
+      const { ctx, payload } = setup({
+        orders: orders(),
+        routes: {
+          checkouts: fresh,
+          purchases: { body: { data: purchase() } },
+        },
+      });
+      payload[refuse] = async () => {
+        throw databaseError();
+      };
+
+      const error = await expectError(act(ctx));
+
+      expect(error.message).toBe("Ticket order write failed");
+      expect(quotedBuyerData(error)).toEqual([]);
+    });
+  }
+
+  it("logs a failed Shows read without the message Shows sent", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { ctx } = setup({
+        orders: [lapsedOrder()],
+        routes: {
+          purchases: {
+            status: 422,
+            body: {
+              error: { code: "invalid_input", message: "ada@test.dev refused" },
+            },
+          },
+        },
+      });
+
+      await call(eventsRouter.order, { reference: "ref-1" }, { context: ctx });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(warn.mock.calls)).toContain("invalid_input");
+      expect(quotedBuyerData(warn.mock.calls)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
