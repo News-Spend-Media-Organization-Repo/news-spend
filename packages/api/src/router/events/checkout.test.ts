@@ -2712,3 +2712,163 @@ describe("errors that leave the events procedures", () => {
     }
   });
 });
+
+describe("replaying a checkout made under another configuration", () => {
+  useNewBuyerPerTest();
+
+  const FIRST_ORIGIN = "https://old.staging.test";
+  const FIRST_RETURN_URL = `${FIRST_ORIGIN}/events/return`;
+  const FIRST = {
+    checkoutOrigin: FIRST_ORIGIN,
+    checkoutReturnUrl: FIRST_RETURN_URL,
+  };
+  const FRESH = checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z");
+  const unanswered = (overrides: Doc = {}) =>
+    lapsedOrder({
+      reference: undefined,
+      checkoutUrl: undefined,
+      checkoutExpiresAt: undefined,
+      createdAt: "2026-11-17T09:55:00.000Z",
+      ...overrides,
+    });
+  const sentUrls = (calls: Recorded[]) =>
+    postsIn(calls).map((post) => {
+      const body = JSON.parse(String(post.body));
+      return { origin: body.origin, return_url: body.return_url };
+    });
+  const firstUrls = { origin: FIRST_ORIGIN, return_url: FIRST_RETURN_URL };
+  const currentUrls = { origin: ORIGIN, return_url: RETURN_URL };
+
+  it("stores both URLs on a new order before calling Shows", async () => {
+    const atPost: unknown[] = [];
+    const { ctx } = setup({
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+      onFetch: (entry, fake) => {
+        if (entry.method !== "POST") {
+          return;
+        }
+        const row = fake.docs("ticket-orders")[0];
+        atPost.push({
+          checkoutOrigin: row?.checkoutOrigin,
+          checkoutReturnUrl: row?.checkoutReturnUrl,
+        });
+      },
+    });
+
+    await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(atPost).toEqual([
+      { checkoutOrigin: ORIGIN, checkoutReturnUrl: RETURN_URL },
+    ]);
+  });
+
+  it("resumes with the stored URLs", async () => {
+    const { calls, ctx } = setup({
+      orders: [lapsedOrder(FIRST)],
+      routes: { checkouts: { body: FRESH } },
+    });
+
+    await call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx });
+
+    expect(sentUrls(calls)).toEqual([firstUrls]);
+  });
+
+  it("renews an expired link with the stored URLs and returns them", async () => {
+    const { calls, ctx } = setup({
+      orders: [lapsedOrder(FIRST)],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: { body: FRESH },
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(sentUrls(calls)).toEqual([firstUrls]);
+    expect(result.returnUrl).toBe(FIRST_RETURN_URL);
+  });
+
+  it("retries an unanswered order with the stored URLs and returns them", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [unanswered(FIRST)],
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(sentUrls(calls)).toEqual([firstUrls]);
+    expect(result.returnUrl).toBe(FIRST_RETURN_URL);
+  });
+
+  it("returns the stored return URL with a live link", async () => {
+    const { ctx } = setup({
+      orders: [
+        lapsedOrder({
+          ...FIRST,
+          createdAt: "2026-11-17T09:55:00.000Z",
+          checkoutExpiresAt: "2026-11-17T10:05:00.000Z",
+        }),
+      ],
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result.returnUrl).toBe(FIRST_RETURN_URL);
+  });
+
+  it("uses the current URLs for an order that stored none", async () => {
+    const { calls, ctx } = setup({
+      orders: [unanswered({ checkoutOrigin: null, checkoutReturnUrl: null })],
+      routes: { checkouts: { body: CHECKOUT_RESPONSE } },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(sentUrls(calls)).toEqual([currentUrls]);
+    expect(result.returnUrl).toBe(RETURN_URL);
+  });
+
+  const CONFLICT = {
+    status: 409,
+    body: { error: { code: "idempotency_conflict", message: "differs" } },
+  };
+
+  it("leaves the order alone when resume meets an idempotency conflict", async () => {
+    const before = lapsedOrder();
+    const { ctx, payload } = setup({
+      orders: [{ ...before }],
+      routes: { checkouts: CONFLICT },
+    });
+
+    const error = await expectError(
+      call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx })
+    );
+
+    expect(error.code).toBe("INTERNAL_SERVER_ERROR");
+    expect(payload.docs("ticket-orders")).toEqual([before]);
+  });
+
+  it("hands back the stored link when reuse meets an idempotency conflict", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: CONFLICT,
+      },
+    });
+
+    const result = await call(eventsRouter.checkout, INPUT, { context: ctx });
+
+    expect(result).toMatchObject({
+      reference: "ref-1",
+      checkoutUrl: "https://pay.test/ref-1",
+      reused: true,
+    });
+    expect(payload.docs("ticket-orders")).toHaveLength(1);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      checkoutUrl: "https://pay.test/ref-1",
+    });
+  });
+});

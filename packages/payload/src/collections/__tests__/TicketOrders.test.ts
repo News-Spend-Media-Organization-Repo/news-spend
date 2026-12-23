@@ -103,4 +103,15 @@ describe("ticket-orders access", () => {
     });
     expect(field("paymentStage")).not.toHaveProperty("defaultValue");
   });
+
+  test("keeps the checkout URLs as optional read-only text", () => {
+    for (const name of ["checkoutOrigin", "checkoutReturnUrl"]) {
+      const added = TicketOrders.fields.find(
+        (candidate) => "name" in candidate && candidate.name === name
+      );
+      expect(added).toMatchObject({ type: "text", admin: { readOnly: true } });
+      expect(added).not.toMatchObject({ required: true });
+      expect(added).not.toHaveProperty("defaultValue");
+    }
+  });
 });
