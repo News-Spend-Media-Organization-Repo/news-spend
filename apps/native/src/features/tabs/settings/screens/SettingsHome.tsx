@@ -30,11 +30,13 @@ import {
   PhoneCallIcon,
   ShareIcon,
   StarIcon,
+  TicketIcon,
   TrashIcon,
   UserIcon,
   UserMinusIcon,
 } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
+import { openMyTicketsAction } from "#/navigation/openMyTickets";
 import { authState, logout } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
 import { FOR_YOU_ENABLED } from "#/utils/featureFlags";
@@ -70,6 +72,11 @@ const settingsItems: SettingsItem[] = [
     title: "FAQ",
     icon: ArticleIcon,
     screen: "FAQ",
+  },
+  {
+    title: "My tickets",
+    icon: TicketIcon,
+    screen: "MyTickets",
   },
   {
     title: "Activities",
@@ -169,6 +176,10 @@ function SettingsHome() {
       if (screen === "RateApp") {
         // Not a route: Rate This App opens a sheet over this screen.
         setRateSheetOpen(true);
+        return;
+      }
+      if (screen === "MyTickets") {
+        navigation.dispatch(openMyTicketsAction());
         return;
       }
       navigation.navigate(screen);

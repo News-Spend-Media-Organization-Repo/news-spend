@@ -44,7 +44,9 @@ export function getCacheBuster(): string {
   return `${appVersion}:${Updates.updateId ?? QUERY_CACHE_VERSION}`;
 }
 
-export function createMMKVPersister(key = "reactQuery") {
+export const QUERY_CACHE_STORAGE_KEY = "reactQuery";
+
+export function createMMKVPersister(key = QUERY_CACHE_STORAGE_KEY) {
   return {
     persistClient: (client: PersistedClient) => {
       storage.set(key, JSON.stringify(client));

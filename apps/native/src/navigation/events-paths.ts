@@ -5,6 +5,7 @@
 export const EVENTS_PATHS = {
   order: "events/order/:reference",
   return: "events/return",
+  myTickets: "events/my-tickets",
 } as const;
 
 /**

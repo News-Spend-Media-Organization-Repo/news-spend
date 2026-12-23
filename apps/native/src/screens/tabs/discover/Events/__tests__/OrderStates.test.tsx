@@ -144,6 +144,13 @@ jest.mock("@react-navigation/native", () => ({
   useRoute: () => ({ params: { id: "evt-1", reference: "ref-1" } }),
 }));
 
+jest.mock("#/state/auth", () => ({
+  authState: { user: { id: "user-1", isAnonymous: false } },
+}));
+jest.mock("valtio", () => ({
+  useSnapshot: (state: unknown) => state,
+}));
+
 jest.mock("@tanstack/react-query", () => ({
   useQuery: (options: { input?: Record<string, unknown> }) => {
     const input = options.input ?? {};
@@ -153,6 +160,7 @@ jest.mock("@tanstack/react-query", () => ({
         error: mockOrderError,
         isError: mockOrderError !== null,
         isPending: false,
+        isPlaceholderData: false,
         refetch: mockRefetch,
       };
     }
@@ -170,6 +178,7 @@ jest.mock("@tanstack/react-query", () => ({
     mutateAsync: (input: { reference: string }) => options.mutationFn(input),
   }),
   useQueryClient: () => ({
+    getQueryData: () => undefined,
     getQueriesData: () => [],
     prefetchQuery: jest.fn(),
   }),
@@ -180,7 +189,13 @@ jest.mock("#/lib/orpc", () => ({
     events: {
       get: { queryOptions: (options: unknown) => options },
       inventory: { queryOptions: (options: unknown) => options },
-      order: { queryOptions: (options: unknown) => options },
+      orders: {
+        key: () => [["events", "orders"], {}],
+      },
+      order: {
+        queryKey: ({ input }: { input: unknown }) => ["events", "order", input],
+        queryOptions: (options: unknown) => options,
+      },
       resume: {
         mutationOptions: (options: Record<string, unknown> = {}) => {
           mockResumeOptions = options;
@@ -715,12 +730,36 @@ describe("OrderScreen actions", () => {
     await render(<OrderScreen />);
     await fireEvent.press(screen.getByText("My tickets"));
 
-    expect(mockDispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "NAVIGATE",
-        payload: expect.objectContaining({ name: "MyTickets" }),
-      })
-    );
+    const dispatched = mockDispatch.mock.calls[0]?.[0];
+    const action =
+      typeof dispatched === "function"
+        ? dispatched({ routes: [{ name: "Order", key: "order" }] })
+        : dispatched;
+    expect(action).toMatchObject({
+      type: "NAVIGATE",
+      payload: expect.objectContaining({ name: "MyTickets" }),
+    });
+  });
+
+  it("pops back to an existing My tickets instead of opening a duplicate", async () => {
+    await render(<OrderScreen />);
+    await fireEvent.press(screen.getByText("My tickets"));
+
+    const dispatched = mockDispatch.mock.calls[0]?.[0];
+    const action =
+      typeof dispatched === "function"
+        ? dispatched({
+            routes: [
+              { name: "DiscoverHome", key: "home" },
+              { name: "MyTickets", key: "tickets" },
+              { name: "Order", key: "order" },
+            ],
+          })
+        : dispatched;
+    expect(action).toMatchObject({
+      type: "POP_TO",
+      payload: expect.objectContaining({ name: "MyTickets" }),
+    });
   });
 
   it("uses the existing contact support action", async () => {

@@ -23,20 +23,27 @@ const LEADING_SLASHES = /^\/+/;
 const EVENT_ORDER_PATH = /^\/?events\/order\//;
 
 /**
- * The order screens live in the Discover stack whose paths are nested under
- * the tab, but their public links carry no tab segment. Add the segment the
- * router expects. The return link Shows calls (`events/return?purchase=<ref>`)
- * becomes the order path, and `/events/order/<reference>` stays supported for
- * the CMS redirect; every other path is untouched.
+ * The order and My tickets screens live in the Discover stack whose paths are
+ * nested under the tab, but their public links carry no tab segment. Add the
+ * segment the router expects. The return link Shows calls
+ * (`events/return?purchase=<ref>`) becomes the order path, and
+ * `/events/order/<reference>` and `/events/my-tickets` stay supported for the
+ * CMS redirect; every other path is untouched.
  */
 function withDiscoverTab(path: string) {
   const [pathname = "", query = ""] = path.split("?");
+  const normalized = pathname.replace(LEADING_SLASHES, "");
+  const querySuffix = query ? `?${query}` : "";
 
-  if (pathname.replace(LEADING_SLASHES, "") === EVENTS_PATHS.return) {
+  if (normalized === EVENTS_PATHS.return) {
     const purchase = new URLSearchParams(query).get("purchase");
     if (purchase) {
       return `${TAB_PATHS.Discover}/${eventsOrderPath(purchase)}`;
     }
+  }
+
+  if (normalized === EVENTS_PATHS.myTickets) {
+    return `${TAB_PATHS.Discover}/${normalized}${querySuffix}`;
   }
 
   return EVENT_ORDER_PATH.test(path)

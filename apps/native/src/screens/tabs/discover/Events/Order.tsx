@@ -6,7 +6,7 @@ import {
   useNavigation,
   useRoute,
 } from "@react-navigation/native";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -18,14 +18,17 @@ import {
   type ScrollViewInstance,
   View,
 } from "react-native";
+import { useSnapshot } from "valtio";
 import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { contactSupport } from "#/features/tabs/settings/screens/support/faq/contactSupport";
+import { findListedOrder } from "#/hooks/discover/useTicketOrders";
 import { MapPinIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
+import { authState } from "#/state/auth";
 import { useTabBarHeight } from "#/state/route-state";
 import { formatNaira } from "./EventRow";
 import { formatEventDate } from "./eventDate";
@@ -244,18 +247,23 @@ function OrderActions({
   view,
   notice,
   busyAction,
+  savedOnly,
   onAction,
 }: {
   view: OrderView;
   notice: string | null;
   busyAction: OrderAction | null;
+  savedOnly: boolean;
   onAction: (action: OrderAction) => void;
 }) {
   const tabBarHeight = useTabBarHeight();
   const secondary = view.secondary;
   const busy = busyAction !== null;
+  const disabledFor = (action: OrderAction) =>
+    busy ||
+    (savedOnly && (action === "continuePayment" || action === "receipt"));
   const state = (action: OrderAction) => ({
-    disabled: busy,
+    disabled: disabledFor(action),
     busy: busyAction === action,
   });
 
@@ -270,7 +278,7 @@ function OrderActions({
       <Button
         accessibilityState={state(view.primary)}
         className="h-auto min-h-12 py-3"
-        isDisabled={busy}
+        isDisabled={disabledFor(view.primary)}
         onPress={() => onAction(view.primary)}
       >
         {busyAction === view.primary ? (
@@ -282,7 +290,7 @@ function OrderActions({
         <Button
           accessibilityState={state(secondary)}
           className="h-auto min-h-12 py-3"
-          isDisabled={busy}
+          isDisabled={disabledFor(secondary)}
           onPress={() => onAction(secondary)}
           variant="ghost"
         >
@@ -303,18 +311,34 @@ export function OrderScreen() {
   // screen.
   const rootNavigation = useNavigation();
   const isFocused = useIsFocused();
+  const queryClient = useQueryClient();
+  const { user } = useSnapshot(authState);
+  const buyerId = user && !user.isAnonymous ? user.id : null;
   const [appActive, setAppActive] = useState(
     AppState.currentState !== "background" &&
       AppState.currentState !== "inactive"
   );
+  const saved = findListedOrder(queryClient, buyerId, reference);
   const orderQuery = useQuery(
-    orpc.events.order.queryOptions({ input: { reference } })
+    orpc.events.order.queryOptions({
+      input: { reference },
+      queryKey: [
+        ...orpc.events.order.queryKey({ input: { reference } }),
+        buyerId,
+      ],
+      placeholderData: saved,
+      networkMode: "always",
+    })
   );
   const resumeMutation = useMutation(
     // Offline, fail now: a paused request leaves the button locked.
     orpc.events.resume.mutationOptions({ networkMode: "always" })
   );
-  const order = orderQuery.data;
+  const failedWithSaved =
+    orderQuery.isError && !orderQuery.data && Boolean(saved);
+  const order = orderQuery.data ?? (failedWithSaved ? saved : undefined);
+  const savedOnly =
+    Boolean(saved) && (orderQuery.isPlaceholderData || failedWithSaved);
   const pending = order?.state === "pending";
   const { refetch } = orderQuery;
   const resuming = useRef(false);
@@ -467,6 +491,9 @@ export function OrderScreen() {
   };
 
   const onAction = (action: OrderAction) => {
+    if (savedOnly && (action === "continuePayment" || action === "receipt")) {
+      return;
+    }
     switch (action) {
       case "continuePayment":
         if (order.state === "pending" && !order.eventCancelled) {
@@ -488,7 +515,14 @@ export function OrderScreen() {
         contactSupport();
         return;
       case "myTickets":
-        navigation.dispatch(CommonActions.navigate("MyTickets"));
+        navigation.dispatch((state) => {
+          const existing = state.routes.some(
+            ({ name }) => name === "MyTickets"
+          );
+          return existing
+            ? StackActions.popTo("MyTickets")
+            : CommonActions.navigate("MyTickets");
+        });
         return;
       default:
         return;
@@ -505,6 +539,11 @@ export function OrderScreen() {
         contentContainerStyle={{ paddingBottom: 24 }}
         ref={scrollRef}
       >
+        {failedWithSaved ? (
+          <Text className="text-center text-muted text-sm">
+            You're offline. Showing your saved ticket.
+          </Text>
+        ) : null}
         <TicketCard
           date={date}
           day={day}
@@ -550,6 +589,7 @@ export function OrderScreen() {
         busyAction={busyAction}
         notice={notice}
         onAction={onAction}
+        savedOnly={savedOnly}
         view={view}
       />
     </Screen>
