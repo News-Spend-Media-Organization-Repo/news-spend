@@ -66,6 +66,10 @@ export const TicketOrders: CollectionConfig = {
       type: "date",
     },
     {
+      name: "purchaseExpiresAt",
+      type: "date",
+    },
+    {
       name: "state",
       type: "select",
       defaultValue: "pending",
@@ -76,6 +80,15 @@ export const TicketOrders: CollectionConfig = {
         { label: "Cancelled", value: "cancelled" },
         { label: "Refunded", value: "refunded" },
         { label: "Failed", value: "failed" },
+      ],
+    },
+    {
+      // No default: empty means we have not heard from Shows.
+      name: "paymentStage",
+      type: "select",
+      options: [
+        { label: "Unpaid", value: "unpaid" },
+        { label: "Checking", value: "checking" },
       ],
     },
     {
@@ -95,6 +108,31 @@ export const TicketOrders: CollectionConfig = {
       type: "text",
     },
     {
+      name: "eventImageUrl",
+      type: "text",
+    },
+    {
+      name: "eventVenue",
+      type: "text",
+    },
+    {
+      name: "eventAddress",
+      type: "text",
+    },
+    {
+      name: "eventEndsAt",
+      type: "date",
+      index: true,
+    },
+    {
+      name: "eventTimezone",
+      type: "text",
+    },
+    {
+      name: "eventCancelledAt",
+      type: "date",
+    },
+    {
       name: "sessionId",
       type: "text",
       index: true,
@@ -109,6 +147,7 @@ export const TicketOrders: CollectionConfig = {
       type: "date",
     },
     {
+      // Each entry may also carry the ticket type's `name`, or null.
       name: "items",
       type: "json",
     },
