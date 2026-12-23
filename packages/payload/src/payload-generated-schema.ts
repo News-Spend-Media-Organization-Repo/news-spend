@@ -5620,6 +5620,8 @@ export const ticket_orders = pgTable(
       withTimezone: true,
       precision: 3,
     }),
+    checkoutOrigin: varchar("checkout_origin"),
+    checkoutReturnUrl: varchar("checkout_return_url"),
     purchaseExpiresAt: timestamp("purchase_expires_at", {
       mode: "string",
       withTimezone: true,
