@@ -8,7 +8,11 @@ import {
 } from "bun:test";
 
 import type { ShowsConfig } from "../lib/shows/config";
-import { createFakePayload } from "../test-utils";
+import {
+  createFakePayload,
+  databaseError,
+  quotedBuyerData,
+} from "../test-utils";
 import { reconcileTicketOrders } from "./ticketOrders";
 
 /**
@@ -311,6 +315,31 @@ describe("reconcileTicketOrders", () => {
     });
   });
 
+  for (const op of ["update", "findByID"] as const) {
+    it(`counts a failed ${op} and logs only its code`, async () => {
+      const payload = createFakePayload({
+        collections: { "ticket-orders": [order()] },
+      });
+      payload[op] = async () => {
+        throw databaseError();
+      };
+      const logged: unknown[] = [];
+      payload.logger.error = (...args: unknown[]) => {
+        logged.push(args);
+      };
+
+      const result = await reconcileTicketOrders(payload as never, {
+        now: NOW,
+        shows: shows({ ref_1: PAID_PURCHASE }),
+      });
+
+      expect(result).toEqual({ checked: 1, changed: 0, failed: 1 });
+      expect(JSON.stringify(logged)).toContain("ref_1");
+      expect(JSON.stringify(logged)).toContain("40001");
+      expect(quotedBuyerData(logged)).toEqual([]);
+    });
+  }
+
   it("re-selects a row whose award attempt threw", async () => {
     const payload = createFakePayload({
       collections: {
@@ -475,5 +504,212 @@ describe("reconcileTicketOrders", () => {
     expect(
       payload.docs("ticket-orders").find((row) => row.reference === "paid-1")
     ).toMatchObject({ state: "paid", pointsAwarded: 250 });
+  });
+
+  it("pays an expired order inside 72 hours that Shows now reports paid", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({
+            state: "expired",
+            createdAt: new Date(NOW.getTime() - 71 * 3_600_000).toISOString(),
+          }),
+        ],
+      },
+    });
+    const options = { now: NOW, shows: shows({ ref_1: PAID_PURCHASE }) };
+
+    const first = await reconcileTicketOrders(payload as never, options);
+    const second = await reconcileTicketOrders(payload as never, options);
+
+    expect(first).toEqual({ checked: 1, changed: 1, failed: 0 });
+    expect(second).toEqual({ checked: 0, changed: 0, failed: 0 });
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+    });
+    expect(payload.docs("activities")).toHaveLength(1);
+  });
+
+  it("does not read an expired order older than 72 hours", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({
+            state: "expired",
+            createdAt: new Date(NOW.getTime() - 73 * 3_600_000).toISOString(),
+          }),
+        ],
+      },
+    });
+
+    const result = await reconcileTicketOrders(payload as never, {
+      now: NOW,
+      shows: shows({ ref_1: PAID_PURCHASE }),
+    });
+
+    expect(result).toEqual({ checked: 0, changed: 0, failed: 0 });
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("expired");
+  });
+
+  it("does not re-read an expired order it has just checked", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({
+            state: "expired",
+            lastSyncedAt: new Date(NOW.getTime() - 10_000).toISOString(),
+          }),
+        ],
+      },
+    });
+
+    const result = await reconcileTicketOrders(payload as never, {
+      now: NOW,
+      shows: shows({ ref_1: PAID_PURCHASE }),
+    });
+
+    expect(result.checked).toBe(0);
+  });
+
+  /** A Shows where nothing is paid, recording which purchases are read. */
+  function readOrder() {
+    const reads: string[] = [];
+    const config = shows({});
+    config.fetchImpl = ((input: Parameters<typeof fetch>[0]) => {
+      const reference = String(input).split("/").pop() ?? "";
+      reads.push(reference);
+      const state = reference.startsWith("expired") ? "expired" : "ready";
+      return Promise.resolve(Response.json(purchase(reference, state)));
+    }) as typeof fetch;
+    return { reads, config };
+  }
+
+  function rowsOf(state: string, count: number, minutesOld: number) {
+    return Array.from({ length: count }, (_, index) =>
+      order({
+        id: `${state}-${index}`,
+        reference: `${state}-${index}`,
+        state,
+        createdAt: new Date(
+          NOW.getTime() - (index + minutesOld) * 60_000
+        ).toISOString(),
+      })
+    );
+  }
+
+  it("reads 50 stale pending rows before 10 older expired rows", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          ...rowsOf("expired", 10, 500),
+          ...rowsOf("pending", 50, 10),
+        ],
+      },
+    });
+    const { reads, config } = readOrder();
+    const options = { now: NOW, shows: config };
+
+    await reconcileTicketOrders(payload as never, options);
+    expect(reads).toHaveLength(50);
+    expect(reads.every((reference) => reference.startsWith("pending"))).toBe(
+      true
+    );
+
+    await reconcileTicketOrders(payload as never, options);
+    expect(reads.slice(50)).toHaveLength(10);
+    expect(
+      reads.slice(50).every((reference) => reference.startsWith("expired"))
+    ).toBe(true);
+  });
+
+  it("spends a shared budget on pending rows first", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          ...rowsOf("expired", 10, 500),
+          ...rowsOf("pending", 3, 10),
+        ],
+      },
+    });
+    const { reads, config } = readOrder();
+
+    await reconcileTicketOrders(payload as never, {
+      now: NOW,
+      shows: config,
+      limit: 5,
+    });
+
+    expect(reads.map((reference) => reference.split("-")[0])).toEqual([
+      "pending",
+      "pending",
+      "pending",
+      "expired",
+      "expired",
+    ]);
+  });
+
+  it.each([
+    ["pending", 60, 2],
+    ["expired", 120, 3],
+  ])("reaches every %s row over runs 15 minutes apart", async (state, count, runs) => {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": rowsOf(state, count, 10) },
+    });
+    const { reads, config } = readOrder();
+
+    for (let run = 0; run < runs; run += 1) {
+      const now = new Date(NOW.getTime() + run * 15 * 60_000);
+      setSystemTime(now);
+      await reconcileTicketOrders(payload as never, { now, shows: config });
+    }
+
+    expect(new Set(reads).size).toBe(count);
+  });
+
+  it("reads paid recovery before older pending rows", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          ...rowsOf("pending", 3, 100),
+          ...rowsOf("paid", 1, 10),
+        ],
+      },
+    });
+    const { reads, config } = readOrder();
+
+    await reconcileTicketOrders(payload as never, { now: NOW, shows: config });
+
+    expect(reads).toHaveLength(4);
+    expect(reads[0]).toBe("paid-0");
+  });
+
+  it("does not unpay a recovered order on one cancelled read", async () => {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [order({ state: "paid" })] },
+    });
+    let orderReads = 0;
+    const config = shows({ ref_1: PAID_PURCHASE });
+    const answer = config.fetchImpl as typeof fetch;
+    config.fetchImpl = ((...args: Parameters<typeof fetch>) => {
+      if (String(args[0]).includes("/orders/")) {
+        orderReads += 1;
+        if (orderReads === 1) {
+          return Promise.resolve(
+            Response.json(paidOrder({ payment_state: "cancelled" }))
+          );
+        }
+      }
+      return answer(...args);
+    }) as typeof fetch;
+
+    await reconcileTicketOrders(payload as never, { now: NOW, shows: config });
+
+    expect(orderReads).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+    });
+    expect(payload.docs("activities")).toHaveLength(1);
   });
 });

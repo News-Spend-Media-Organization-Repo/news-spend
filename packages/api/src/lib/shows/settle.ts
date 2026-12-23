@@ -1,24 +1,27 @@
 import type { BasePayload } from "payload";
 
-import { applyOrderState, type TicketOrderState } from "../ticketOrders";
+import { errorLabel } from "../errorLabel";
+import {
+  type ApplyOrderResult,
+  applyOrderState,
+  type OnOrderPaid,
+  recordPendingOrder,
+  type TicketOrderState,
+} from "../ticketOrders";
 import { getOrder, getPurchase } from "./client";
 import type { ShowsConfig } from "./config";
-import type { ShowsOrder } from "./types";
+import type { ShowsOrder, ShowsPurchase } from "./types";
 
 /**
  * Settle one ticket order from Shows' live state.
  *
  * Webhooks only say that something changed; they never carry an amount. The
  * purchase is the only source of state, and once Shows has committed an order
- * the order is the only source of money. `applyOrderState` stays the single
- * writer, so a webhook, a refresh and the reconcile job all agree and replay
- * without awarding twice.
+ * the order is the only source of money. State is only ever written by the
+ * ticket order state module, so a webhook, a refresh and the reconcile job all
+ * agree and replay without awarding twice.
  */
 export type ShowsSettleResult = "applied" | "ignored" | "failed";
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** The app states Shows can report; anything else is logged and left pending. */
 function fromOrder(
@@ -71,45 +74,42 @@ function fromPurchase(
   }
 }
 
-/** Stamp a still-pending row so the 30-second refresh throttle rotates it. */
-async function touchPending(
-  payload: BasePayload,
-  reference: string
-): Promise<ShowsSettleResult> {
-  const { docs } = await payload.find({
-    collection: "ticket-orders",
-    where: { reference: { equals: reference } },
-    limit: 1,
-    depth: 0,
-  });
-  const row = docs[0];
-  if (!row) {
-    console.warn("[events] Shows settle found no ticket order", { reference });
-    return "failed";
-  }
+const CHECKING_STATES: readonly string[] = [
+  "payment_pending",
+  "confirmed",
+  "completed",
+];
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: row.id,
-    data: { lastSyncedAt: new Date().toISOString() },
-  });
-  return "ignored";
+/**
+ * Whether the buyer may already have paid. Shows commits an order once payment
+ * starts, so an order reference alone is enough to stop asking them to pay.
+ */
+function paymentStage(purchase: ShowsPurchase): "unpaid" | "checking" {
+  return purchase.orderReference || CHECKING_STATES.includes(purchase.state)
+    ? "checking"
+    : "unpaid";
 }
 
-export async function settleFromShows(
-  payload: BasePayload,
+type ShowsReport = {
+  purchase: ShowsPurchase;
+  order: ShowsOrder | null;
+  state: TicketOrderState | "pending";
+};
+
+/** Read the purchase and any committed order, or null when a read fails. */
+async function readReport(
   config: ShowsConfig,
   purchaseRef: string
-): Promise<ShowsSettleResult> {
-  let purchase: Awaited<ReturnType<typeof getPurchase>>;
+): Promise<ShowsReport | null> {
+  let purchase: ShowsPurchase;
   try {
     purchase = await getPurchase(config, purchaseRef);
   } catch (error) {
     console.warn("[events] Shows purchase read failed", {
       reference: purchaseRef,
-      error: message(error),
+      error: errorLabel(error),
     });
-    return "failed";
+    return null;
   }
 
   let order: ShowsOrder | null = null;
@@ -120,24 +120,48 @@ export async function settleFromShows(
       console.warn("[events] Shows order read failed", {
         reference: purchaseRef,
         order: purchase.orderReference,
-        error: message(error),
+        error: errorLabel(error),
       });
-      return "failed";
+      return null;
     }
   }
 
-  const state = order
-    ? fromOrder(order, purchaseRef)
-    : fromPurchase(purchase.state, purchaseRef);
+  return {
+    purchase,
+    order,
+    state: order
+      ? fromOrder(order, purchaseRef)
+      : fromPurchase(purchase.state, purchaseRef),
+  };
+}
 
+async function applyReport(
+  payload: BasePayload,
+  purchaseRef: string,
+  { purchase, order, state }: ShowsReport,
+  secondRead: boolean,
+  onPaid?: OnOrderPaid
+): Promise<ApplyOrderResult> {
   if (state === "pending") {
-    return await touchPending(payload, purchaseRef);
+    const recorded = await recordPendingOrder(payload, {
+      reference: purchaseRef,
+      paymentStage: paymentStage(purchase),
+      purchaseExpiresAt: purchase.expiresAt,
+      orderReference: purchase.orderReference,
+    });
+    if (recorded === "failed") {
+      console.warn("[events] Shows settle found no ticket order", {
+        reference: purchaseRef,
+      });
+    }
+    return recorded;
   }
 
   const refundedMinor = order?.refundedMinor ?? 0;
-  return await applyOrderState(payload, {
+  const input = {
     reference: purchaseRef,
     state,
+    ...(secondRead ? { cancellationConfirmed: true as const } : {}),
     ...(order ? { orderReference: order.reference } : {}),
     ...(order && order.paymentState === "confirmed"
       ? { amountMinor: order.totalMinor }
@@ -151,5 +175,37 @@ export async function settleFromShows(
           refundId: `reconcile:${purchaseRef}:${refundedMinor}`,
         }
       : {}),
-  });
+  };
+  return await applyOrderState(payload, input, onPaid);
+}
+
+export async function settleFromShows(
+  payload: BasePayload,
+  config: ShowsConfig,
+  purchaseRef: string,
+  onPaid?: OnOrderPaid
+): Promise<ShowsSettleResult> {
+  const first = await readReport(config, purchaseRef);
+  if (!first) {
+    return "failed";
+  }
+  const result = await applyReport(payload, purchaseRef, first, false, onPaid);
+  if (result !== "unconfirmed") {
+    return result;
+  }
+
+  // "Cancelled" met a paid row. The row was already paid when it was refused,
+  // so a read that starts now is newer than the payment and can be trusted.
+  const second = await readReport(config, purchaseRef);
+  if (!second) {
+    return "failed";
+  }
+  const confirmed = await applyReport(
+    payload,
+    purchaseRef,
+    second,
+    true,
+    onPaid
+  );
+  return confirmed === "unconfirmed" ? "failed" : confirmed;
 }

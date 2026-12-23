@@ -1,29 +1,29 @@
 import { getPayload } from "@news-spend-media/payload";
 import { Cron } from "croner";
-import type { BasePayload } from "payload";
+import type { BasePayload, Where } from "payload";
 
+import { errorLabel } from "../lib/errorLabel";
 import type { ShowsConfig } from "../lib/shows/config";
 import { showsConfigFromEnv } from "../lib/shows/config";
 import { settleFromShows } from "../lib/shows/settle";
+import { RECHECK_WINDOW_MS } from "../lib/ticketOrders";
+import { notifyTicketPaid } from "../lib/ticketPaidNotice";
 
 /**
  * Reconcile orders a webhook missed.
  *
  * The webhook is the primary source, but a lost delivery leaves a pending row
  * behind and a crash between storing `paid` and awarding points leaves the
- * points unpaid. Both are picked up here: Shows is read through the same
- * `settleFromShows` the webhook and the order screen use, and `applyOrderState`
- * remains the only state writer, so a replay is idempotent and the award
- * follows the same rules as a webhook.
+ * points unpaid. An order we called expired can also still be paid, by a slow
+ * bank transfer for example. All are picked up here: Shows is read through the
+ * same `settleFromShows` the webhook and the order screen use, and the ticket
+ * order state module remains the only state writer, so a replay is idempotent
+ * and the award follows the same rules as a webhook.
  */
 
 const STALE_AFTER_MS = 30 * 1000;
-const DEFAULT_MAX_AGE_HOURS = 72;
+const DEFAULT_MAX_AGE_HOURS = RECHECK_WINDOW_MS / (60 * 60 * 1000);
 const MAX_ROWS = 50;
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export type ReconcileOptions = {
   now?: Date;
@@ -72,9 +72,18 @@ async function findPaidRecovery(
   return docs;
 }
 
-/** Pending rows a webhook never reached, judged by their last sync or age. */
-async function findStalePending(
+/**
+ * Rows in `state` that are inside the window and due another look, the least
+ * recently checked first.
+ *
+ * The job runs far less often than rows go stale, so every unfinished row is
+ * due on every run. Oldest-created first would re-read the same rows each time
+ * and never reach the rest. Rows never checked come before all others; that
+ * takes two queries because Postgres sorts nulls last.
+ */
+async function findLeastRecentlyChecked(
   payload: BasePayload,
+  state: "pending" | "expired",
   now: Date,
   maxAgeHours: number,
   limit: number
@@ -87,31 +96,19 @@ async function findStalePending(
   const windowStart = new Date(
     now.getTime() - maxAgeHours * 60 * 60 * 1000
   ).toISOString();
+  const inWindow: Where[] = [
+    { reference: { exists: true } },
+    { createdAt: { greater_than: windowStart } },
+    { state: { equals: state } },
+  ];
 
-  const { docs } = await payload.find({
+  const { docs: neverChecked } = await payload.find({
     collection: "ticket-orders",
     where: {
       and: [
-        { reference: { exists: true } },
-        { createdAt: { greater_than: windowStart } },
-        {
-          or: [
-            {
-              and: [
-                { state: { equals: "pending" } },
-                { lastSyncedAt: { exists: false } },
-                { createdAt: { less_than: staleBefore } },
-              ],
-            },
-            {
-              and: [
-                { state: { equals: "pending" } },
-                { lastSyncedAt: { exists: true } },
-                { lastSyncedAt: { less_than: staleBefore } },
-              ],
-            },
-          ],
-        },
+        ...inWindow,
+        { lastSyncedAt: { exists: false } },
+        { createdAt: { less_than: staleBefore } },
       ],
     },
     sort: "createdAt",
@@ -119,15 +116,34 @@ async function findStalePending(
     depth: 0,
   });
 
-  return docs;
+  const remaining = limit - neverChecked.length;
+  if (remaining <= 0) {
+    return neverChecked;
+  }
+
+  const { docs: checked } = await payload.find({
+    collection: "ticket-orders",
+    where: {
+      and: [
+        ...inWindow,
+        { lastSyncedAt: { exists: true } },
+        { lastSyncedAt: { less_than: staleBefore } },
+      ],
+    },
+    sort: "lastSyncedAt",
+    limit: remaining,
+    depth: 0,
+  });
+
+  return [...neverChecked, ...checked];
 }
 
 type RowOutcome = "changed" | "unchanged" | "failed";
 
 /**
- * Reconcile one row. A read that comes back still `pending` stamps
- * `lastSyncedAt`, so the 50-row window rotates instead of pinning the same
- * abandoned checkouts for ever.
+ * Reconcile one row. A successful read that leaves the row pending or expired
+ * stamps `lastSyncedAt`, which sends it to the back of the queue in
+ * `findLeastRecentlyChecked`. A failed read does not, so it is retried first.
  */
 async function reconcileRow(
   payload: BasePayload,
@@ -145,7 +161,10 @@ async function reconcileRow(
 
   // Captured before the write: settle may move the row on.
   const previousState = row.state;
-  const outcome = await settleFromShows(payload, shows, reference);
+  const outcome = await settleFromShows(payload, shows, reference, (order) => {
+    // Not awaited: the next row must not wait on a push.
+    notifyTicketPaid(payload, order);
+  });
   if (outcome === "failed") {
     return "failed";
   }
@@ -178,17 +197,24 @@ export async function reconcileTicketOrders(
   }
 
   const paid = await findPaidRecovery(payload, now, maxAgeHours, limit);
-  const pending = await findStalePending(
+  // Pending rows a webhook never reached.
+  const pending = await findLeastRecentlyChecked(
     payload,
+    "pending",
     now,
     maxAgeHours,
     limit - paid.length
   );
-  // Paid recovery has already claimed its rows; oldest first decides the order
-  // the remaining budget is spent in.
-  const rows = [...paid, ...pending].sort((left, right) =>
-    String(left.createdAt).localeCompare(String(right.createdAt))
+  // Rows we called expired that Shows may since have been paid for.
+  const expired = await findLeastRecentlyChecked(
+    payload,
+    "expired",
+    now,
+    maxAgeHours,
+    limit - paid.length - pending.length
   );
+  // Money recovery first, the long shots last.
+  const rows = [...paid, ...pending, ...expired];
 
   for (const row of rows) {
     result.checked += 1;
@@ -202,7 +228,8 @@ export async function reconcileTicketOrders(
     } catch (error) {
       result.failed += 1;
       payload.logger.error(
-        `ticket order reconcile failed for ${row.reference}: ${errorMessage(error)}`
+        { error: errorLabel(error) },
+        `ticket order reconcile failed for ${row.reference}`
       );
     }
   }
@@ -218,7 +245,7 @@ export function startTicketOrderReconcileJob(): Cron {
     expr,
     {
       catch: (error: unknown) =>
-        console.error("ticket order reconcile job failed", error),
+        console.error("ticket order reconcile job failed", errorLabel(error)),
     },
     async () => {
       try {
@@ -232,7 +259,7 @@ export function startTicketOrderReconcileJob(): Cron {
           );
         }
       } catch (error) {
-        console.error("ticket order reconcile job failed", error);
+        console.error("ticket order reconcile job failed", errorLabel(error));
       }
     }
   );

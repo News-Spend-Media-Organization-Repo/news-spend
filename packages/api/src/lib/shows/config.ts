@@ -22,6 +22,8 @@ export type ShowsConfig = {
   baseUrl?: string;
   /** Per-request timeout; defaults to 10 seconds. Webhooks pass less. */
   timeoutMs?: number;
+  /** Epoch ms by which all requests on this config must be done, retries included. */
+  deadlineAt?: number;
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
 };

@@ -1,7 +1,21 @@
 import { describe, expect, it } from "bun:test";
 
-import { createFakePayload } from "../test-utils";
-import { applyOrderState, pointsFor } from "./ticketOrders";
+import {
+  createFakePayload,
+  databaseError,
+  expectError,
+  quotedBuyerData,
+} from "../test-utils";
+import type { ShowsConfig } from "./shows/config";
+import { settleFromShows } from "./shows/settle";
+import {
+  applyOrderState,
+  closeUnsentOrder,
+  pointsFor,
+  recordCheckout,
+  stampUnpaidEventCancelled,
+  storeCheckoutLink,
+} from "./ticketOrders";
 
 /**
  * The order state machine and its Dream Points.
@@ -599,5 +613,768 @@ describe("applyOrderState", () => {
         state: "paid",
       })
     ).resolves.toBe("failed");
+  });
+});
+
+const EXPIRES_AT = "2026-12-23T12:30:00.000Z";
+
+/** A Shows config answering one purchase and, when given, its order. */
+function shows(
+  purchase: { state: string; order_reference?: string | null },
+  paymentState?: string,
+  onRead?: () => void
+): ShowsConfig {
+  return {
+    credential: "test-credential",
+    origin: "https://cms.newsspend.com",
+    returnUrl: "https://cms.newsspend.com/events/return",
+    fetchImpl: ((input: Parameters<typeof fetch>[0]) => {
+      onRead?.();
+      return Promise.resolve(
+        Response.json({
+          data: String(input).includes("/orders/")
+            ? {
+                reference: "ord_1",
+                purchase: "ref_1",
+                payment_state: paymentState,
+                refund_state: null,
+                currency: "NGN",
+                scale: 2,
+                total_minor: "850000",
+                refunded_minor: "0",
+              }
+            : { reference: "ref_1", expires_at: EXPIRES_AT, ...purchase },
+        })
+      );
+    }) as typeof fetch,
+  };
+}
+
+const WITH_ORDER = { state: "payment_pending", order_reference: "ord_1" };
+
+describe("settle", () => {
+  function seeded(overrides: Record<string, unknown> = {}) {
+    return createFakePayload({
+      collections: { "ticket-orders": [order(overrides)] },
+    });
+  }
+
+  it('stores an unpaid stage for purchase "quoted" with no order', async () => {
+    const payload = seeded();
+
+    await expect(
+      settleFromShows(payload as never, shows({ state: "quoted" }), "ref_1")
+    ).resolves.toBe("ignored");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      paymentStage: "unpaid",
+      purchaseExpiresAt: EXPIRES_AT,
+      lastSyncedAt: expect.any(String),
+    });
+    expect(payload.docs("ticket-orders")[0]?.orderReference).toBeUndefined();
+  });
+
+  it.each([
+    "payment_pending",
+    "confirmed",
+    "completed",
+  ])('stores a checking stage for purchase "%s" with no order', async (state) => {
+    const payload = seeded();
+
+    await settleFromShows(payload as never, shows({ state }), "ref_1");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      paymentStage: "checking",
+    });
+  });
+
+  it.each([
+    "awaiting_payment",
+    "manual_review",
+  ])('stores a checking stage for order "%s"', async (paymentState) => {
+    const payload = seeded();
+
+    await settleFromShows(
+      payload as never,
+      shows(
+        { state: "awaiting_checkout", order_reference: "ord_1" },
+        paymentState
+      ),
+      "ref_1"
+    );
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      paymentStage: "checking",
+      orderReference: "ord_1",
+      purchaseExpiresAt: EXPIRES_AT,
+    });
+  });
+
+  it("returns an expired row to pending when Shows still reports it pending", async () => {
+    const payload = seeded({ state: "expired" });
+
+    await expect(
+      settleFromShows(
+        payload as never,
+        shows(WITH_ORDER, "awaiting_payment"),
+        "ref_1"
+      )
+    ).resolves.toBe("applied");
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "pending",
+      paymentStage: "checking",
+      orderReference: "ord_1",
+      purchaseExpiresAt: EXPIRES_AT,
+    });
+    expect(payload.docs("activities")).toHaveLength(0);
+  });
+
+  it.each([
+    "paid",
+    "cancelled",
+    "refunded",
+    "failed",
+  ])("never moves a %s row back to pending", async (state) => {
+    const payload = seeded({ state });
+
+    await expect(
+      settleFromShows(
+        payload as never,
+        shows(WITH_ORDER, "awaiting_payment"),
+        "ref_1"
+      )
+    ).resolves.toBe("ignored");
+
+    const row = payload.docs("ticket-orders")[0];
+    expect(row?.state).toBe(state);
+    expect(row?.paymentStage).toBeUndefined();
+  });
+
+  it("does not overwrite a payment that lands while Shows is being read", async () => {
+    const payload = seeded();
+    const config = shows({ state: "quoted" }, undefined, () => {
+      Object.assign(payload.docs("ticket-orders")[0] ?? {}, {
+        state: "paid",
+        pointsAwarded: 250,
+      });
+    });
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    const row = payload.docs("ticket-orders")[0];
+    expect(row).toMatchObject({ state: "paid", pointsAwarded: 250 });
+    expect(row?.paymentStage).toBeUndefined();
+  });
+
+  it("does not overwrite a payment that lands between the row read and the stamp", async () => {
+    for (const state of ["pending", "expired"]) {
+      const payload = seeded({ state });
+      const find = payload.find;
+      payload.find = async (args) => {
+        const result = await find(args);
+        const docs = result.docs.map((doc) => ({ ...doc }));
+        Object.assign(payload.docs("ticket-orders")[0] ?? {}, {
+          state: "paid",
+        });
+        return { ...result, docs };
+      };
+
+      await expect(
+        settleFromShows(payload as never, shows({ state: "quoted" }), "ref_1")
+      ).resolves.toBe("ignored");
+
+      const row = payload.docs("ticket-orders")[0];
+      expect(row?.state).toBe("paid");
+      expect(row?.paymentStage).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["paid", {}],
+    ["cancelled", { eventCancelledAt: "2026-12-20T09:00:00.000Z" }],
+  ])('keeps a row that became %s during a stale "expired" read', async (state, extra) => {
+    const payload = seeded(extra);
+    const config = shows({ state: "expired" }, undefined, () => {
+      Object.assign(payload.docs("ticket-orders")[0] ?? {}, { state });
+    });
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("ignored");
+
+    expect(payload.docs("ticket-orders")[0]?.state).toBe(state);
+  });
+
+  it("stamps an expired row Shows still reports expired", async () => {
+    const old = "2026-11-17T09:00:00.000Z";
+    const payload = seeded({ state: "expired", lastSyncedAt: old });
+
+    await settleFromShows(
+      payload as never,
+      shows({ state: "expired" }),
+      "ref_1"
+    );
+
+    const row = payload.docs("ticket-orders")[0];
+    expect(row?.state).toBe("expired");
+    expect(Date.parse(row?.lastSyncedAt)).toBeGreaterThan(Date.parse(old));
+  });
+
+  it("surfaces a stamp the database refused without quoting the row", async () => {
+    const payload = seeded();
+    payload.update = async () => ({
+      docs: [],
+      errors: [{ id: "order-1", message: databaseError().message }],
+    });
+
+    const error = await expectError(
+      settleFromShows(payload as never, shows({ state: "quoted" }), "ref_1")
+    );
+
+    expect(error.message).toBe("Ticket order write failed");
+    expect(quotedBuyerData(error)).toEqual([]);
+  });
+
+  it("fails for a purchase with no row", async () => {
+    await expect(
+      settleFromShows(
+        createFakePayload() as never,
+        shows({ state: "quoted" }),
+        "ref_1"
+      )
+    ).resolves.toBe("failed");
+  });
+});
+
+describe("applyOrderState after an event is cancelled", () => {
+  const CANCELLED_AT = "2026-12-20T09:00:00.000Z";
+
+  it("stores a late payment as cancelled and awards nothing", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [order({ eventCancelledAt: CANCELLED_AT })],
+      },
+    });
+
+    await applyOrderState(payload as never, {
+      reference: "ref_1",
+      state: "paid",
+      amountMinor: 850_000,
+    });
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      eventCancelledAt: CANCELLED_AT,
+      pointsAwarded: 0,
+      awardAttemptedAt: expect.any(String),
+    });
+    expect(payload.docs("activities")).toHaveLength(0);
+  });
+
+  it("still reverses an award whose row was never stamped", async () => {
+    // The activity landed but the row write after it did not.
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [order({ eventCancelledAt: CANCELLED_AT })],
+        activities: [
+          {
+            id: "activity-1",
+            user: "user-1",
+            action: "eventTicket",
+            point: 250,
+            providerRef: "shows:order:ref_1",
+          },
+        ],
+      },
+    });
+
+    await applyOrderState(payload as never, {
+      reference: "ref_1",
+      state: "paid",
+      amountMinor: 850_000,
+      refundedMinor: 425_000,
+      refundId: "refund-1",
+    });
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      pointsAwarded: 250,
+      pointsReversed: 125,
+    });
+  });
+
+  it("keeps a full refund that landed before the cancellation was applied", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [order({ state: "refunded", refundedMinor: 850_000 })],
+      },
+    });
+
+    await applyOrderState(payload as never, {
+      reference: "ref_1",
+      state: "cancelled",
+      eventCancelled: true,
+    });
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "refunded",
+      eventCancelledAt: expect.any(String),
+    });
+  });
+
+  it("does not award a capped order once its siblings are cancelled", async () => {
+    // A cancellation is applied in batches, so a refund can reach this order
+    // after its siblings were stamped but before it was.
+    const cancelled = { state: "cancelled", eventCancelledAt: CANCELLED_AT };
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({ ...cancelled, id: "a", reference: "a", pointsAwarded: 250 }),
+          order({ ...cancelled, id: "b", reference: "b", pointsAwarded: 250 }),
+          order({ id: "c", reference: "c", state: "paid" }),
+        ],
+      },
+    });
+
+    await applyOrderState(payload as never, {
+      reference: "c",
+      state: "paid",
+      amountMinor: 850_000,
+      refundedMinor: 425_000,
+      refundId: "refund-1",
+    });
+
+    expect(payload.docs("activities")).toHaveLength(0);
+    expect(payload.docs("ticket-orders")[2]).toMatchObject({
+      state: "paid",
+      refundedMinor: 425_000,
+      pointsAwarded: 0,
+    });
+  });
+});
+
+describe("settle: a cancelled report", () => {
+  type Read = { order: string } | { purchase: string } | "down";
+
+  /**
+   * A Shows answering one full report per entry: a committed order in that
+   * payment state, or a purchase with no order. `onReport` runs as each starts.
+   */
+  function reports(reads: Read[], onReport?: (index: number) => void) {
+    let started = 0;
+    const purchaseReads = () => started;
+    const config = shows({ state: "confirmed" });
+    config.fetchImpl = ((input: Parameters<typeof fetch>[0]) => {
+      const isOrder = String(input).includes("/orders/");
+      if (!isOrder) {
+        onReport?.(started);
+        started += 1;
+      }
+      const read = reads[started - 1];
+      if (!read) {
+        throw new Error("unexpected extra read");
+      }
+      if (read === "down") {
+        throw new Error("Shows is down");
+      }
+      const data = isOrder
+        ? {
+            reference: "ord_1",
+            purchase: "ref_1",
+            payment_state: "order" in read ? read.order : null,
+            refund_state: null,
+            currency: "NGN",
+            scale: 2,
+            total_minor: "850000",
+            refunded_minor: "0",
+          }
+        : {
+            reference: "ref_1",
+            state: "purchase" in read ? read.purchase : "confirmed",
+            order_reference: "order" in read ? "ord_1" : null,
+          };
+      return Promise.resolve(Response.json({ data }));
+    }) as typeof fetch;
+    return { config, purchaseReads };
+  }
+
+  const AWARD = {
+    id: "activity-1",
+    user: "user-1",
+    action: "eventTicket",
+    point: 250,
+    providerRef: "shows:order:ref_1",
+  };
+
+  function seeded(overrides: Record<string, unknown> = {}) {
+    return createFakePayload({
+      collections: {
+        "ticket-orders": [
+          order({ state: "paid", pointsAwarded: 250, ...overrides }),
+        ],
+        activities: [AWARD],
+      },
+    });
+  }
+
+  it.each([
+    ["order", { order: "cancelled" }],
+    ["purchase", { purchase: "cancelled" }],
+  ] as const)("applies a %s cancellation a second read confirms", async (_label, read) => {
+    const payload = seeded();
+    const { config, purchaseReads } = reports([read, read]);
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("applied");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      pointsAwarded: 250,
+    });
+  });
+
+  it("keeps a paid row paid when the second read says paid", async () => {
+    const payload = seeded();
+    const { config, purchaseReads } = reports([
+      { order: "cancelled" },
+      { order: "confirmed" },
+    ]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+      pointsReversed: 0,
+    });
+    expect(payload.docs("activities")).toEqual([AWARD]);
+  });
+
+  it.each([
+    "awaiting_payment",
+    "expired",
+  ])('keeps a paid row paid when the second read says "%s"', async (state) => {
+    const payload = seeded();
+    const { config } = reports([{ order: "cancelled" }, { order: state }]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("leaves the row alone and asks for a retry when the second read fails", async () => {
+    const payload = seeded();
+    const before = { ...payload.docs("ticket-orders")[0] };
+    const { config } = reports([{ order: "cancelled" }, "down"]);
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("failed");
+
+    expect(payload.docs("ticket-orders")[0]).toEqual(before);
+  });
+
+  it("confirms again when the payment landed during the first read", async () => {
+    const payload = seeded({ state: "pending", pointsAwarded: 0 });
+    const { config, purchaseReads } = reports(
+      [{ order: "cancelled" }, { order: "confirmed" }],
+      () => {
+        Object.assign(payload.docs("ticket-orders")[0] ?? {}, {
+          state: "paid",
+          pointsAwarded: 250,
+        });
+      }
+    );
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it("confirms again when the payment lands while this write waits its turn", async () => {
+    const payload = seeded({ state: "pending", pointsAwarded: 0 });
+    const { config, purchaseReads } = reports([
+      { order: "cancelled" },
+      { order: "confirmed" },
+    ]);
+
+    // The payment takes the row's lock first; the settle queues behind it.
+    await Promise.all([
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+      settleFromShows(payload as never, config, "ref_1"),
+    ]);
+
+    expect(purchaseReads()).toBe(2);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
+  it.each([
+    "pending",
+    "expired",
+    "cancelled",
+    "refunded",
+  ])("reads Shows once for a %s row", async (state) => {
+    const payload = seeded({ state });
+    const { config, purchaseReads } = reports([{ order: "cancelled" }]);
+
+    await settleFromShows(payload as never, config, "ref_1");
+
+    expect(purchaseReads()).toBe(1);
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("cancelled");
+  });
+});
+
+describe("writes that race on one order", () => {
+  const LINK = {
+    reference: "ref_1",
+    checkoutUrl: "https://pay.test/fresh",
+    expiresAt: "2026-11-17T10:10:00.000Z",
+  };
+
+  /**
+   * Payload reads a row, then writes every field of it back, so two writers
+   * that overlap undo each other. The plain fake merges and would hide that.
+   */
+  function racing(row: Record<string, unknown>) {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [row] },
+    });
+    const update = payload.update.bind(payload);
+    payload.update = async (args) => {
+      if (args.collection !== "ticket-orders") {
+        return update(args);
+      }
+      const before = structuredClone(payload.docs("ticket-orders")[0]);
+      // The link write is the slow one, so unprotected it would land last.
+      await Bun.sleep("checkoutUrl" in args.data ? 20 : 1);
+      return update({ ...args, data: { ...before, ...args.data } });
+    };
+    return payload;
+  }
+
+  const stored = (payload: ReturnType<typeof racing>) =>
+    payload.docs("ticket-orders")[0];
+
+  it("keeps a payment that lands beside a new link", async () => {
+    const payload = racing(order());
+
+    await Promise.all([
+      storeCheckoutLink(payload as never, "order-1", LINK),
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+      checkoutUrl: LINK.checkoutUrl,
+    });
+  });
+
+  it("keeps a refund that lands beside a new link", async () => {
+    const payload = racing(order({ state: "paid", pointsAwarded: 250 }));
+
+    await Promise.all([
+      applyOrderState(payload as never, {
+        reference: "ref_1",
+        state: "refunded",
+        refundId: "refund-1",
+        refundedMinor: 850_000,
+      }),
+      storeCheckoutLink(payload as never, "order-1", LINK),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      state: "refunded",
+      refundedMinor: 850_000,
+      pointsReversed: 250,
+    });
+  });
+
+  it("keeps a cancelled event that lands beside the first link", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await Promise.all([
+      recordCheckout(payload as never, "order-1", LINK),
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      reference: "ref_1",
+      checkoutUrl: LINK.checkoutUrl,
+      state: "pending",
+    });
+    expect(stored(payload)?.eventCancelledAt).toBeString();
+  });
+
+  it("keeps a payment when the event is called off using a row read before it had a reference", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await recordCheckout(payload as never, "order-1", LINK);
+    const [stamped] = await Promise.all([
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+    ]);
+
+    // Whichever goes first, a payment for a called-off event is not a ticket.
+    expect(stored(payload)?.state).toBe(stamped ? "cancelled" : "paid");
+    expect(Boolean(stored(payload)?.eventCancelledAt)).toBe(stamped);
+  });
+
+  it("keeps a cancelled event beside our own expiry", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await Promise.all([
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+      closeUnsentOrder(payload as never, "order-1", "expired"),
+    ]);
+
+    expect(stored(payload)?.state).toBe("expired");
+    expect(stored(payload)?.eventCancelledAt).toBeString();
+  });
+
+  it("never closes an order Shows knows about", async () => {
+    const payload = racing(order());
+
+    expect(await closeUnsentOrder(payload as never, "order-1", "failed")).toBe(
+      false
+    );
+    expect(stored(payload)?.state).toBe("pending");
+  });
+
+  it("stores a link only while the order can still use one", async () => {
+    const cases = [
+      { row: { state: "pending" }, kept: true },
+      { row: { state: "paid" }, kept: true },
+      { row: { state: "expired" }, kept: false },
+      { row: { state: "refunded" }, kept: false },
+      {
+        row: { state: "pending", eventCancelledAt: "2026-11-17" },
+        kept: false,
+      },
+      { row: { state: "paid", eventCancelledAt: "2026-11-17" }, kept: true },
+    ];
+    for (const { row, kept } of cases) {
+      const payload = racing(order(row));
+      expect(await storeCheckoutLink(payload as never, "order-1", LINK)).toBe(
+        kept
+      );
+      expect(stored(payload)?.checkoutUrl === LINK.checkoutUrl).toBe(kept);
+    }
+  });
+});
+
+describe("a write the database refuses", () => {
+  const paid = { reference: "ref_1", state: "paid", amountMinor: 850_000 };
+  const checkout = {
+    reference: "ref_1",
+    checkoutUrl: "https://pay.test/ref_1",
+    expiresAt: "2026-12-23T12:00:00.000Z",
+  };
+  type Fake = ReturnType<typeof createFakePayload>;
+
+  for (const { title, row, refuse, act } of [
+    {
+      title: "the award's activity",
+      row: {},
+      refuse: "create",
+      act: (payload: Fake) => applyOrderState(payload as never, paid as never),
+    },
+    {
+      title: "the awarded points",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) => applyOrderState(payload as never, paid as never),
+    },
+    {
+      title: "the refund's activity",
+      row: { state: "paid", pointsAwarded: 250 },
+      refuse: "create",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "refunded",
+          refundedMinor: 850_000,
+          refundId: "refund-1",
+        }),
+    },
+    {
+      title: "the reversed points",
+      row: { state: "paid", pointsAwarded: 250 },
+      refuse: "update",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "refunded",
+          refundedMinor: 850_000,
+          refundId: "refund-1",
+        }),
+    },
+    {
+      title: "the new state",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) =>
+        applyOrderState(payload as never, {
+          reference: "ref_1",
+          state: "expired",
+        }),
+    },
+    {
+      title: "the first link",
+      row: { reference: undefined },
+      refuse: "update",
+      act: (payload: Fake) =>
+        recordCheckout(payload as never, "order-1", checkout),
+    },
+    {
+      title: "a renewed link",
+      row: {},
+      refuse: "update",
+      act: (payload: Fake) =>
+        storeCheckoutLink(payload as never, "order-1", checkout),
+    },
+    {
+      title: "the close of an unsent order",
+      row: { reference: undefined },
+      refuse: "update",
+      act: (payload: Fake) =>
+        closeUnsentOrder(payload as never, "order-1", "failed"),
+    },
+  ] as const) {
+    it(`throws ${title} with only the error's code`, async () => {
+      const payload = createFakePayload({
+        collections: { "ticket-orders": [order(row)] },
+      });
+      payload[refuse] = async () => {
+        throw databaseError();
+      };
+
+      const error = await expectError(act(payload));
+
+      expect(error.message).toBe("Ticket order write failed");
+      expect(error.code).toBe("40001");
+      expect(quotedBuyerData(error)).toEqual([]);
+    });
+  }
+
+  it("still treats a second award as a duplicate", async () => {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [order()] },
+    });
+    payload.create = async () => {
+      throw databaseError("23505");
+    };
+
+    await expect(
+      applyOrderState(payload as never, paid as never)
+    ).resolves.toBe("applied");
   });
 });

@@ -2,7 +2,9 @@ import type { TicketOrder } from "@news-spend-media/payload/types";
 import type { BasePayload } from "payload";
 
 import { isUniqueViolation } from "../router/survey/providerPoints";
+import { orderWrite, orderWriteError } from "./errorLabel";
 import { withKeyedLock } from "./keyedLock";
+import type { ShowsCheckout } from "./shows/types";
 
 /**
  * The ticket order state machine and its Dream Points.
@@ -15,6 +17,12 @@ import { withKeyedLock } from "./keyedLock";
  * - every event version is compared over the whole decimal value, so version
  *   10 is newer than 9 rather than older because "1" sorts before "9".
  */
+
+/**
+ * How long after it was created an order is still checked against Shows. A
+ * bank transfer can confirm long after the row was called expired.
+ */
+export const RECHECK_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 export type TicketOrderState =
   | "paid"
@@ -38,7 +46,31 @@ export type OrderStateInput = {
   orderReference?: string;
   refundedMinor?: number;
   refundId?: string;
+  /** The event itself was called off, rather than Shows cancelling the order. */
+  eventCancelled?: true;
+  /** Shows was asked again after the row was seen paid, and still said so. */
+  cancellationConfirmed?: true;
 };
+
+/**
+ * `unconfirmed` means Shows' "cancelled" met a paid row and nothing was
+ * written: the answer may be older than the payment. Read Shows again and
+ * apply that with `cancellationConfirmed`.
+ */
+export type ApplyOrderResult = "applied" | "ignored" | "failed" | "unconfirmed";
+
+export type PendingOrderInput = {
+  reference: string;
+  paymentStage: "unpaid" | "checking";
+  purchaseExpiresAt: string | null;
+  orderReference: string | null;
+};
+
+/**
+ * Called once when an order that was waiting is stored as paid. It runs inside
+ * the order lock, so it must not be awaited or do slow work.
+ */
+export type OnOrderPaid = (order: TicketOrder) => void;
 
 export type TicketOrderWithRefund = TicketOrder & { refundId?: string };
 
@@ -127,11 +159,13 @@ async function reconcileAward(
   points: number
 ): Promise<void> {
   if (points !== (order.pointsAwarded ?? 0)) {
-    await payload.update({
-      collection: "ticket-orders",
-      id: order.id,
-      data: { pointsAwarded: points },
-    });
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id: order.id,
+        data: { pointsAwarded: points },
+      })
+    );
   }
 }
 
@@ -159,7 +193,20 @@ async function paidOrdersForEvent(
       and: [
         { user: { equals: userId } },
         { eventId: { equals: order.eventId } },
-        { state: { equals: "paid" } },
+        {
+          or: [
+            { state: { equals: "paid" } },
+            // Calling the event off must not free up the cap: it is applied in
+            // batches, so a refund update can reach an order already refused
+            // points after its siblings were cancelled but before it was.
+            {
+              and: [
+                { eventCancelledAt: { exists: true } },
+                { pointsAwarded: { greater_than: 0 } },
+              ],
+            },
+          ],
+        },
         { createdAt: { greater_than: since } },
       ],
     },
@@ -199,6 +246,12 @@ export async function awardEventTicketPoints(
     return "duplicate";
   }
 
+  // Nothing new is earned for an event that is not happening. An order awarded
+  // before the event was called off keeps its points until it is refunded.
+  if (order.eventCancelledAt) {
+    return "skipped";
+  }
+
   if ((await paidOrdersForEvent(payload, order)) >= PER_EVENT_LIMIT) {
     return "skipped";
   }
@@ -236,14 +289,16 @@ export async function awardEventTicketPoints(
       }
       return "duplicate";
     }
-    throw error;
+    throw orderWriteError(error);
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { pointsAwarded: points },
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { pointsAwarded: points },
+    })
+  );
   return "awarded";
 }
 
@@ -293,11 +348,13 @@ export async function reverseEventTicketPoints(
 
   if (points <= 0) {
     if (target > reversed) {
-      await payload.update({
-        collection: "ticket-orders",
-        id: order.id,
-        data: { pointsReversed: target },
-      });
+      await orderWrite(() =>
+        payload.update({
+          collection: "ticket-orders",
+          id: order.id,
+          data: { pointsReversed: target },
+        })
+      );
     }
     return "nothing_to_reverse";
   }
@@ -331,14 +388,16 @@ export async function reverseEventTicketPoints(
     if (isUniqueViolation(error)) {
       return "nothing_to_reverse";
     }
-    throw error;
+    throw orderWriteError(error);
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { pointsReversed: target },
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { pointsReversed: target },
+    })
+  );
   return "reversed";
 }
 
@@ -364,7 +423,29 @@ async function findOrderRow(payload: BasePayload, reference: string) {
   return docs[0] ?? null;
 }
 
+/** The state to store, once refunds and a cancelled event have had their say. */
+function nextStateFor(
+  row: TicketOrder,
+  input: OrderStateInput,
+  fullyRefunded: boolean
+): TicketOrderState {
+  // The money is already back; the cancellation must not hide that.
+  if (input.eventCancelled && row.state === "refunded") {
+    return "refunded";
+  }
+  if (input.state !== "paid") {
+    return input.state;
+  }
+  if (fullyRefunded) {
+    return "refunded";
+  }
+  // Shows keeps calling the order confirmed after the event is called off, so
+  // a later refund update would otherwise bring the ticket back to life.
+  return row.eventCancelledAt ? "cancelled" : "paid";
+}
+
 function orderPatch(
+  row: TicketOrder,
   input: OrderStateInput,
   refundAggregate: boolean,
   nextState: TicketOrderState,
@@ -381,6 +462,9 @@ function orderPatch(
   }
   if (input.orderReference) {
     data.orderReference = input.orderReference;
+  }
+  if (input.eventCancelled && !row.eventCancelledAt) {
+    data.eventCancelledAt = new Date().toISOString();
   }
   // The signed amount is only the order total on a paid transition, and only
   // when it is a real amount: a cancellation carrying 0 must not wipe it.
@@ -426,14 +510,16 @@ async function payOrder(
   reversePreAward: boolean
 ): Promise<void> {
   const award = await awardEventTicketPoints(payload, order);
-  // A skip (per-event cap, fully refunded, no user) leaves `pointsAwarded` at
-  // 0, so the marker is what stops reconciliation retrying it forever. A throw
-  // never reaches this line, leaving the row to be retried.
-  await payload.update({
-    collection: "ticket-orders",
-    id: order.id,
-    data: { awardAttemptedAt: new Date().toISOString() },
-  });
+  // A skip (per-event cap, cancelled event, fully refunded, no user) leaves
+  // `pointsAwarded` at 0, so the marker is what stops reconciliation retrying
+  // it forever. A throw never reaches this line, leaving the row to be retried.
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: order.id,
+      data: { awardAttemptedAt: new Date().toISOString() },
+    })
+  );
   if (award === "skipped" || !reversePreAward) {
     return;
   }
@@ -443,13 +529,261 @@ async function payOrder(
   await reversePreAwardRefund(payload, order, fresh?.pointsAwarded ?? null);
 }
 
+function orderLock(reference: string): string {
+  return `ticket-order:${reference}`;
+}
+
+function rowLock(id: TicketOrder["id"]): string {
+  return `ticket-order-row:${id}`;
+}
+
+/**
+ * Run `task` on one order while no other writer in this process can touch it.
+ * Null when the order is gone.
+ *
+ * Every Payload update, a conditional one included, reads the row and then
+ * writes all of it back, so an overlapping write is undone. An order is locked
+ * by its reference, but it only gets one with its first link; the row's own
+ * lock covers it until then. Order: checkout lock, row lock, reference lock.
+ */
+async function withOrderRow<T>(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  task: (row: TicketOrder) => Promise<T>
+): Promise<T | null> {
+  const read = () =>
+    payload.findByID({
+      collection: "ticket-orders",
+      id,
+      depth: 0,
+      disableErrors: true,
+    });
+
+  return await withKeyedLock(rowLock(id), async () => {
+    const row = await read();
+    if (!row?.reference) {
+      return row ? await task(row) : null;
+    }
+    return await withKeyedLock(orderLock(row.reference), async () => {
+      const current = await read();
+      return current ? await task(current) : null;
+    });
+  });
+}
+
+/**
+ * Store the reference and first link Shows gave a new order. Nobody can find
+ * the order by its reference until this write lands, so the row lock is enough.
+ */
+export async function recordCheckout(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  checkout: ShowsCheckout
+): Promise<void> {
+  await withKeyedLock(rowLock(id), () =>
+    orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: {
+          reference: checkout.reference,
+          checkoutUrl: checkout.checkoutUrl,
+          checkoutExpiresAt: checkout.expiresAt,
+        },
+      })
+    )
+  );
+}
+
+/** An unpaid order whose event was called off: it must not be paid for now. */
+export function isCalledOff(
+  order: Pick<TicketOrder, "state" | "eventCancelledAt">
+): boolean {
+  return order.state !== "paid" && Boolean(order.eventCancelledAt);
+}
+
+/**
+ * Save a fresh link on an order that can still use one. `false` when the order
+ * closed, or its event was called off, while Shows was answering; a paid order
+ * may keep the new link.
+ */
+export async function storeCheckoutLink(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  checkout: ShowsCheckout
+): Promise<boolean> {
+  const stored = await withOrderRow(payload, id, async (row) => {
+    const open = row.state === "paid" || row.state === "pending";
+    if (!open || isCalledOff(row)) {
+      return false;
+    }
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: {
+          checkoutUrl: checkout.checkoutUrl,
+          checkoutExpiresAt: checkout.expiresAt,
+        },
+      })
+    );
+    return true;
+  });
+  return stored ?? false;
+}
+
+/**
+ * Close a pending order Shows never gave a reference, so nobody can have paid
+ * for it. `false`, and nothing written, for any other order.
+ */
+export async function closeUnsentOrder(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  state: "expired" | "failed"
+): Promise<boolean> {
+  const closed = await withOrderRow(payload, id, async (row) => {
+    if (row.reference || row.state !== "pending") {
+      return false;
+    }
+    await orderWrite(() =>
+      payload.update({
+        collection: "ticket-orders",
+        id,
+        data: { state },
+      })
+    );
+    return true;
+  });
+  return closed ?? false;
+}
+
+/** Update one row only while it is still in `state`; `false` when it moved on. */
+async function updateWhile(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  state: "pending" | "expired",
+  data: Partial<TicketOrder>
+): Promise<boolean> {
+  const { docs, errors } = await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      where: { and: [{ id: { equals: id } }, { state: { equals: state } }] },
+      data,
+    })
+  );
+  // A bulk update reports a refused write instead of throwing it.
+  const [error] = errors;
+  if (error) {
+    throw orderWriteError(error);
+  }
+  return docs.length > 0;
+}
+
+/**
+ * Record that Shows still reports a purchase as unfinished.
+ *
+ * We can call an order expired before Shows does, so an expired row goes back
+ * to pending here. That is the only state this writes: every other state is
+ * terminal as far as a pending report goes, and is left untouched. The lock is
+ * the one `applyOrderState` takes, so a payment cannot land halfway through.
+ */
+export async function recordPendingOrder(
+  payload: BasePayload,
+  input: PendingOrderInput
+): Promise<"applied" | "ignored" | "failed"> {
+  return await withKeyedLock(orderLock(input.reference), async () => {
+    const row = await findOrderRow(payload, input.reference);
+    if (!row) {
+      return "failed";
+    }
+
+    const data: Partial<TicketOrder> = {
+      paymentStage: input.paymentStage,
+      lastSyncedAt: new Date().toISOString(),
+      ...(input.purchaseExpiresAt
+        ? { purchaseExpiresAt: input.purchaseExpiresAt }
+        : {}),
+      ...(input.orderReference ? { orderReference: input.orderReference } : {}),
+    };
+
+    if (row.state === "expired") {
+      const reopened = await updateWhile(payload, row.id, "expired", {
+        ...data,
+        state: "pending",
+      });
+      return reopened ? "applied" : "ignored";
+    }
+    await updateWhile(payload, row.id, "pending", data);
+    return "ignored";
+  });
+}
+
+/**
+ * Mark an unpaid order's event as called off without touching its state: only
+ * Shows can say whether it was paid, and an expired order can still turn out
+ * to be. `false` when the order already moved on from `state`.
+ */
+export async function stampUnpaidEventCancelled(
+  payload: BasePayload,
+  order: Pick<TicketOrder, "id">,
+  state: "pending" | "expired"
+): Promise<boolean> {
+  const stamped = await withOrderRow(payload, order.id, () =>
+    updateWhile(payload, order.id, state, {
+      eventCancelledAt: new Date().toISOString(),
+    })
+  );
+  return stamped ?? false;
+}
+
+/**
+ * Whether Shows' answer may be older than the payment now on the row. The lock
+ * covers the write, not the Shows read or row check before it.
+ */
+function refuseStaleAnswer(
+  row: TicketOrder,
+  input: OrderStateInput
+): "ignored" | "unconfirmed" | null {
+  // Only an unpaid order can expire.
+  if (input.state === "expired") {
+    return row.state === "pending" || row.state === "expired"
+      ? null
+      : "ignored";
+  }
+  // A paid order really can be cancelled, so the caller has to ask again.
+  // Cancelling the event is not a read and needs no second opinion.
+  if (input.state === "cancelled" && row.state === "paid") {
+    return input.eventCancelled || input.cancellationConfirmed
+      ? null
+      : "unconfirmed";
+  }
+  return null;
+}
+
+/** Read under the lock, so of two settlers only one sees the order waiting. */
+function reportPaid(
+  before: TicketOrder["state"],
+  order: TicketOrder,
+  onPaid?: OnOrderPaid
+): void {
+  if (
+    (before === "pending" || before === "expired") &&
+    order.state === "paid"
+  ) {
+    onPaid?.(order);
+  }
+}
+
 /** All decisions for one row; kept apart so the lock body stays readable. */
 async function applyRow(
   payload: BasePayload,
   row: TicketOrder,
   input: OrderStateInput,
-  refundAggregate: boolean
-): Promise<"applied" | "ignored"> {
+  refundAggregate: boolean,
+  onPaid?: OnOrderPaid
+): Promise<Exclude<ApplyOrderResult, "failed">> {
+  // Taken before any write, so the transition is judged on what was read.
+  const previousState = row.state;
   const storedVersion = refundAggregate ? row.refundVersion : row.orderVersion;
   if (
     !refundAggregate &&
@@ -460,6 +794,11 @@ async function applyRow(
     return "ignored";
   }
 
+  const refusal = refuseStaleAnswer(row, input);
+  if (refusal) {
+    return refusal;
+  }
+
   // The signed order amount beats the shelf price the row was created with.
   const amountMinor = input.amountMinor ?? row.amountMinor ?? 0;
   const storedRefunded = row.refundedMinor ?? 0;
@@ -468,8 +807,7 @@ async function applyRow(
   // points straight back, and a fully refunded order must not read as paid.
   const fullyRefunded =
     nextRefunded > 0 && amountMinor > 0 && nextRefunded >= amountMinor;
-  const nextState =
-    input.state === "paid" && fullyRefunded ? "refunded" : input.state;
+  const nextState = nextStateFor(row, input, fullyRefunded);
   const order = { ...row, amountMinor, refundedMinor: nextRefunded };
 
   const hasRefund =
@@ -505,11 +843,14 @@ async function applyRow(
     return "ignored";
   }
 
-  await payload.update({
-    collection: "ticket-orders",
-    id: row.id,
-    data: orderPatch(input, refundAggregate, nextState, nextRefunded),
-  });
+  await orderWrite(() =>
+    payload.update({
+      collection: "ticket-orders",
+      id: row.id,
+      data: orderPatch(row, input, refundAggregate, nextState, nextRefunded),
+    })
+  );
+  reportPaid(previousState, { ...order, state: nextState }, onPaid);
   return "applied";
 }
 
@@ -525,8 +866,9 @@ async function applyRow(
  */
 export async function applyOrderState(
   payload: BasePayload,
-  input: OrderStateInput
-): Promise<"applied" | "ignored" | "failed"> {
+  input: OrderStateInput,
+  onPaid?: OnOrderPaid
+): Promise<ApplyOrderResult> {
   // Only a refund aggregate is not version-gated: each refund starts at
   // version 1. A paid transition that carries a refund total is still ordered.
   const refundAggregate = input.state === "refunded";
@@ -538,11 +880,11 @@ export async function applyOrderState(
       ? { ...input, orderVersion: undefined }
       : input;
 
-  return await withKeyedLock(`ticket-order:${input.reference}`, async () => {
+  return await withKeyedLock(orderLock(input.reference), async () => {
     const row = await findOrderRow(payload, input.reference);
     if (!row) {
       return "failed";
     }
-    return await applyRow(payload, row, clean, refundAggregate);
+    return await applyRow(payload, row, clean, refundAggregate, onPaid);
   });
 }

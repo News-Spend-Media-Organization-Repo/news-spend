@@ -66,4 +66,41 @@ describe("ticket-orders access", () => {
     expect(user).toMatchObject({ index: true });
     expect(user).not.toMatchObject({ required: true });
   });
+
+  test("stores the ticket details as optional fields", () => {
+    const names = [
+      "eventImageUrl",
+      "eventVenue",
+      "eventAddress",
+      "eventEndsAt",
+      "eventTimezone",
+      "paymentStage",
+      "purchaseExpiresAt",
+      "eventCancelledAt",
+    ];
+    const added = TicketOrders.fields.filter(
+      (candidate) => "name" in candidate && names.includes(candidate.name)
+    );
+
+    expect(
+      added.map((field) => ("name" in field ? field.name : "")).sort()
+    ).toEqual([...names].sort());
+    for (const field of added) {
+      expect(field).not.toMatchObject({ required: true });
+    }
+  });
+
+  test("indexes the end date and leaves the payment stage empty", () => {
+    const field = (name: string) =>
+      TicketOrders.fields.find(
+        (candidate) => "name" in candidate && candidate.name === name
+      );
+
+    expect(field("eventEndsAt")).toMatchObject({ type: "date", index: true });
+    expect(field("paymentStage")).toMatchObject({
+      type: "select",
+      options: [{ value: "unpaid" }, { value: "checking" }],
+    });
+    expect(field("paymentStage")).not.toHaveProperty("defaultValue");
+  });
 });

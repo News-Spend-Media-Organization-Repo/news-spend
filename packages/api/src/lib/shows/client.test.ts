@@ -280,6 +280,42 @@ describe("showsRequest", () => {
   });
 });
 
+describe("showsRequest deadline", () => {
+  it("does not start a request after the deadline", async () => {
+    const { calls, fetchImpl } = fakeFetch([{ body: {} }]);
+
+    await expect(
+      showsRequest(cfg({ fetchImpl, deadlineAt: Date.now() - 1 }), "/x")
+    ).rejects.toMatchObject({ code: "timeout", status: 0 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("cuts a request and its retries short at the deadline", async () => {
+    const started = performance.now();
+    const hang = asFetch(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason)
+          );
+        })
+    );
+    await expect(
+      showsRequest(cfg({ fetchImpl: hang, deadlineAt: Date.now() + 50 }), "/x")
+    ).rejects.toMatchObject({ code: "timeout" });
+
+    const { fetchImpl } = fakeFetch([
+      { status: 429, headers: { "retry-after": "60" }, body: {} },
+    ]);
+    await expect(
+      showsRequest(cfg({ fetchImpl, deadlineAt: Date.now() + 50 }), "/x")
+    ).rejects.toMatchObject({ code: "timeout" });
+
+    // Without the deadline: 10 seconds, then two waits of 2 seconds each.
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
 describe("typed calls", () => {
   it("builds the purchase, event and checkout paths", async () => {
     const { calls, fetchImpl } = fakeFetch([
@@ -303,6 +339,7 @@ describe("typed calls", () => {
             reference: "p-1",
             state: "confirmed",
             order_reference: "o-1",
+            expires_at: "2026-11-23T10:30:00.000Z",
           },
         },
       },
@@ -377,6 +414,7 @@ describe("typed calls", () => {
       reference: "p-1",
       state: "confirmed",
       orderReference: "o-1",
+      expiresAt: "2026-11-23T10:30:00.000Z",
     });
     expect(order).toEqual({
       reference: "o-1",
@@ -443,6 +481,22 @@ describe("typed calls", () => {
 
     expect(order.totalMinor).toBe(500_000);
     expect(order.refundedMinor).toBe(0);
+  });
+
+  it.each([
+    ["missing", {}],
+    ["null", { expires_at: null }],
+  ])("reads a %s purchase expiry as null", async (_label, extra) => {
+    const { fetchImpl } = fakeFetch([
+      { body: { data: { reference: "p-1", state: "ready", ...extra } } },
+    ]);
+
+    await expect(getPurchase(cfg({ fetchImpl }), "p-1")).resolves.toEqual({
+      reference: "p-1",
+      state: "ready",
+      orderReference: null,
+      expiresAt: null,
+    });
   });
 });
 

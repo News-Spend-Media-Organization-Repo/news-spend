@@ -1,15 +1,27 @@
 import { getPayload } from "@news-spend-media/payload";
-import type { BasePayload } from "payload";
+import type { BasePayload, Where } from "payload";
+import { errorLabel } from "../../lib/errorLabel";
 import type { ShowsConfig } from "../../lib/shows/config";
 import { showsConfigFromEnv } from "../../lib/shows/config";
 import { settleFromShows } from "../../lib/shows/settle";
 import { verifyShowsSignature } from "../../lib/shows/signature";
-import { applyOrderState } from "../../lib/ticketOrders";
+import {
+  applyOrderState,
+  stampUnpaidEventCancelled,
+} from "../../lib/ticketOrders";
+import { notifyTicketPaid } from "../../lib/ticketPaidNotice";
 
 /** A webhook envelope is small; anything larger is not a Shows event. */
 const MAX_BODY_BYTES = 1024 * 1024;
-/** The handler must answer within 10 seconds; two reads get 5 seconds each. */
+/** One slow read must not use up the whole delivery. */
 const READ_TIMEOUT_MS = 5000;
+/**
+ * Shows waits 10 seconds for an answer. A delivery makes two reads, or four
+ * when a cancellation has to be confirmed, and each may be retried, so all of
+ * them share one budget that leaves a second for our own writes. Running out
+ * is a failed read: the handler answers 503 and Shows delivers again.
+ */
+const READ_BUDGET_MS = 9000;
 
 /**
  * The envelope Shows wraps every webhook event in.
@@ -92,7 +104,10 @@ async function settlePurchase(
     return "failed";
   }
 
-  return await settleFromShows(payload, shows, purchase);
+  return await settleFromShows(payload, shows, purchase, (order) => {
+    // Not awaited: Shows allows 10 seconds for the answer.
+    notifyTicketPaid(payload, order);
+  });
 }
 
 async function applyExpiry(
@@ -114,10 +129,12 @@ async function applyExpiry(
   if (docs[0]?.state !== "pending") {
     return "ignored";
   }
-  return await applyOrderState(payload, {
+  const result = await applyOrderState(payload, {
     reference: purchase,
     state: "expired",
   });
+  // Only a cancellation can come back unconfirmed.
+  return result === "unconfirmed" ? "ignored" : result;
 }
 
 /** Cancelling is a write per order, so one delivery gets a bounded budget. */
@@ -138,39 +155,59 @@ async function applyCancellation(
     return "ignored";
   }
 
+  // Pending and expired orders are included: either can still be paid after the
+  // event is called off, and must not then read as a valid ticket.
+  const uncancelled: Where = {
+    and: [
+      { eventId: { equals: eventId } },
+      { state: { in: ["paid", "pending", "expired"] } },
+      { eventCancelledAt: { exists: false } },
+    ],
+  };
   let applied = false;
   let processed = 0;
 
   while (processed < CANCEL_LIMIT) {
-    // Page one each time: cancelling a row takes it out of the filter, so the
+    // Page one each time: stamping a row takes it out of the filter, so the
     // next batch moves up rather than being skipped by a growing page number.
     const { docs: orders } = await payload.find({
       collection: "ticket-orders",
-      where: {
-        and: [{ eventId: { equals: eventId } }, { state: { equals: "paid" } }],
-      },
+      where: uncancelled,
       limit: CANCEL_BATCH,
       page: 1,
       depth: 0,
     });
 
-    let batchApplied = false;
+    let progressed = false;
     for (const row of orders) {
       processed += 1;
+      if (row.state === "pending" || row.state === "expired") {
+        const stamped = await stampUnpaidEventCancelled(
+          payload,
+          row,
+          row.state
+        );
+        applied ||= stamped;
+        // Unstamped means its state changed since the read; the next query
+        // finds it again in its new state.
+        progressed = true;
+        continue;
+      }
       if (!row.reference) {
         continue;
       }
       const result = await applyOrderState(payload, {
         reference: row.reference,
         state: "cancelled",
+        eventCancelled: true,
       });
       applied ||= result === "applied";
-      batchApplied ||= result === "applied";
+      progressed ||= result === "applied";
     }
 
     // Nothing in this batch could be cancelled (for example a paid row with no
     // reference); stop rather than querying the same rows for ever.
-    if (!batchApplied) {
+    if (!progressed) {
       break;
     }
   }
@@ -178,15 +215,13 @@ async function applyCancellation(
   if (processed >= CANCEL_LIMIT) {
     // A full budget means there is more to do than one delivery can hold.
     // Failing the event asks Shows to redeliver, and the next delivery resumes
-    // from the rows still paid instead of repeating this budget.
+    // from the rows not yet stamped instead of repeating this budget.
     const { totalDocs } = await payload.count({
       collection: "ticket-orders",
-      where: {
-        and: [{ eventId: { equals: eventId } }, { state: { equals: "paid" } }],
-      },
+      where: uncancelled,
     });
     payload.logger.warn(
-      `event cancellation paused after ${CANCEL_LIMIT} orders; ${totalDocs} still paid for ${eventId}`
+      `event cancellation paused after ${CANCEL_LIMIT} orders; ${totalDocs} still to update for ${eventId}`
     );
     return "failed";
   }
@@ -208,7 +243,13 @@ export async function applyEvent(
   shows: ShowsConfig | null = showsConfigFromEnv()
 ): Promise<ShowsApplyResult> {
   const payload = injected ?? (await getPayload());
-  const config = shows ? { ...shows, timeoutMs: READ_TIMEOUT_MS } : null;
+  const config = shows
+    ? {
+        ...shows,
+        timeoutMs: READ_TIMEOUT_MS,
+        deadlineAt: Date.now() + READ_BUDGET_MS,
+      }
+    : null;
 
   switch (event.type) {
     case "order.transitioned":
@@ -365,7 +406,7 @@ export async function showsWebhookHandler(
     console.error("[events] Shows webhook failed", {
       id: envelope.id,
       type: envelope.type,
-      err: error,
+      error: errorLabel(error),
     });
     return json({ message: "Could not process the webhook" }, 500);
   }

@@ -160,12 +160,26 @@ function errorFor(response: Response, body: unknown): ShowsApiError {
   );
 }
 
+/** What is left before the config's deadline; unlimited when it has none. */
+function remainingMs(config: ShowsConfig): number {
+  return config.deadlineAt === undefined
+    ? Number.POSITIVE_INFINITY
+    : config.deadlineAt - Date.now();
+}
+
 async function send(
   fetchImpl: typeof fetch,
   url: string,
   init: RequestInit,
   timeoutMs: number
 ): Promise<Response> {
+  if (timeoutMs <= 0) {
+    throw new ShowsApiError("Shows request timed out", {
+      status: 0,
+      code: "timeout",
+    });
+  }
+
   try {
     return await fetchImpl(url, {
       ...init,
@@ -223,8 +237,9 @@ export async function showsRequest<T>(
   };
 
   const retries = method === "GET" ? MAX_GET_RETRIES : 0;
-  const timeoutMs = config.timeoutMs ?? TIMEOUT_MS;
-  let response = await send(fetchImpl, url, init, timeoutMs);
+  const timeoutMs = () =>
+    Math.min(config.timeoutMs ?? TIMEOUT_MS, remainingMs(config));
+  let response = await send(fetchImpl, url, init, timeoutMs());
 
   for (let attempt = 0; attempt < retries; attempt += 1) {
     const retryable = response.status === 429 || response.status >= 500;
@@ -232,8 +247,13 @@ export async function showsRequest<T>(
       break;
     }
 
-    await sleep(retryDelayMs(response, attempt));
-    response = await send(fetchImpl, url, init, timeoutMs);
+    await sleep(
+      Math.max(
+        0,
+        Math.min(retryDelayMs(response, attempt), remainingMs(config))
+      )
+    );
+    response = await send(fetchImpl, url, init, timeoutMs());
   }
 
   const text = await response.text();
@@ -352,6 +372,7 @@ export async function getPurchase(
     reference: body.data.reference,
     state: body.data.state,
     orderReference: body.data.order_reference ?? null,
+    expiresAt: body.data.expires_at ?? null,
   };
 }
 
