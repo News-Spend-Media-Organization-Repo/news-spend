@@ -74,67 +74,18 @@ async function findPaidRecovery(
   return docs;
 }
 
-/** Pending rows a webhook never reached, judged by their last sync or age. */
-async function findStalePending(
-  payload: BasePayload,
-  now: Date,
-  maxAgeHours: number,
-  limit: number
-) {
-  if (limit <= 0) {
-    return [];
-  }
-
-  const staleBefore = new Date(now.getTime() - STALE_AFTER_MS).toISOString();
-  const windowStart = new Date(
-    now.getTime() - maxAgeHours * 60 * 60 * 1000
-  ).toISOString();
-
-  const { docs } = await payload.find({
-    collection: "ticket-orders",
-    where: {
-      and: [
-        { reference: { exists: true } },
-        { createdAt: { greater_than: windowStart } },
-        {
-          or: [
-            {
-              and: [
-                { state: { equals: "pending" } },
-                { lastSyncedAt: { exists: false } },
-                { createdAt: { less_than: staleBefore } },
-              ],
-            },
-            {
-              and: [
-                { state: { equals: "pending" } },
-                { lastSyncedAt: { exists: true } },
-                { lastSyncedAt: { less_than: staleBefore } },
-              ],
-            },
-          ],
-        },
-      ],
-    },
-    sort: "createdAt",
-    limit,
-    depth: 0,
-  });
-
-  return docs;
-}
-
 /**
- * Expired rows Shows may since have been paid for, on the same window and
- * staleness rules as pending ones.
+ * Rows in `state` that are inside the window and due another look, the least
+ * recently checked first.
  *
- * Most of these never change, and the job runs far less often than rows go
- * stale, so oldest-created first would re-read the same rows every time. The
- * least recently checked go first instead, starting with those never checked;
- * that takes two queries because Postgres sorts nulls last.
+ * The job runs far less often than rows go stale, so every unfinished row is
+ * due on every run. Oldest-created first would re-read the same rows each time
+ * and never reach the rest. Rows never checked come before all others; that
+ * takes two queries because Postgres sorts nulls last.
  */
-async function findRecentExpired(
+async function findLeastRecentlyChecked(
   payload: BasePayload,
+  state: "pending" | "expired",
   now: Date,
   maxAgeHours: number,
   limit: number
@@ -147,17 +98,17 @@ async function findRecentExpired(
   const windowStart = new Date(
     now.getTime() - maxAgeHours * 60 * 60 * 1000
   ).toISOString();
-  const recentExpired: Where[] = [
+  const inWindow: Where[] = [
     { reference: { exists: true } },
     { createdAt: { greater_than: windowStart } },
-    { state: { equals: "expired" } },
+    { state: { equals: state } },
   ];
 
-  const { docs: neverSynced } = await payload.find({
+  const { docs: neverChecked } = await payload.find({
     collection: "ticket-orders",
     where: {
       and: [
-        ...recentExpired,
+        ...inWindow,
         { lastSyncedAt: { exists: false } },
         { createdAt: { less_than: staleBefore } },
       ],
@@ -167,16 +118,16 @@ async function findRecentExpired(
     depth: 0,
   });
 
-  const remaining = limit - neverSynced.length;
+  const remaining = limit - neverChecked.length;
   if (remaining <= 0) {
-    return neverSynced;
+    return neverChecked;
   }
 
-  const { docs: synced } = await payload.find({
+  const { docs: checked } = await payload.find({
     collection: "ticket-orders",
     where: {
       and: [
-        ...recentExpired,
+        ...inWindow,
         { lastSyncedAt: { exists: true } },
         { lastSyncedAt: { less_than: staleBefore } },
       ],
@@ -186,15 +137,15 @@ async function findRecentExpired(
     depth: 0,
   });
 
-  return [...neverSynced, ...synced];
+  return [...neverChecked, ...checked];
 }
 
 type RowOutcome = "changed" | "unchanged" | "failed";
 
 /**
- * Reconcile one row. A read that comes back still `pending` stamps
- * `lastSyncedAt`, so the 50-row window rotates instead of pinning the same
- * abandoned checkouts for ever.
+ * Reconcile one row. A successful read that leaves the row pending or expired
+ * stamps `lastSyncedAt`, which sends it to the back of the queue in
+ * `findLeastRecentlyChecked`. A failed read does not, so it is retried first.
  */
 async function reconcileRow(
   payload: BasePayload,
@@ -245,27 +196,24 @@ export async function reconcileTicketOrders(
   }
 
   const paid = await findPaidRecovery(payload, now, maxAgeHours, limit);
-  const pending = await findStalePending(
+  // Pending rows a webhook never reached.
+  const pending = await findLeastRecentlyChecked(
     payload,
+    "pending",
     now,
     maxAgeHours,
     limit - paid.length
   );
-  const expired = await findRecentExpired(
+  // Rows we called expired that Shows may since have been paid for.
+  const expired = await findLeastRecentlyChecked(
     payload,
+    "expired",
     now,
     maxAgeHours,
     limit - paid.length - pending.length
   );
-  // Paid recovery has already claimed its rows; oldest first decides the order
-  // the remaining budget is spent in. Expired rows are the long shot, so they
-  // are always read last.
-  const rows = [
-    ...[...paid, ...pending].sort((left, right) =>
-      String(left.createdAt).localeCompare(String(right.createdAt))
-    ),
-    ...expired,
-  ];
+  // Money recovery first, the long shots last.
+  const rows = [...paid, ...pending, ...expired];
 
   for (const row of rows) {
     result.checked += 1;

@@ -620,18 +620,38 @@ describe("reconcileTicketOrders", () => {
     ]);
   });
 
-  it("reaches every expired row over successive runs 15 minutes apart", async () => {
+  it.each([
+    ["pending", 60, 2],
+    ["expired", 120, 3],
+  ])("reaches every %s row over runs 15 minutes apart", async (state, count, runs) => {
     const payload = createFakePayload({
-      collections: { "ticket-orders": rowsOf("expired", 120, 10) },
+      collections: { "ticket-orders": rowsOf(state, count, 10) },
     });
     const { reads, config } = readOrder();
 
-    for (let run = 0; run < 3; run += 1) {
+    for (let run = 0; run < runs; run += 1) {
       const now = new Date(NOW.getTime() + run * 15 * 60_000);
       setSystemTime(now);
       await reconcileTicketOrders(payload as never, { now, shows: config });
     }
 
-    expect(new Set(reads).size).toBe(120);
+    expect(new Set(reads).size).toBe(count);
+  });
+
+  it("reads paid recovery before older pending rows", async () => {
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [
+          ...rowsOf("pending", 3, 100),
+          ...rowsOf("paid", 1, 10),
+        ],
+      },
+    });
+    const { reads, config } = readOrder();
+
+    await reconcileTicketOrders(payload as never, { now: NOW, shows: config });
+
+    expect(reads).toHaveLength(4);
+    expect(reads[0]).toBe("paid-0");
   });
 });

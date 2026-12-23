@@ -960,8 +960,36 @@ describe("applyEvent", () => {
     });
   });
 
+  it("does not expire an order whose payment lands after the pending check", async () => {
+    const payload = withRows(eventRow({ state: "pending" }));
+    const find = payload.find;
+    payload.find = async (args) => {
+      const result = await find(args);
+      const docs = result.docs.map((doc) => ({ ...doc }));
+      Object.assign(payload.docs("ticket-orders")[0] ?? {}, { state: "paid" });
+      return { ...result, docs };
+    };
+
+    await expect(
+      applyEvent(
+        envelope({
+          type: "purchase.expired",
+          aggregate: { type: "purchase", reference: PURCHASE },
+          data: { purchase: PURCHASE, state: "expired" },
+        }) as never,
+        payload as never,
+        fakeShows().config
+      )
+    ).resolves.toBe("ignored");
+    expect(payload.docs("ticket-orders")[0]?.state).toBe("paid");
+  });
+
   it("stores an expired order paid after event cancellation as cancelled", async () => {
-    const payload = withRows(eventRow({ state: "expired", pointsAwarded: 0 }));
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [eventRow({ state: "expired", pointsAwarded: 0 })],
+      },
+    });
     await applyEvent(
       CANCELLED_EVENT as never,
       payload as never,
@@ -975,7 +1003,10 @@ describe("applyEvent", () => {
     expect(payload.docs("ticket-orders")[0]).toMatchObject({
       state: "cancelled",
       eventCancelledAt: expect.any(String),
+      pointsAwarded: 0,
+      awardAttemptedAt: expect.any(String),
     });
+    expect(payload.docs("activities")).toHaveLength(0);
   });
 
   it("cancels an order whose payment lands while the event is being cancelled", async () => {

@@ -177,8 +177,9 @@ async function paidOrdersForEvent(
         {
           or: [
             { state: { equals: "paid" } },
-            // Calling the event off must not free up the cap, or a later
-            // refund update would award an order that was already refused.
+            // Calling the event off must not free up the cap: it is applied in
+            // batches, so a refund update can reach an order already refused
+            // points after its siblings were cancelled but before it was.
             {
               and: [
                 { eventCancelledAt: { exists: true } },
@@ -224,6 +225,12 @@ export async function awardEventTicketPoints(
     // activity is the source of truth for what was actually paid.
     await reconcileAward(payload, order, existing);
     return "duplicate";
+  }
+
+  // Nothing new is earned for an event that is not happening. An order awarded
+  // before the event was called off keeps its points until it is refunded.
+  if (order.eventCancelledAt) {
+    return "skipped";
   }
 
   if ((await paidOrdersForEvent(payload, order)) >= PER_EVENT_LIMIT) {
@@ -478,9 +485,9 @@ async function payOrder(
   reversePreAward: boolean
 ): Promise<void> {
   const award = await awardEventTicketPoints(payload, order);
-  // A skip (per-event cap, fully refunded, no user) leaves `pointsAwarded` at
-  // 0, so the marker is what stops reconciliation retrying it forever. A throw
-  // never reaches this line, leaving the row to be retried.
+  // A skip (per-event cap, cancelled event, fully refunded, no user) leaves
+  // `pointsAwarded` at 0, so the marker is what stops reconciliation retrying
+  // it forever. A throw never reaches this line, leaving the row to be retried.
   await payload.update({
     collection: "ticket-orders",
     id: order.id,
@@ -582,6 +589,17 @@ async function applyRow(
   input: OrderStateInput,
   refundAggregate: boolean
 ): Promise<"applied" | "ignored"> {
+  // The lock covers this write, not the Shows read or row check before it, so
+  // an "expired" answer can be older than the payment now on the row. Only an
+  // unpaid order can expire.
+  if (
+    input.state === "expired" &&
+    row.state !== "pending" &&
+    row.state !== "expired"
+  ) {
+    return "ignored";
+  }
+
   const storedVersion = refundAggregate ? row.refundVersion : row.orderVersion;
   if (
     !refundAggregate &&

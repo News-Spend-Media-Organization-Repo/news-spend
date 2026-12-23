@@ -781,6 +781,37 @@ describe("settle", () => {
     }
   });
 
+  it.each([
+    ["paid", {}],
+    ["cancelled", { eventCancelledAt: "2026-12-20T09:00:00.000Z" }],
+  ])('keeps a row that became %s during a stale "expired" read', async (state, extra) => {
+    const payload = seeded(extra);
+    const config = shows({ state: "expired" }, undefined, () => {
+      Object.assign(payload.docs("ticket-orders")[0] ?? {}, { state });
+    });
+
+    await expect(
+      settleFromShows(payload as never, config, "ref_1")
+    ).resolves.toBe("ignored");
+
+    expect(payload.docs("ticket-orders")[0]?.state).toBe(state);
+  });
+
+  it("stamps an expired row Shows still reports expired", async () => {
+    const old = "2026-11-17T09:00:00.000Z";
+    const payload = seeded({ state: "expired", lastSyncedAt: old });
+
+    await settleFromShows(
+      payload as never,
+      shows({ state: "expired" }),
+      "ref_1"
+    );
+
+    const row = payload.docs("ticket-orders")[0];
+    expect(row?.state).toBe("expired");
+    expect(Date.parse(row?.lastSyncedAt)).toBeGreaterThan(Date.parse(old));
+  });
+
   it("surfaces a stamp the database refused", async () => {
     const payload = seeded();
     payload.update = async () => ({
@@ -807,7 +838,7 @@ describe("settle", () => {
 describe("applyOrderState after an event is cancelled", () => {
   const CANCELLED_AT = "2026-12-20T09:00:00.000Z";
 
-  it("stores a late payment as cancelled", async () => {
+  it("stores a late payment as cancelled and awards nothing", async () => {
     const payload = createFakePayload({
       collections: {
         "ticket-orders": [order({ eventCancelledAt: CANCELLED_AT })],
@@ -823,6 +854,41 @@ describe("applyOrderState after an event is cancelled", () => {
     expect(payload.docs("ticket-orders")[0]).toMatchObject({
       state: "cancelled",
       eventCancelledAt: CANCELLED_AT,
+      pointsAwarded: 0,
+      awardAttemptedAt: expect.any(String),
+    });
+    expect(payload.docs("activities")).toHaveLength(0);
+  });
+
+  it("still reverses an award whose row was never stamped", async () => {
+    // The activity landed but the row write after it did not.
+    const payload = createFakePayload({
+      collections: {
+        "ticket-orders": [order({ eventCancelledAt: CANCELLED_AT })],
+        activities: [
+          {
+            id: "activity-1",
+            user: "user-1",
+            action: "eventTicket",
+            point: 250,
+            providerRef: "shows:order:ref_1",
+          },
+        ],
+      },
+    });
+
+    await applyOrderState(payload as never, {
+      reference: "ref_1",
+      state: "paid",
+      amountMinor: 850_000,
+      refundedMinor: 425_000,
+      refundId: "refund-1",
+    });
+
+    expect(payload.docs("ticket-orders")[0]).toMatchObject({
+      state: "cancelled",
+      pointsAwarded: 250,
+      pointsReversed: 125,
     });
   });
 
@@ -846,13 +912,15 @@ describe("applyOrderState after an event is cancelled", () => {
   });
 
   it("does not award a capped order once its siblings are cancelled", async () => {
+    // A cancellation is applied in batches, so a refund can reach this order
+    // after its siblings were stamped but before it was.
     const cancelled = { state: "cancelled", eventCancelledAt: CANCELLED_AT };
     const payload = createFakePayload({
       collections: {
         "ticket-orders": [
           order({ ...cancelled, id: "a", reference: "a", pointsAwarded: 250 }),
           order({ ...cancelled, id: "b", reference: "b", pointsAwarded: 250 }),
-          order({ ...cancelled, id: "c", reference: "c" }),
+          order({ id: "c", reference: "c", state: "paid" }),
         ],
       },
     });
@@ -867,7 +935,7 @@ describe("applyOrderState after an event is cancelled", () => {
 
     expect(payload.docs("activities")).toHaveLength(0);
     expect(payload.docs("ticket-orders")[2]).toMatchObject({
-      state: "cancelled",
+      state: "paid",
       refundedMinor: 425_000,
       pointsAwarded: 0,
     });
