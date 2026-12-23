@@ -3,7 +3,14 @@ import { describe, expect, it } from "bun:test";
 import { createFakePayload } from "../test-utils";
 import type { ShowsConfig } from "./shows/config";
 import { settleFromShows } from "./shows/settle";
-import { applyOrderState, pointsFor } from "./ticketOrders";
+import {
+  applyOrderState,
+  closeUnsentOrder,
+  pointsFor,
+  recordCheckout,
+  stampUnpaidEventCancelled,
+  storeCheckoutLink,
+} from "./ticketOrders";
 
 /**
  * The order state machine and its Dream Points.
@@ -1114,5 +1121,144 @@ describe("settle: a cancelled report", () => {
 
     expect(purchaseReads()).toBe(1);
     expect(payload.docs("ticket-orders")[0]?.state).toBe("cancelled");
+  });
+});
+
+describe("writes that race on one order", () => {
+  const LINK = {
+    reference: "ref_1",
+    checkoutUrl: "https://pay.test/fresh",
+    expiresAt: "2026-11-17T10:10:00.000Z",
+  };
+
+  /**
+   * Payload reads a row, then writes every field of it back, so two writers
+   * that overlap undo each other. The plain fake merges and would hide that.
+   */
+  function racing(row: Record<string, unknown>) {
+    const payload = createFakePayload({
+      collections: { "ticket-orders": [row] },
+    });
+    const update = payload.update.bind(payload);
+    payload.update = async (args) => {
+      if (args.collection !== "ticket-orders") {
+        return update(args);
+      }
+      const before = structuredClone(payload.docs("ticket-orders")[0]);
+      // The link write is the slow one, so unprotected it would land last.
+      await Bun.sleep("checkoutUrl" in args.data ? 20 : 1);
+      return update({ ...args, data: { ...before, ...args.data } });
+    };
+    return payload;
+  }
+
+  const stored = (payload: ReturnType<typeof racing>) =>
+    payload.docs("ticket-orders")[0];
+
+  it("keeps a payment that lands beside a new link", async () => {
+    const payload = racing(order());
+
+    await Promise.all([
+      storeCheckoutLink(payload as never, "order-1", LINK),
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      state: "paid",
+      pointsAwarded: 250,
+      checkoutUrl: LINK.checkoutUrl,
+    });
+  });
+
+  it("keeps a refund that lands beside a new link", async () => {
+    const payload = racing(order({ state: "paid", pointsAwarded: 250 }));
+
+    await Promise.all([
+      applyOrderState(payload as never, {
+        reference: "ref_1",
+        state: "refunded",
+        refundId: "refund-1",
+        refundedMinor: 850_000,
+      }),
+      storeCheckoutLink(payload as never, "order-1", LINK),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      state: "refunded",
+      refundedMinor: 850_000,
+      pointsReversed: 250,
+    });
+  });
+
+  it("keeps a cancelled event that lands beside the first link", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await Promise.all([
+      recordCheckout(payload as never, "order-1", LINK),
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+    ]);
+
+    expect(stored(payload)).toMatchObject({
+      reference: "ref_1",
+      checkoutUrl: LINK.checkoutUrl,
+      state: "pending",
+    });
+    expect(stored(payload)?.eventCancelledAt).toBeString();
+  });
+
+  it("keeps a payment when the event is called off using a row read before it had a reference", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await recordCheckout(payload as never, "order-1", LINK);
+    const [stamped] = await Promise.all([
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+      applyOrderState(payload as never, { reference: "ref_1", state: "paid" }),
+    ]);
+
+    // Whichever goes first, a payment for a called-off event is not a ticket.
+    expect(stored(payload)?.state).toBe(stamped ? "cancelled" : "paid");
+    expect(Boolean(stored(payload)?.eventCancelledAt)).toBe(stamped);
+  });
+
+  it("keeps a cancelled event beside our own expiry", async () => {
+    const payload = racing(order({ reference: undefined }));
+
+    await Promise.all([
+      stampUnpaidEventCancelled(payload as never, { id: "order-1" }, "pending"),
+      closeUnsentOrder(payload as never, "order-1", "expired"),
+    ]);
+
+    expect(stored(payload)?.state).toBe("expired");
+    expect(stored(payload)?.eventCancelledAt).toBeString();
+  });
+
+  it("never closes an order Shows knows about", async () => {
+    const payload = racing(order());
+
+    expect(await closeUnsentOrder(payload as never, "order-1", "failed")).toBe(
+      false
+    );
+    expect(stored(payload)?.state).toBe("pending");
+  });
+
+  it("stores a link only while the order can still use one", async () => {
+    const cases = [
+      { row: { state: "pending" }, kept: true },
+      { row: { state: "paid" }, kept: true },
+      { row: { state: "expired" }, kept: false },
+      { row: { state: "refunded" }, kept: false },
+      {
+        row: { state: "pending", eventCancelledAt: "2026-11-17" },
+        kept: false,
+      },
+      { row: { state: "paid", eventCancelledAt: "2026-11-17" }, kept: true },
+    ];
+    for (const { row, kept } of cases) {
+      const payload = racing(order(row));
+      expect(await storeCheckoutLink(payload as never, "order-1", LINK)).toBe(
+        kept
+      );
+      expect(stored(payload)?.checkoutUrl === LINK.checkoutUrl).toBe(kept);
+    }
   });
 });

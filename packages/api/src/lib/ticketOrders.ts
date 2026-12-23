@@ -3,6 +3,7 @@ import type { BasePayload } from "payload";
 
 import { isUniqueViolation } from "../router/survey/providerPoints";
 import { withKeyedLock } from "./keyedLock";
+import type { ShowsCheckout } from "./shows/types";
 
 /**
  * The ticket order state machine and its Dream Points.
@@ -515,6 +516,124 @@ function orderLock(reference: string): string {
   return `ticket-order:${reference}`;
 }
 
+function rowLock(id: TicketOrder["id"]): string {
+  return `ticket-order-row:${id}`;
+}
+
+/**
+ * Run `task` on one order while no other writer in this process can touch it.
+ * Null when the order is gone.
+ *
+ * Every Payload update, a conditional one included, reads the row and then
+ * writes all of it back, so an overlapping write is undone. An order is locked
+ * by its reference, but it only gets one with its first link; the row's own
+ * lock covers it until then. Order: checkout lock, row lock, reference lock.
+ */
+async function withOrderRow<T>(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  task: (row: TicketOrder) => Promise<T>
+): Promise<T | null> {
+  const read = () =>
+    payload.findByID({
+      collection: "ticket-orders",
+      id,
+      depth: 0,
+      disableErrors: true,
+    });
+
+  return await withKeyedLock(rowLock(id), async () => {
+    const row = await read();
+    if (!row?.reference) {
+      return row ? await task(row) : null;
+    }
+    return await withKeyedLock(orderLock(row.reference), async () => {
+      const current = await read();
+      return current ? await task(current) : null;
+    });
+  });
+}
+
+/**
+ * Store the reference and first link Shows gave a new order. Nobody can find
+ * the order by its reference until this write lands, so the row lock is enough.
+ */
+export async function recordCheckout(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  checkout: ShowsCheckout
+): Promise<void> {
+  await withKeyedLock(rowLock(id), () =>
+    payload.update({
+      collection: "ticket-orders",
+      id,
+      data: {
+        reference: checkout.reference,
+        checkoutUrl: checkout.checkoutUrl,
+        checkoutExpiresAt: checkout.expiresAt,
+      },
+    })
+  );
+}
+
+/** An unpaid order whose event was called off: it must not be paid for now. */
+export function isCalledOff(
+  order: Pick<TicketOrder, "state" | "eventCancelledAt">
+): boolean {
+  return order.state !== "paid" && Boolean(order.eventCancelledAt);
+}
+
+/**
+ * Save a fresh link on an order that can still use one. `false` when the order
+ * closed, or its event was called off, while Shows was answering; a paid order
+ * may keep the new link.
+ */
+export async function storeCheckoutLink(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  checkout: ShowsCheckout
+): Promise<boolean> {
+  const stored = await withOrderRow(payload, id, async (row) => {
+    const open = row.state === "paid" || row.state === "pending";
+    if (!open || isCalledOff(row)) {
+      return false;
+    }
+    await payload.update({
+      collection: "ticket-orders",
+      id,
+      data: {
+        checkoutUrl: checkout.checkoutUrl,
+        checkoutExpiresAt: checkout.expiresAt,
+      },
+    });
+    return true;
+  });
+  return stored ?? false;
+}
+
+/**
+ * Close a pending order Shows never gave a reference, so nobody can have paid
+ * for it. `false`, and nothing written, for any other order.
+ */
+export async function closeUnsentOrder(
+  payload: BasePayload,
+  id: TicketOrder["id"],
+  state: "expired" | "failed"
+): Promise<boolean> {
+  const closed = await withOrderRow(payload, id, async (row) => {
+    if (row.reference || row.state !== "pending") {
+      return false;
+    }
+    await payload.update({
+      collection: "ticket-orders",
+      id,
+      data: { state },
+    });
+    return true;
+  });
+  return closed ?? false;
+}
+
 /** Update one row only while it is still in `state`; `false` when it moved on. */
 async function updateWhile(
   payload: BasePayload,
@@ -581,14 +700,15 @@ export async function recordPendingOrder(
  */
 export async function stampUnpaidEventCancelled(
   payload: BasePayload,
-  order: Pick<TicketOrder, "id" | "reference">,
+  order: Pick<TicketOrder, "id">,
   state: "pending" | "expired"
 ): Promise<boolean> {
-  return await withKeyedLock(orderLock(order.reference ?? order.id), () =>
+  const stamped = await withOrderRow(payload, order.id, () =>
     updateWhile(payload, order.id, state, {
       eventCancelledAt: new Date().toISOString(),
     })
   );
+  return stamped ?? false;
 }
 
 /**

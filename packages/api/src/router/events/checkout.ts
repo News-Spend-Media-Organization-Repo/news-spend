@@ -1,4 +1,5 @@
 import type { TicketOrder } from "@news-spend-media/payload/types";
+import { sql } from "@payloadcms/db-postgres/drizzle";
 import type { BasePayload } from "payload";
 
 import { createCheckout, ShowsApiError } from "../../lib/shows/client";
@@ -14,6 +15,11 @@ import {
   normalizeBookingPhone,
   splitBookingName,
 } from "../../lib/ticketBooking";
+import {
+  closeUnsentOrder,
+  isCalledOff,
+  storeCheckoutLink,
+} from "../../lib/ticketOrders";
 
 /**
  * What the checkout and resume procedures share: the buyer's details, and the
@@ -34,6 +40,25 @@ type SignedInUser = {
   email?: string | null;
   phone?: string | null;
 };
+
+/**
+ * What a log may say about an error. Never its message: a database error
+ * quotes every value of the row, and a Shows error may echo the buyer's input.
+ */
+function errorLabel(error: unknown): { name: string; code?: string } {
+  if (!(error instanceof Error)) {
+    return { name: "unknown" };
+  }
+  // Drizzle wraps the database error that carries the code.
+  for (const source of [error, error.cause]) {
+    const code =
+      source instanceof Error && "code" in source ? source.code : undefined;
+    if (typeof code === "string") {
+      return { name: error.name, code };
+    }
+  }
+  return { name: error.name };
+}
 
 /** `items` is a json column, so read it defensively rather than trusting it. */
 export function readItems(value: TicketOrder["items"]): StoredItem[] {
@@ -133,7 +158,7 @@ export async function resolveBuyer(
   if (typedPhone && !enteredPhone) {
     return "phone";
   }
-  const phone = saved.phone ?? enteredPhone;
+  const phone = enteredPhone ?? saved.phone;
   if (!phone) {
     return "phone";
   }
@@ -151,6 +176,9 @@ export async function resolveBuyer(
 /**
  * Keep the phone for next time, only on an account that has none. The order
  * already carries it, so a refused write must not cost the buyer the ticket.
+ *
+ * One column in SQL: a Payload update would write the whole account back and
+ * could undo a change made at the same moment.
  */
 export async function saveAccountPhone(
   payload: BasePayload,
@@ -158,25 +186,15 @@ export async function saveAccountPhone(
   phone: string
 ): Promise<void> {
   try {
-    const { errors } = await payload.update({
-      collection: "users",
-      where: {
-        and: [
-          { id: { equals: userId } },
-          { or: [{ phone: { exists: false } }, { phone: { equals: "" } }] },
-        ],
-      },
-      data: { phone },
-    });
-    // A bulk update reports a refused write instead of throwing it.
-    const [error] = errors;
-    if (error) {
-      throw new Error(error.message);
-    }
+    await payload.db.drizzle.execute(sql`
+      UPDATE users SET phone = ${phone}
+      WHERE id = ${userId}::uuid
+        AND btrim(coalesce(phone, '')) = ''
+    `);
   } catch (error) {
     console.warn("[events] could not save the booking phone", {
       userId,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     });
   }
 }
@@ -352,7 +370,7 @@ export async function findStoredCheckout(
   });
 
   for (const order of found.docs) {
-    if (!sameSelection(order, choice.selection)) {
+    if (isCalledOff(order) || !sameSelection(order, choice.selection)) {
       continue;
     }
     const link = reusableLink(order, choice, now);
@@ -395,14 +413,7 @@ export async function reapExpiredOrders(
       live.push(order);
       continue;
     }
-    // Conditional: the row may have moved on since the read.
-    await payload.update({
-      collection: "ticket-orders",
-      where: {
-        and: [{ id: { equals: order.id } }, { state: { equals: "pending" } }],
-      },
-      data: { state: "expired" },
-    });
+    await closeUnsentOrder(payload, order.id, "expired");
   }
 
   return live;
@@ -415,39 +426,16 @@ export function findUnansweredOrder(
 ): TicketOrder | undefined {
   return pending.find(
     (order) =>
-      !order.reference &&
+      !(order.reference || isCalledOff(order)) &&
       order.sessionRevision === choice.sessionRevision &&
       sameSelection(order, choice.selection)
   );
 }
 
 /**
- * Save a fresh link on an order that can still use one. `false` when the order
- * closed while Shows was answering; a paid order may keep the new link.
- */
-async function storeLink(
-  payload: BasePayload,
-  id: TicketOrder["id"],
-  link: ShowsCheckout
-): Promise<boolean> {
-  const { docs, errors } = await payload.update({
-    collection: "ticket-orders",
-    where: {
-      and: [{ id: { equals: id } }, { state: { in: ["pending", "paid"] } }],
-    },
-    data: { checkoutUrl: link.checkoutUrl, checkoutExpiresAt: link.expiresAt },
-  });
-  const [error] = errors;
-  if (error) {
-    throw new Error(`Ticket order link update failed: ${error.message}`);
-  }
-  return docs.length > 0;
-}
-
-/**
  * Get a fresh link for an order Shows already knows, by repeating its original
- * request. Null when the order closed meanwhile. Throws, and writes nothing,
- * when Shows refuses or answers with a different purchase.
+ * request. Null when the order closed or was called off meanwhile. Throws, and
+ * writes nothing, when Shows refuses or answers with a different purchase.
  */
 export async function renewLink(
   payload: BasePayload,
@@ -465,7 +453,7 @@ export async function renewLink(
       code: "purchase_mismatch",
     });
   }
-  return (await storeLink(payload, order.id, link)) ? link : null;
+  return (await storeCheckoutLink(payload, order.id, link)) ? link : null;
 }
 
 /** The link to hand back for an order being reused; null when it just closed. */
@@ -490,7 +478,7 @@ async function linkForReuse(
     }
     console.warn("[events] could not renew a checkout link", {
       reference: order.reference,
-      error: error instanceof Error ? error.message : String(error),
+      error: errorLabel(error),
     });
     return stored;
   }
@@ -511,7 +499,11 @@ export async function reuseOrder(
   now: number
 ): Promise<ShowsCheckout | null> {
   for (const order of pending) {
-    if (!(order.reference && sameSelection(order, choice.selection))) {
+    if (
+      !order.reference ||
+      isCalledOff(order) ||
+      !sameSelection(order, choice.selection)
+    ) {
       continue;
     }
     const link = reusableLink(order, choice, now);
@@ -531,7 +523,7 @@ export async function reuseOrder(
       fresh?.state === "paid" ||
       (fresh?.state === "pending" &&
         (settled === "failed" || fitsRevision(fresh, choice)));
-    if (!(fresh && open)) {
+    if (!(fresh && open) || isCalledOff(fresh)) {
       continue;
     }
 

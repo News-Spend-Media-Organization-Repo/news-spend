@@ -5,9 +5,11 @@ import {
   expect,
   it,
   setSystemTime,
+  spyOn,
 } from "bun:test";
 import { call } from "@orpc/server";
 
+import { withKeyedLock } from "../../lib/keyedLock";
 import type { ShowsConfig } from "../../lib/shows/config";
 import type {
   ShowsCheckout,
@@ -21,6 +23,7 @@ import {
   expectError,
   type FakePayload,
   mockContext,
+  stubDrizzle,
 } from "../../test-utils";
 import { eventsRouter } from "./index";
 
@@ -117,6 +120,15 @@ function setup({
 }: SetupOptions = {}) {
   const payload = createFakePayload({
     collections: { "ticket-orders": orders, users },
+  });
+  // The one raw statement here: save a phone on an account that has none.
+  stubDrizzle(payload, ({ sql, params }) => {
+    const [phone, userId] = params;
+    const account = payload.docs("users").find((row) => row.id === userId);
+    if (sql.includes("UPDATE users SET phone") && account && !account.phone) {
+      account.phone = phone;
+    }
+    return [];
   });
   const calls: Recorded[] = [];
   const queues = {
@@ -1293,25 +1305,77 @@ describe("eventsRouter.checkout booking details", () => {
     expect(payload.docs("users")[0]?.phone).toBe("+2348031234567");
   });
 
-  it("still sells the ticket when the phone cannot be saved", async () => {
+  it("still sells the ticket, and logs no buyer data, when the phone cannot be saved", async () => {
     const { ctx, payload } = setup({
       user: oneWord(),
       users: [oneWord()],
       routes,
     });
-    const update = payload.update.bind(payload);
-    payload.update = (args) =>
-      args.collection === "users"
-        ? Promise.reject(new Error("The following field is invalid: wish"))
-        : update(args);
+    stubDrizzle(payload, () => {
+      throw Object.assign(
+        new Error("Failed query: UPDATE users params: +2348031234567,Ada"),
+        { code: "57014" }
+      );
+    });
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
 
-    const result = await call(
+    try {
+      const result = await call(
+        eventsRouter.checkout,
+        { ...INPUT, booking: { name: "Ada Obi", phone: "08031234567" } },
+        { context: ctx }
+      );
+
+      expect(result.reference).toBe("ref-1");
+      expect(warn).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(warn.mock.calls);
+      expect(logged).toContain(BUYER.id);
+      expect(logged).toContain("57014");
+      expect(logged).not.toContain("8031234567");
+      expect(logged).not.toContain("Ada");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("saves the phone without rewriting the rest of the account", async () => {
+    const { ctx, payload } = setup({
+      user: oneWord(),
+      users: [oneWord()],
+      routes,
+    });
+
+    await call(
       eventsRouter.checkout,
       { ...INPUT, booking: { name: "Ada Obi", phone: "08031234567" } },
       { context: ctx }
     );
 
-    expect(result.reference).toBe("ref-1");
+    expect(payload.docs("users")[0]?.phone).toBe("+2348031234567");
+    const phoneWrites = payload.calls.filter(
+      ({ op, collection, args }) =>
+        op === "update" && collection === "users" && "phone" in args.data
+    );
+    expect(phoneWrites).toHaveLength(0);
+  });
+
+  it("books with a typed phone and leaves a usable account phone alone", async () => {
+    const { calls, ctx, payload } = setup({
+      users: [buyer()],
+      routes,
+    });
+
+    await call(
+      eventsRouter.checkout,
+      { ...INPUT, booking: { phone: "08031234567" } },
+      { context: ctx }
+    );
+
+    expect(customerOf(calls).phone).toBe("+2348031234567");
+    expect(payload.docs("ticket-orders")[0]?.buyer.phone).toBe(
+      "+2348031234567"
+    );
+    expect(payload.docs("users")[0]?.phone).toBe("+2348012345678");
   });
 
   it("uses the booking phone but keeps an unusable account phone", async () => {
@@ -1751,6 +1815,278 @@ describe("eventsRouter.resume", () => {
     const { ctx } = setup({ shows: null, orders: [lapsedOrder()] });
 
     expect((await expectError(resume(ctx))).code).toBe("SERVICE_UNAVAILABLE");
+  });
+});
+
+describe("orders whose event was called off", () => {
+  useNewBuyerPerTest();
+
+  const CANCELLED = { eventCancelledAt: "2026-11-17T09:58:00.000Z" };
+  const live = (overrides: Doc = {}) =>
+    lapsedOrder({
+      createdAt: "2026-11-17T09:55:00.000Z",
+      checkoutExpiresAt: "2026-11-17T10:05:00.000Z",
+      ...CANCELLED,
+      ...overrides,
+    });
+  const second = {
+    body: checkoutResponse("ref-2", "2026-11-17T10:10:00.000Z"),
+  };
+  const buy = (ctx: ReturnType<typeof setup>["ctx"]) =>
+    call(eventsRouter.checkout, INPUT, { context: ctx });
+  const resume = (ctx: ReturnType<typeof setup>["ctx"]) =>
+    call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx });
+
+  for (const { title, row } of [
+    { title: "with a live link", row: () => live() },
+    { title: "with an expired link", row: () => lapsedOrder(CANCELLED) },
+    {
+      title: "being checked",
+      row: () => live({ paymentStage: "checking" }),
+    },
+    {
+      title: "that never got a reference",
+      row: () => live({ reference: undefined, checkoutUrl: undefined }),
+    },
+  ]) {
+    it(`does not reuse one ${title} while Shows still sells the date`, async () => {
+      const { calls, ctx, payload } = setup({
+        orders: [row()],
+        routes: {
+          checkouts: second,
+          purchases: { body: { data: unpaidPurchase() } },
+        },
+      });
+
+      expect(await buy(ctx)).toMatchObject({
+        reference: "ref-2",
+        reused: false,
+      });
+      expect(postsIn(calls)).toHaveLength(1);
+      expect(postsIn(calls)[0]?.key).not.toBe("key-1");
+      const rows = payload.docs("ticket-orders");
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.state).toBe("pending");
+    });
+  }
+
+  for (const { title, routes } of [
+    {
+      title: "event",
+      routes: {
+        events: { body: { data: event({ availability: "not_on_sale" }) } },
+      },
+    },
+    {
+      title: "date",
+      routes: {
+        sessions: {
+          body: { data: { items: [session({ sales_open: false })] } },
+        },
+      },
+    },
+  ]) {
+    it(`starts nothing once Shows stops selling the ${title}`, async () => {
+      const { calls, ctx, payload } = setup({ orders: [live()], routes });
+
+      expect((await expectError(buy(ctx))).code).toBe("INSUFFICIENT_STOCK");
+      expect(postsIn(calls)).toHaveLength(0);
+      expect(payload.docs("ticket-orders")).toHaveLength(1);
+    });
+  }
+
+  it("does not reuse an order called off while Shows was asked about it", async () => {
+    const { ctx } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        checkouts: second,
+        purchases: { body: { data: unpaidPurchase() } },
+      },
+      onFetch: (entry, fake) => {
+        const row = fake.docs("ticket-orders")[0];
+        if (entry.url.includes("/purchases/") && row) {
+          Object.assign(row, CANCELLED);
+        }
+      },
+    });
+
+    expect(await buy(ctx)).toMatchObject({ reference: "ref-2", reused: false });
+  });
+
+  it("does not resume an unpaid one", async () => {
+    const { calls, ctx } = setup({ orders: [live()] });
+
+    expect((await expectError(resume(ctx))).code).toBe("BAD_REQUEST");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not store a link when the event is called off while Shows answers", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+      onFetch: (_entry, fake) => {
+        Object.assign(fake.docs("ticket-orders")[0] ?? {}, CANCELLED);
+      },
+    });
+
+    expect((await expectError(resume(ctx))).code).toBe("BAD_REQUEST");
+    expect(payload.docs("ticket-orders")[0]?.checkoutUrl).toBe(
+      "https://pay.test/ref-1"
+    );
+  });
+
+  it("still resumes a paid one", async () => {
+    const { ctx } = setup({
+      orders: [live({ state: "paid" })],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+
+    expect((await resume(ctx)).checkoutUrl).toBe(
+      "https://pay.test/ref-1-fresh"
+    );
+  });
+
+  it("offers no payment link on the order screen", async () => {
+    const { ctx } = setup({
+      orders: [live({ lastSyncedAt: "2026-11-17T09:59:50.000Z" })],
+    });
+
+    const result = await call(
+      eventsRouter.order,
+      { reference: "ref-1" },
+      { context: ctx }
+    );
+    expect(result.resumeCheckout).toBeNull();
+  });
+});
+
+describe("checkout writes and the order lock", () => {
+  useNewBuyerPerTest();
+
+  /**
+   * Run `act` while another writer holds the order, check that nothing was
+   * written meanwhile, then let that writer change the row and finish.
+   */
+  async function whileLocked<T>(
+    act: () => Promise<T>,
+    { waiting, change }: { waiting: () => void; change: () => void }
+  ): Promise<T> {
+    const release = Promise.withResolvers<void>();
+    const holder = withKeyedLock("ticket-order:ref-1", async () => {
+      await release.promise;
+      change();
+    });
+    const acting = act();
+    try {
+      await Bun.sleep(5);
+      waiting();
+    } finally {
+      release.resolve();
+      await holder;
+    }
+    return await acting;
+  }
+
+  it("waits to store a resumed link and keeps what landed first", async () => {
+    const { calls, ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+    const row = () => payload.docs("ticket-orders")[0];
+
+    await whileLocked(
+      () => call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx }),
+      {
+        waiting: () => {
+          expect(postsIn(calls)).toHaveLength(1);
+          expect(row()?.checkoutUrl).toBe("https://pay.test/ref-1");
+        },
+        change: () =>
+          Object.assign(row() ?? {}, {
+            state: "paid",
+            refundedMinor: 100_000,
+            pointsAwarded: 300,
+          }),
+      }
+    );
+
+    expect(row()).toMatchObject({
+      state: "paid",
+      refundedMinor: 100_000,
+      pointsAwarded: 300,
+      checkoutUrl: "https://pay.test/ref-1-fresh",
+    });
+  });
+
+  it("does not store a link on an order refunded while it waited", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder({ state: "paid" })],
+      routes: {
+        checkouts: {
+          body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+
+    const row = () => payload.docs("ticket-orders")[0];
+    const error = await whileLocked(
+      () =>
+        expectError(
+          call(eventsRouter.resume, { reference: "ref-1" }, { context: ctx })
+        ),
+      {
+        waiting: () =>
+          expect(row()?.checkoutUrl).toBe("https://pay.test/ref-1"),
+        change: () => Object.assign(row() ?? {}, { state: "refunded" }),
+      }
+    );
+
+    expect(error.code).toBe("BAD_REQUEST");
+    expect(row()).toMatchObject({
+      state: "refunded",
+      checkoutUrl: "https://pay.test/ref-1",
+    });
+  });
+
+  it("logs no buyer data when a renewed link cannot be stored", async () => {
+    const { ctx, payload } = setup({
+      orders: [lapsedOrder()],
+      routes: {
+        purchases: { body: { data: unpaidPurchase() } },
+        checkouts: {
+          body: checkoutResponse("ref-1", "2026-11-17T10:10:00.000Z"),
+        },
+      },
+    });
+    const update = payload.update.bind(payload);
+    payload.update = (args) =>
+      "checkoutUrl" in args.data
+        ? Promise.reject(new Error("Failed query params: +2348000000000"))
+        : update(args);
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+
+    try {
+      const result = await call(eventsRouter.checkout, INPUT, {
+        context: ctx,
+      });
+      expect(result.checkoutUrl).toBe("https://pay.test/ref-1");
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("2348000000000");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

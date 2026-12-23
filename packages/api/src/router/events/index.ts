@@ -21,7 +21,12 @@ import type {
   ShowsPrice,
   ShowsSession,
 } from "../../lib/shows/types";
-import { pointsFor } from "../../lib/ticketOrders";
+import {
+  closeUnsentOrder,
+  isCalledOff,
+  pointsFor,
+  recordCheckout,
+} from "../../lib/ticketOrders";
 import {
   findStoredCheckout,
   findUnansweredOrder,
@@ -322,7 +327,7 @@ function resumableCheckout(
   order: TicketOrder,
   now: number
 ): { url: string; expiresAt: string } | null {
-  if (order.state !== "pending" || !order.checkoutUrl) {
+  if (order.state !== "pending" || !order.checkoutUrl || isCalledOff(order)) {
     return null;
   }
   const expires = order.checkoutExpiresAt
@@ -335,6 +340,14 @@ function resumableCheckout(
     url: order.checkoutUrl,
     expiresAt: order.checkoutExpiresAt as string,
   };
+}
+
+/**
+ * Shows can still list tickets for something it no longer sells, such as an
+ * event that was called off.
+ */
+function isOffSale(event: ShowsEvent, session: ShowsSession): boolean {
+  return event.availability === "not_on_sale" || session.sales_open === false;
 }
 
 /**
@@ -593,7 +606,9 @@ const checkout = protectedNoGuestProcedure
         throw errors.NOT_FOUND({ message: NOT_FOUND_MESSAGE });
       }
 
-      const priced = priceSelection(inventory, selection);
+      const priced = isOffSale(event, session)
+        ? null
+        : priceSelection(inventory, selection);
       if (!priced) {
         throw errors.INSUFFICIENT_STOCK({
           message: INSUFFICIENT_STOCK_MESSAGE,
@@ -637,11 +652,7 @@ const checkout = protectedNoGuestProcedure
         // upstream; anything else may have made one, so the row stays pending
         // for a replay with the same key.
         if (!isAmbiguousOutcome(error)) {
-          await context.payload.update({
-            collection: "ticket-orders",
-            id: order.id,
-            data: { state: "failed" },
-          });
+          await closeUnsentOrder(context.payload, order.id, "failed");
         }
         if (
           error instanceof ShowsApiError &&
@@ -654,17 +665,7 @@ const checkout = protectedNoGuestProcedure
         throwShowsError(error, errors);
       }
 
-      await context.payload.update({
-        collection: "ticket-orders",
-        id: order.id,
-        data: {
-          reference: shown.reference,
-          amountMinor: order.amountMinor ?? amountMinor,
-          currency: order.currency ?? CURRENCY,
-          checkoutUrl: shown.checkoutUrl,
-          checkoutExpiresAt: shown.expiresAt,
-        },
-      });
+      await recordCheckout(context.payload, order.id, shown);
 
       return checkoutOutput(config, shown, false);
     });
@@ -715,7 +716,8 @@ const resume = protectedNoGuestProcedure
           context.user.id,
           input.reference
         );
-        if (row?.state !== "pending" && row?.state !== "paid") {
+        const open = row?.state === "pending" || row?.state === "paid";
+        if (!(row && open) || isCalledOff(row)) {
           throw errors.BAD_REQUEST({ message: ORDER_CLOSED_MESSAGE });
         }
 
