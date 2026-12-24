@@ -159,7 +159,7 @@ describe("filterEvents", () => {
 
   it("finds accented and tone-marked names typed without the marks", () => {
     const events = [
-      event({ id: "cafe", title: "Café Night" }),
+      event({ id: "cafe", title: "Café Night", venue: "Terra Kulture" }),
       event({ id: "eko", title: "Ọjọ́ Ẹ̀kọ́" }),
     ];
     const search = (q: string) =>
