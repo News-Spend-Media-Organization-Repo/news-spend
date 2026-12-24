@@ -367,7 +367,7 @@ describe("OrderScreen states", () => {
     expect(screen.getAllByText("This order wasn't completed")).toHaveLength(1);
     expect(
       screen.getByText(
-        "No tickets were issued. If money left your account, contact us with reference ref-1 before trying again."
+        "No tickets were issued. If money left your account, contact us with reference ord-1 before trying again."
       )
     ).toBeTruthy();
     expect(screen.getByText("Try again")).toBeTruthy();
@@ -385,7 +385,7 @@ describe("OrderScreen states", () => {
     expect(screen.getAllByText("Event cancelled")).toHaveLength(1);
     expect(
       screen.getByText(
-        "If money left your account, contact us with reference ref-1."
+        "If money left your account, contact us with reference ord-1."
       )
     ).toBeTruthy();
     expect(screen.getByText("Contact support")).toBeTruthy();
@@ -424,8 +424,8 @@ describe("OrderScreen states", () => {
 
     expect(screen.getAllByText("2 × Regular").length).toBeGreaterThan(0);
     expect(screen.getAllByText("₦10,000").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("Tickets · 2 tickets")).toBeTruthy();
-    expect(screen.getByText("ref-1")).toBeTruthy();
+    expect(screen.getByText("Subtotal · 2 tickets")).toBeTruthy();
+    expect(screen.getByText("ord-1")).toBeTruthy();
   });
 
   it("changes a pending order to paid in place", async () => {
@@ -507,7 +507,8 @@ describe("OrderScreen actions", () => {
     await waitFor(() =>
       expect(mockOpenAuth).toHaveBeenCalledWith(
         "https://shows.test/resume/1",
-        "news-spend://"
+        "news-spend://",
+        { preferEphemeralSession: true }
       )
     );
     await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
@@ -645,7 +646,7 @@ describe("OrderScreen actions", () => {
 
     expect(mockResume).not.toHaveBeenCalled();
     expect(screen.getByText("Receipt")).toBeTruthy();
-    expect(screen.getByText("ref-1")).toBeTruthy();
+    expect(screen.getByText("ord-1")).toBeTruthy();
   });
 
   it("never resumes a cancelled event from View receipt", async () => {
@@ -842,7 +843,7 @@ describe("OrderScreen actions", () => {
     expect(screen.getByText("Total · 2 tickets")).toBeTruthy();
     expect(screen.getByText("Refund")).toBeTruthy();
     expect(screen.getByText("₦5,000.50")).toBeTruthy();
-    expect(screen.getByText("ref-1").props.selectable).toBe(true);
+    expect(screen.getByText("ord-1").props.selectable).toBe(true);
   });
 
   it.each([
@@ -871,7 +872,7 @@ describe("OrderScreen actions", () => {
     await render(<OrderScreen />);
 
     expect(screen.getByText(heading)).toBeTruthy();
-    expect(screen.getByText("ref-1")).toBeTruthy();
+    expect(screen.getByText("ord-1")).toBeTruthy();
   });
 
   it.each([
@@ -929,7 +930,7 @@ describe("OrderScreen actions", () => {
     expect(screen.getAllByText("Lagos Live").length).toBeGreaterThan(0);
     expect(screen.getAllByText("2 × Ticket").length).toBeGreaterThan(0);
     expect(screen.queryByText("Directions")).toBeNull();
-    expect(screen.getByText("ref-1")).toBeTruthy();
+    expect(screen.getByText("ord-1")).toBeTruthy();
   });
 });
 

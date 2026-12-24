@@ -672,7 +672,8 @@ describe("leaving for Shows", () => {
     await wentToOrder();
     expect(mockOpenAuth).toHaveBeenCalledWith(
       "https://shows.test/checkout/1",
-      "news-spend://"
+      "news-spend://",
+      { preferEphemeralSession: true }
     );
     expect(mockNavigate).not.toHaveBeenCalled();
   });

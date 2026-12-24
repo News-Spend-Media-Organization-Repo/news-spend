@@ -1,5 +1,5 @@
 import { formatEventDate } from "../eventDate";
-import { type Order, orderView } from "../orderView";
+import { type Order, orderView, supportReference } from "../orderView";
 
 const NOW = new Date("2026-12-23T18:00:00.000Z").getTime();
 const PAY_BY = "2026-12-23T18:42:00.000Z";
@@ -234,5 +234,16 @@ describe("orderView", () => {
       const { title, body } = orderView(each);
       expect(`${title} ${body}`).not.toMatch(CLAIMS_NO_PAYMENT);
     }
+  });
+});
+
+describe("supportReference", () => {
+  it("gives the number Shows uses, and ours until there is one", () => {
+    expect(
+      supportReference({ reference: "a1b2c3", orderReference: "321798098047" })
+    ).toBe("321798098047");
+    expect(
+      supportReference({ reference: "a1b2c3", orderReference: null })
+    ).toBe("a1b2c3");
   });
 });

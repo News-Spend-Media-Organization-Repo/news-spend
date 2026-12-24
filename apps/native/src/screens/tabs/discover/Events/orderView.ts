@@ -22,6 +22,13 @@ export type OrderView = {
   secondary: OrderAction | null;
 };
 
+/** The number to quote to support. Shows only gives one once payment starts. */
+export function supportReference(
+  order: Pick<Order, "orderReference" | "reference">
+): string {
+  return order.orderReference || order.reference;
+}
+
 /** A refund to the kobo: this is money owed back, so it is never rounded. */
 export function refundAmount({ refundedMinor }: Order): string {
   const kobo = refundedMinor % 100;
@@ -40,7 +47,7 @@ function eventCancelledView(order: Order): OrderView {
     title: "Event cancelled",
     body: refunded
       ? `Refunded ${refundAmount(order)}.`
-      : `If money left your account, contact us with reference ${order.reference}.`,
+      : `If money left your account, contact us with reference ${supportReference(order)}.`,
     muted: true,
     primary: refunded ? "receipt" : "contactSupport",
     secondary: null,
@@ -122,7 +129,7 @@ export function orderView(order: Order): OrderView {
       }
       return {
         title: "This order wasn't completed",
-        body: `No tickets were issued. If money left your account, contact us with reference ${order.reference} before trying again.`,
+        body: `No tickets were issued. If money left your account, contact us with reference ${supportReference(order)} before trying again.`,
         muted: true,
         primary: "tryAgain",
         secondary: "contactSupport",

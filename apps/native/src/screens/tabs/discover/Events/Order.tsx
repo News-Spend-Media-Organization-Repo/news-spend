@@ -38,6 +38,7 @@ import {
   type OrderView,
   orderView,
   refundAmount,
+  supportReference,
 } from "./orderView";
 import { ticketsLabel } from "./selection";
 import { TicketCard } from "./TicketCard";
@@ -189,7 +190,7 @@ function Receipt({
     order.state === "paid" || order.refundedMinor > 0
       ? "Receipt"
       : "Order details";
-  const totalLabel = `${order.state === "pending" ? "Tickets" : "Total"} · ${tickets} ${tickets === 1 ? "ticket" : "tickets"}`;
+  const totalLabel = `${order.state === "pending" ? "Subtotal" : "Total"} · ${tickets} ${tickets === 1 ? "ticket" : "tickets"}`;
 
   return (
     <View
@@ -221,7 +222,7 @@ function Receipt({
       <View className="flex-row items-center justify-between gap-4 py-2">
         <Text className="text-muted text-sm">Reference</Text>
         <Text className="flex-1 text-right text-sm tabular-nums" selectable>
-          {order.reference}
+          {supportReference(order)}
         </Text>
       </View>
     </View>
