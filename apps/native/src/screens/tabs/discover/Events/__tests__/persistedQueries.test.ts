@@ -12,9 +12,15 @@ jest.mock("#/lib/orpc", () => ({
   },
 }));
 
+/** Unused data is kept 5 minutes by default, and that timer keeps Jest running. */
+const testClient = () =>
+  new QueryClient({
+    defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+  });
+
 describe("shouldPersistQuery", () => {
   it("keeps booking details out of the persisted cache", async () => {
-    const client = new QueryClient();
+    const client = testClient();
     await client.fetchQuery({
       queryKey: [["events", "bookingDetails"], { type: "query" }, "user-1"],
       queryFn: async () => ({ email: "ada@example.com", name: "Ada Sample" }),
@@ -34,7 +40,7 @@ describe("shouldPersistQuery", () => {
   });
 
   it("keeps the default success rule for every other query", async () => {
-    const client = new QueryClient();
+    const client = testClient();
     await expect(
       client.fetchQuery({
         queryKey: ["events", "fails"],

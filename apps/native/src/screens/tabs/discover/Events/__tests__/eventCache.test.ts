@@ -36,9 +36,15 @@ const row = {
   pointsFrom: 150,
 };
 
+/** Unused data is kept 5 minutes by default, and that timer keeps Jest running. */
+const testClient = () =>
+  new QueryClient({
+    defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+  });
+
 describe("listedEvent", () => {
   it("finds an event in any cached list page, with no sessions yet", () => {
-    const client = new QueryClient();
+    const client = testClient();
     client.setQueryData(["events", "list", { limit: 20 }], {
       pages: [
         { data: [{ ...row, id: "other" }], nextCursor: "c" },
@@ -52,13 +58,13 @@ describe("listedEvent", () => {
   });
 
   it("returns nothing when the list never loaded the event", () => {
-    expect(listedEvent(new QueryClient(), "evt-1")).toBeUndefined();
+    expect(listedEvent(testClient(), "evt-1")).toBeUndefined();
   });
 });
 
 describe("usePrefetchSessionInventory", () => {
   it("loads each date's prices, capped at six", async () => {
-    const client = new QueryClient();
+    const client = testClient();
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
     const sessions = Array.from({ length: 8 }, (_, index) => ({
@@ -80,7 +86,7 @@ describe("usePrefetchSessionInventory", () => {
 
   it("waits until the sessions are known", async () => {
     mockInventory.mockClear();
-    const client = new QueryClient();
+    const client = testClient();
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(QueryClientProvider, { client }, children);
 
