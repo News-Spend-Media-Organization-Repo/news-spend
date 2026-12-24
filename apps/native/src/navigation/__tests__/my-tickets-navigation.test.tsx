@@ -1,6 +1,5 @@
 import { StackRouter } from "@react-navigation/routers";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import type { ComponentProps } from "react";
 
 const mockDispatch = jest.fn();
 const mockNavigate = jest.fn();
@@ -49,23 +48,18 @@ const routerOptions = {
 };
 
 describe("My tickets navigation", () => {
-  it("adds My tickets to the Discover header", async () => {
-    const props = {
-      navigation: { navigate: mockNavigate },
-      route: { key: "discover", name: "DiscoverHome" },
-    } as unknown as ComponentProps<typeof DiscoverHeader>;
-    await render(<DiscoverHeader {...props} />);
+  it("keeps My tickets out of the Points Mall header, which covers every tab", async () => {
+    await render(<DiscoverHeader />);
 
-    expect(screen.getByText("Points Mall").props.className).not.toMatch(
-      /\bml-2\b/
-    );
-    await fireEvent.press(screen.getByLabelText("My tickets"));
-    expect(mockNavigate).toHaveBeenCalledWith("MyTickets");
+    expect(screen.getByText("Points Mall")).toBeTruthy();
+    expect(screen.queryByLabelText("My tickets")).toBeNull();
   });
 
   it("adds My tickets to the More sheet and pops back to the Tab root", async () => {
     await render(<MoreSheet />);
-    await fireEvent.press(screen.getByRole("button", { name: "My tickets" }));
+    await fireEvent.press(
+      screen.getByRole("button", { name: "My event tickets" })
+    );
 
     const action = mockDispatch.mock.calls[0]?.[0];
     expect(action).toMatchObject({

@@ -164,7 +164,9 @@ import SettingsHome from "../SettingsHome";
 describe("SettingsHome", () => {
   it("opens My tickets through the Discover stack", async () => {
     await render(<SettingsHome />);
-    await fireEvent.press(screen.getByRole("button", { name: "My tickets" }));
+    await fireEvent.press(
+      screen.getByRole("button", { name: "My event tickets" })
+    );
 
     expect(mockDispatch).toHaveBeenCalledWith(
       expect.objectContaining({

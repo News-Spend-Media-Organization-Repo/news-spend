@@ -74,7 +74,7 @@ const settingsItems: SettingsItem[] = [
     screen: "FAQ",
   },
   {
-    title: "My tickets",
+    title: "My event tickets",
     icon: TicketIcon,
     screen: "MyTickets",
   },
