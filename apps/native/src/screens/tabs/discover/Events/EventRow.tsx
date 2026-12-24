@@ -1,5 +1,6 @@
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { useWindowDimensions, View } from "react-native";
+import { Image } from "#/components/heroui/image";
 import { Text } from "#/components/heroui/text";
 import type { RouterOutputs } from "#/lib/orpc";
 import { toInstant } from "#/utils/toInstant";
@@ -11,6 +12,8 @@ export type EventRowEvent = RouterOutputs["events"]["list"]["data"][number];
 type EventRowProps = {
   event: EventRowEvent;
   onPress: () => void;
+  /** A short row for lists that mix events with other things. */
+  compact?: boolean;
 };
 
 const LAGOS = "Africa/Lagos";
@@ -35,7 +38,7 @@ function hasEnded(event: EventRowEvent, now = Date.now()): boolean {
   return Number.isFinite(ends.getTime()) && ends.getTime() < now;
 }
 
-export function EventRow({ event, onPress }: EventRowProps) {
+export function EventRow({ event, onPress, compact = false }: EventRowProps) {
   const stacked = useWindowDimensions().fontScale > STACK_AT_FONT_SCALE;
   const day = formatEventDate(event.startsAt, LAGOS, "day");
   const date = formatEventSpan(event.startsAt, event.endsAt ?? null, LAGOS);
@@ -57,6 +60,69 @@ export function EventRow({ event, onPress }: EventRowProps) {
   ]
     .filter(Boolean)
     .join(", ");
+
+  if (compact) {
+    return (
+      <PressableFeedback
+        accessibilityLabel={label}
+        accessibilityRole="button"
+        onPress={onPress}
+      >
+        <View
+          className="flex-row gap-3 border-border border-b px-3 py-3"
+          testID="event-row-compact"
+        >
+          <View
+            accessibilityElementsHidden
+            className="size-16 items-center justify-center overflow-hidden rounded-lg bg-p-500"
+            importantForAccessibility="no-hide-descendants"
+          >
+            {event.imageUrl ? (
+              <Image
+                className="size-16"
+                contentFit="cover"
+                source={{ uri: event.imageUrl }}
+              />
+            ) : (
+              <Text className="text-center font-bold text-sm text-white">
+                {day}
+              </Text>
+            )}
+          </View>
+          <View className="flex-1 justify-between gap-1">
+            <Text
+              accessible={false}
+              className="font-medium text-base"
+              numberOfLines={stacked ? 2 : 1}
+            >
+              {event.title}
+            </Text>
+            {subtitle ? (
+              <Text
+                accessible={false}
+                className="text-muted text-sm"
+                numberOfLines={stacked ? 2 : 1}
+              >
+                {subtitle}
+              </Text>
+            ) : null}
+            <View className="flex-row flex-wrap items-center justify-between gap-x-3">
+              {price ? (
+                <Text accessible={false} className="font-semibold text-sm">
+                  {price}
+                </Text>
+              ) : null}
+              {showPoints ? (
+                <Text accessible={false} className="text-muted text-xs">
+                  Earn Dream Points
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      </PressableFeedback>
+    );
+  }
 
   return (
     <PressableFeedback

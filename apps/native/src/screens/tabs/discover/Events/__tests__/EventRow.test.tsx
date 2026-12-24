@@ -173,4 +173,36 @@ describe("EventRow", () => {
     await fireEvent.press(button);
     expect(onPress).toHaveBeenCalled();
   });
+
+  it("keeps the same details, without the tear line, when compact", async () => {
+    const onPress = jest.fn();
+    await render(<EventRow compact event={event()} onPress={onPress} />);
+
+    expect(screen.getByText("Lagos Live")).toBeTruthy();
+    expect(screen.getByText(VENUE_DATE)).toBeTruthy();
+    expect(screen.getByText("From ₦5,000")).toBeTruthy();
+    expect(screen.getByText("Earn Dream Points")).toBeTruthy();
+    expect(
+      screen.getByTestId("event-image", { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(screen.getByTestId("event-row-compact")).toBeTruthy();
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Lagos Live, Sample Hall, Fri 15 Jan, 7:00 PM, From ₦5,000, Earn Dream Points",
+      })
+    );
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  it("shows the date in place of a missing picture when compact", async () => {
+    await render(
+      <EventRow compact event={event({ imageUrl: null })} onPress={jest.fn()} />
+    );
+
+    expect(
+      screen.getByText("15 Jan", { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(screen.queryByTestId("event-image")).toBeNull();
+  });
 });

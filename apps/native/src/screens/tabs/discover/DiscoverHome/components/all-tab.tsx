@@ -370,7 +370,7 @@ const SurveysSection = ({ data }: { data: SurveyItem[] }) => (
 function renderSectionContent(item: SectionItem) {
   switch (item.type) {
     case "event":
-      return <EventRow event={item.data} onPress={item.onPress} />;
+      return <EventRow compact event={item.data} onPress={item.onPress} />;
     case "app":
       return (
         <AppItem
