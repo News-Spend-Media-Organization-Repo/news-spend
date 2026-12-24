@@ -66,6 +66,18 @@ export const TicketOrders: CollectionConfig = {
       type: "date",
     },
     {
+      // Shows accepts a repeated checkout only with an identical body, so the
+      // URLs it was first made with are kept for every replay.
+      name: "checkoutOrigin",
+      type: "text",
+      admin: { readOnly: true },
+    },
+    {
+      name: "checkoutReturnUrl",
+      type: "text",
+      admin: { readOnly: true },
+    },
+    {
       name: "purchaseExpiresAt",
       type: "date",
     },

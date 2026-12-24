@@ -13,6 +13,9 @@ type EventDetail = RouterOutputs["events"]["get"];
  */
 const PREFETCH_SESSIONS = 6;
 
+/** The server's own cache time: asking again sooner gets the same answer. */
+const PREFETCH_FRESH_MS = 15_000;
+
 /**
  * The event as the list already knows it, so the detail screen can draw its
  * name, image, venue and date the moment it opens. Sessions are not part of
@@ -52,15 +55,16 @@ export function usePrefetchSessionInventory(
 
   useEffect(() => {
     for (const session of (sessions ?? []).slice(0, PREFETCH_SESSIONS)) {
-      queryClient.prefetchQuery(
-        orpc.events.inventory.queryOptions({
+      queryClient.prefetchQuery({
+        ...orpc.events.inventory.queryOptions({
           input: {
             eventId,
             sessionId: session.id,
             revision: session.revision ?? undefined,
           },
-        })
-      );
+        }),
+        staleTime: PREFETCH_FRESH_MS,
+      });
     }
   }, [eventId, sessions, queryClient]);
 }

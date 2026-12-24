@@ -215,6 +215,14 @@ export function ticketDetails(
   };
 }
 
+/** A checkout link and the order it belongs to. */
+export type OrderCheckout = { order: TicketOrder; link: ShowsCheckout };
+
+/** Where Shows sends this order's buyer back: fixed when it was first made. */
+export function returnUrlFor(config: ShowsConfig, order: TicketOrder): string {
+  return order.checkoutReturnUrl || config.returnUrl;
+}
+
 /** Built from the stored row so a replay sends byte-for-byte the same body. */
 function checkoutRequest(
   config: ShowsConfig,
@@ -224,8 +232,8 @@ function checkoutRequest(
   const [firstName = "", ...rest] = (buyer.name ?? "").trim().split(NAME_PARTS);
 
   return {
-    origin: config.origin,
-    return_url: config.returnUrl,
+    origin: order.checkoutOrigin || config.origin,
+    return_url: returnUrlFor(config, order),
     customer: {
       reference: userIdOf(order),
       first_name: firstName,
@@ -355,7 +363,7 @@ export async function findStoredCheckout(
   payload: BasePayload,
   choice: CheckoutChoice,
   now: number
-): Promise<ShowsCheckout | null> {
+): Promise<OrderCheckout | null> {
   const found = await payload.find({
     collection: "ticket-orders",
     where: {
@@ -378,7 +386,7 @@ export async function findStoredCheckout(
     }
     const link = reusableLink(order, choice, now);
     if (link) {
-      return link;
+      return { order, link };
     }
   }
 
@@ -500,7 +508,7 @@ export async function reuseOrder(
   pending: TicketOrder[],
   choice: CheckoutChoice,
   now: number
-): Promise<ShowsCheckout | null> {
+): Promise<OrderCheckout | null> {
   for (const order of pending) {
     if (
       !order.reference ||
@@ -511,7 +519,7 @@ export async function reuseOrder(
     }
     const link = reusableLink(order, choice, now);
     if (link) {
-      return link;
+      return { order, link };
     }
 
     const settled = await settleFromShows(payload, config, order.reference);
@@ -532,7 +540,7 @@ export async function reuseOrder(
 
     const reused = await linkForReuse(payload, config, fresh, now);
     if (reused) {
-      return reused;
+      return { order: fresh, link: reused };
     }
   }
   return null;

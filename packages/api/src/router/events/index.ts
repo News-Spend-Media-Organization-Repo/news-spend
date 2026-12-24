@@ -34,11 +34,13 @@ import {
   findStoredCheckout,
   findUnansweredOrder,
   isAmbiguousOutcome,
+  type OrderCheckout,
   readItems,
   reapExpiredOrders,
   renewLink,
   requestCheckout,
   resolveBuyer,
+  returnUrlFor,
   reuseOrder,
   saveAccountPhone,
   savedBookingDetails,
@@ -290,10 +292,10 @@ function isOrderState(value: unknown): value is OrderState {
  */
 function checkoutOutput(
   config: ShowsConfig,
-  checkout: ShowsCheckout,
+  { order, link }: OrderCheckout,
   reused: boolean
 ) {
-  return { ...checkout, returnUrl: config.returnUrl, reused };
+  return { ...link, returnUrl: returnUrlFor(config, order), reused };
 }
 
 /** Held by everything that starts or renews this buyer's checkout for a date. */
@@ -783,6 +785,8 @@ const checkout = protectedNoGuestProcedure
               amountMinor,
               currency: CURRENCY,
               buyer,
+              checkoutOrigin: config.origin,
+              checkoutReturnUrl: config.returnUrl,
             },
           })
         ));
@@ -810,7 +814,7 @@ const checkout = protectedNoGuestProcedure
 
       await recordCheckout(context.payload, order.id, shown);
 
-      return checkoutOutput(config, shown, false);
+      return checkoutOutput(config, { order, link: shown }, false);
     });
   });
 

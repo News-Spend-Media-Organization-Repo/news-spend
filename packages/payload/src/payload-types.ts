@@ -2947,6 +2947,8 @@ export interface TicketOrder {
   orderReference?: string | null;
   checkoutUrl?: string | null;
   checkoutExpiresAt?: string | null;
+  checkoutOrigin?: string | null;
+  checkoutReturnUrl?: string | null;
   purchaseExpiresAt?: string | null;
   state?: ('pending' | 'paid' | 'expired' | 'cancelled' | 'refunded' | 'failed') | null;
   paymentStage?: ('unpaid' | 'checking') | null;
@@ -4696,6 +4698,8 @@ export interface TicketOrdersSelect<T extends boolean = true> {
   orderReference?: T;
   checkoutUrl?: T;
   checkoutExpiresAt?: T;
+  checkoutOrigin?: T;
+  checkoutReturnUrl?: T;
   purchaseExpiresAt?: T;
   state?: T;
   paymentStage?: T;
