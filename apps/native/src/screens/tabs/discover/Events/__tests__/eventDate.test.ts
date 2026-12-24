@@ -1,5 +1,5 @@
 import { runInThisContext } from "node:vm";
-import { formatEventDate } from "../eventDate";
+import { formatEventDate, formatEventSpan } from "../eventDate";
 
 // Jest hands tests a copy of `process.env`, so the timezone has to be set on
 // the real one for `Date` and `Intl` to notice.
@@ -78,5 +78,74 @@ describe("formatEventDate", () => {
     // A timezone no other test uses, so no cached formatter is involved.
     expect(formatEventDate(SHOW, "Africa/Accra", "time")).toBe("7:00 PM");
     build.mockRestore();
+  });
+});
+
+describe("formatEventSpan", () => {
+  const FRIDAY = "2027-01-15T18:00:00Z";
+
+  beforeAll(() => {
+    realEnv.TZ = "America/New_York";
+  });
+
+  afterAll(() => {
+    if (originalZone === undefined) {
+      Reflect.deleteProperty(realEnv, "TZ");
+    } else {
+      realEnv.TZ = originalZone;
+    }
+  });
+
+  it("gives the start date and time when the event ends the same day", () => {
+    expect(formatEventSpan(FRIDAY, "2027-01-15T21:00:00Z", LAGOS)).toBe(
+      "Fri 15 Jan, 7:00 PM"
+    );
+  });
+
+  it("gives the start date when it ends before 6 AM the next day", () => {
+    expect(formatEventSpan(FRIDAY, "2027-01-16T04:59:00Z", LAGOS)).toBe(
+      "Fri 15 Jan, 7:00 PM"
+    );
+  });
+
+  it("gives the start date when there is no end time", () => {
+    expect(formatEventSpan(FRIDAY, null, LAGOS)).toBe("Fri 15 Jan, 7:00 PM");
+  });
+
+  it("shows both days with one month inside a month", () => {
+    expect(
+      formatEventSpan("2027-01-15T18:00:00Z", "2027-01-17T10:00:00Z", LAGOS)
+    ).toBe("Fri 15 to Sun 17 Jan");
+  });
+
+  it("shows both months across a month boundary", () => {
+    expect(
+      formatEventSpan("2027-01-30T18:00:00Z", "2027-02-01T20:00:00Z", LAGOS)
+    ).toBe("Sat 30 Jan to Mon 1 Feb");
+  });
+
+  it("starts a span when the next-day end reaches 6 AM", () => {
+    expect(formatEventSpan(FRIDAY, "2027-01-16T05:00:00Z", LAGOS)).toBe(
+      "Fri 15 to Sat 16 Jan"
+    );
+  });
+
+  it("judges the same day in the event's timezone", () => {
+    expect(
+      formatEventSpan("2026-01-15T23:30:00Z", "2026-01-16T00:30:00Z", LAGOS)
+    ).toBe("Fri 16 Jan, 12:30 AM");
+  });
+
+  it.each([
+    "",
+    "soon",
+    "2026-13-45T00:00:00Z",
+  ])("returns null for the invalid start %p", (iso) => {
+    expect(formatEventSpan(iso, "2026-01-16T00:30:00Z", LAGOS)).toBeNull();
+    expect(formatEventSpan(iso, null, LAGOS)).toBeNull();
+  });
+
+  it("returns null for an invalid end", () => {
+    expect(formatEventSpan(FRIDAY, "not-a-date", LAGOS)).toBeNull();
   });
 });

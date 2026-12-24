@@ -171,7 +171,7 @@ export function EventsScreen() {
       <TabLegendList
         contentContainerStyle={{ paddingBottom: tabBarHeight }}
         data={visibleEvents}
-        estimatedItemSize={92}
+        estimatedItemSize={282}
         keyboardShouldPersistTaps="handled"
         keyExtractor={keyExtractor}
         ListEmptyComponent={emptyList}

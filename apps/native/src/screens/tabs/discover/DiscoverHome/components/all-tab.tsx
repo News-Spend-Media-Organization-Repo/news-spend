@@ -664,7 +664,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   );
 
   return (
-    <View className="flex-1">
+    <View className="flex-1 bg-background">
       <TabLegendList
         contentContainerStyle={{
           paddingTop: 12,

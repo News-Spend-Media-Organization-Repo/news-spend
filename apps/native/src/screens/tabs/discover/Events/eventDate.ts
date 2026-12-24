@@ -21,6 +21,9 @@ const PIECES = {
   month: ["MMM", { month: "short" }],
   fullMonth: ["MMMM", { month: "long" }],
   time: ["h:mm a", { hour: "numeric", minute: "2-digit", hour12: true }],
+  year: ["yyyy", { year: "numeric" }],
+  monthIndex: ["M", { month: "numeric" }],
+  hour: ["H", { hour: "numeric", hourCycle: "h23" }],
 } as const satisfies Record<string, [string, Intl.DateTimeFormatOptions]>;
 
 type Piece = keyof typeof PIECES;
@@ -91,4 +94,74 @@ export function formatEventDate(
   }
 
   return arrange(style, (piece) => format(date, PIECES[piece][0]));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LATE_END_HOUR = 6;
+
+function readerFor(date: Date, timezone: string): ReadPiece {
+  try {
+    zonedFormatter("day", timezone);
+  } catch {
+    return (piece) => format(date, PIECES[piece][0]);
+  }
+  return (piece) =>
+    zonedFormatter(piece, timezone).format(date).replace(SPACES, " ");
+}
+
+function dayOrdinal(read: ReadPiece): number {
+  return Math.floor(
+    Date.UTC(
+      Number(read("year")),
+      Number(read("monthIndex")) - 1,
+      Number(read("day"))
+    ) / DAY_MS
+  );
+}
+
+/**
+ * One date when the event ends that day or before 6 AM the next day, or the
+ * days it spans, in the event's timezone. `null` when a date is invalid.
+ */
+export function formatEventSpan(
+  startsAt: string,
+  endsAt: string | null,
+  timezone: string
+): string | null {
+  const start = toInstant(startsAt);
+  if (!Number.isFinite(start.getTime())) {
+    return null;
+  }
+
+  const startRead = readerFor(start, timezone);
+  const single = arrange("card", startRead);
+  if (!endsAt) {
+    return single;
+  }
+
+  const end = toInstant(endsAt);
+  if (!Number.isFinite(end.getTime())) {
+    return null;
+  }
+
+  const endRead = readerFor(end, timezone);
+  const startDay = dayOrdinal(startRead);
+  const endDay = dayOrdinal(endRead);
+  if (endDay <= startDay) {
+    return single;
+  }
+
+  const earlyNextDay =
+    endDay === startDay + 1 && Number(endRead("hour")) < LATE_END_HOUR;
+  if (earlyNextDay) {
+    return single;
+  }
+
+  const sameMonth =
+    startRead("year") === endRead("year") &&
+    startRead("month") === endRead("month");
+  if (sameMonth) {
+    return `${startRead("weekday")} ${startRead("day")} to ${endRead("weekday")} ${endRead("day")} ${endRead("month")}`;
+  }
+  return `${startRead("weekday")} ${startRead("day")} ${startRead("month")} to ${endRead("weekday")} ${endRead("day")} ${endRead("month")}`;
 }
