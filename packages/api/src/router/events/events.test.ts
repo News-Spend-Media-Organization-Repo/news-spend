@@ -5,8 +5,10 @@ import {
   expect,
   it,
   setSystemTime,
+  spyOn,
 } from "bun:test";
 import { call } from "@orpc/server";
+import * as Sentry from "@sentry/node";
 
 import { clearShowsCache } from "../../lib/shows/cache";
 import type { ShowsConfig } from "../../lib/shows/config";
@@ -232,6 +234,39 @@ describe("eventsRouter.list", () => {
     );
 
     expect(error.code).toBe("BAD_REQUEST");
+  });
+
+  it("warns once per load when Shows fills the largest list it allows", async () => {
+    const warn = spyOn(Sentry, "captureMessage").mockReturnValue("event-id");
+    const items = Array.from({ length: 100 }, (_, index) =>
+      event({ reference: `evt-${index}` })
+    );
+    const { ctx } = setup([{ body: { data: { items } } }]);
+
+    await call(eventsRouter.list, { limit: 100 }, { context: ctx });
+    await call(eventsRouter.list, { limit: 100 }, { context: ctx });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBe("warning");
+    warn.mockRestore();
+  });
+
+  it("does not warn when a list may still be complete", async () => {
+    const warn = spyOn(Sentry, "captureMessage").mockReturnValue("event-id");
+    const items = Array.from({ length: 99 }, (_, index) =>
+      event({ reference: `evt-${index}` })
+    );
+    const { ctx } = setup([
+      { body: { data: { items } } },
+      { body: { data: { items: items.slice(0, 20) } } },
+    ]);
+
+    await call(eventsRouter.list, { limit: 100 }, { context: ctx });
+    // An older app asks for twenty and always fills its list.
+    await call(eventsRouter.list, {}, { context: ctx });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("asks Shows for twenty events when no limit is given", async () => {

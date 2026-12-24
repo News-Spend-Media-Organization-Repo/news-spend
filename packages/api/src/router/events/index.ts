@@ -1,4 +1,5 @@
 import type { TicketOrder } from "@news-spend-media/payload/types";
+import * as Sentry from "@sentry/node";
 import type { Where } from "payload";
 import z from "zod";
 import type { Context } from "../../context";
@@ -59,6 +60,8 @@ const YOUNG_ORDER_REFRESH_MS = 5 * 1000;
 const YOUNG_ORDER_MS = 15 * 60 * 1000;
 /** An event with no end time counts as over this long after it starts. */
 const UNTIMED_EVENT_MS = 24 * 60 * 60 * 1000;
+/** The most Shows returns. Its list is one page, with no way to ask for more. */
+const MAX_LISTED_EVENTS = 100;
 const ORDERS_PAGE_SIZE = 20;
 const MAX_TICKETS_PER_TYPE = 4;
 const MAX_TICKET_LINES = 10;
@@ -128,7 +131,7 @@ const listInput = z.object({
   startsBefore: z.string().datetime().nullish(),
   free: z.boolean().nullish(),
   onSale: z.boolean().nullish(),
-  limit: z.number().int().min(1).max(100).nullish(),
+  limit: z.number().int().min(1).max(MAX_LISTED_EVENTS).nullish(),
   // `nullish`, not `optional`: the app's persisted query cache stores an
   // infinite query's page param as JSON, where `undefined` becomes `null`,
   // and every later refetch sends that back. Rejecting it turned every
@@ -566,6 +569,21 @@ async function withShowsErrors<T>(
   }
 }
 
+/** A full list may be missing events, and Shows does not say so. */
+async function loadEvents(
+  config: ShowsConfig,
+  query: Parameters<typeof listEvents>[1]
+) {
+  const page = await listEvents(config, query);
+  if (page.items.length >= MAX_LISTED_EVENTS) {
+    Sentry.captureMessage(
+      "Shows returned its maximum number of events, so some may be missing",
+      "warning"
+    );
+  }
+  return page;
+}
+
 const list = publicProcedure
   .use(eventsRateLimit)
   .errors(eventsErrors)
@@ -582,7 +600,7 @@ const list = publicProcedure
           `events:list:${JSON.stringify(input)}`,
           LIST_TTL_MS,
           Date.now,
-          () => listEvents(config, { ...input, limit: input.limit ?? 20 })
+          () => loadEvents(config, { ...input, limit: input.limit ?? 20 })
         ),
       errors
     );
