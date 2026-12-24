@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.3-alpine AS base
+FROM oven/bun:1.5.0-alpine AS base
 WORKDIR /app
 RUN apk add --no-cache libpq git
 

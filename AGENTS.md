@@ -4,7 +4,7 @@
 
 Monorepo: **Next.js + Payload CMS** (web), **Bun server** (API), **React Native/Expo** (mobile).
 
-- **Package manager**: `bun` (v1.3.9): use `bun` for all commands, NOT npm/yarn/pnpm
+- **Package manager**: `bun` (v1.5.0): use `bun` for all commands, NOT npm/yarn/pnpm
 - **Task runner**: Turborepo (`turbo.json` at root)
 - **Workspace roots**: `apps/*`, `packages/*`, `tooling/*`
 
