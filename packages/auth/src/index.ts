@@ -21,11 +21,11 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { anonymous, emailOTP, openAPI } from "better-auth/plugins";
-import pg from "pg";
 import z from "zod";
 import type { $ZodIssue } from "zod/v4/core";
 import { recordGuestConversion, recordGuestCreated } from "./guestEvents";
 import { generateOTPForRequest } from "./otp";
+import { pool } from "./pool";
 import { removeSignedOutPushToken } from "./pushTokens";
 import { anonymiseTicketBuyer } from "./ticketOrders";
 /**
@@ -51,10 +51,6 @@ function generateUniqueDigits() {
   // Select the first 10 digits
   return digits.slice(0, 10).join("");
 }
-
-const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URI,
-});
 
 /**
  * Welcome email from the CMS template, with variables resolved from the
