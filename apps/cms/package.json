@@ -41,7 +41,7 @@
     "@varlock/nextjs-integration": "^1.2.4",
     "babel-plugin-react-compiler": "^0.0.0",
     "cross-env": "^10.1.0",
-    "graphql": "^16.10.0",
+    "graphql": "^16.15.0",
     "next": "catalog:",
     "payload": "catalog:",
     "postcss": "catalog:",
