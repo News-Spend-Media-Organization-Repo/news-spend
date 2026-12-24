@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 
 import { ALL_OFFERS_DONE_MESSAGE, AllTab } from "../components/all-tab";
+import { TabBarHeightProvider } from "../components/tab-bar-height-context";
 
 type Result = {
   data?: unknown;
@@ -101,22 +102,31 @@ jest.mock("../components/pull-to-refresh-indicator", () => ({
 }));
 
 // The list renders every row eagerly; virtualization is not under test.
+jest.mock("../components/sticky-section-heading", () => ({
+  StickySectionHeading: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+let mockListProps: Record<string, unknown> = {};
 jest.mock("react-native-collapsible-tab/legend-list", () => {
   const { View } = require("react-native");
   return {
     TabLegendList: ({
       data,
       renderItem,
+      ...props
     }: {
       data: unknown[];
       renderItem: (p: { item: unknown }) => React.ReactNode;
-    }) => (
-      <View>
-        {data.map((item, i) => (
-          <View key={String(i)}>{renderItem({ item })}</View>
-        ))}
-      </View>
-    ),
+    }) => {
+      mockListProps = props;
+      return (
+        <View>
+          {data.map((item, i) => (
+            <View key={String(i)}>{renderItem({ item })}</View>
+          ))}
+        </View>
+      );
+    },
   };
 });
 jest.mock("@legendapp/list/react-native", () => ({
@@ -238,5 +248,23 @@ describe("Discover all tab events section", () => {
 
     expect(screen.queryByText("Events near you")).toBeNull();
     expect(screen.queryByText("See all")).toBeNull();
+  });
+});
+
+describe("Discover all tab section headings", () => {
+  it("pins every heading just below the tab bar", async () => {
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(2);
+    await render(
+      <TabBarHeightProvider value={43}>
+        <AllTab />
+      </TabBarHeightProvider>
+    );
+
+    expect(mockListProps.stickyHeaderConfig).toEqual({ offset: 43 });
+    // Events heading, two events, the all-done message, then Games.
+    expect(mockListProps.stickyHeaderIndices).toEqual(
+      expect.arrayContaining([0, 4])
+    );
   });
 });
