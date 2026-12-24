@@ -41,6 +41,8 @@ import {
   PullToRefreshIndicator,
   triggerRefreshHaptic,
 } from "./pull-to-refresh-indicator";
+import { StickySectionHeading } from "./sticky-section-heading";
+import { useTabBarHeight as useTopTabsHeight } from "./tab-bar-height-context";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -198,6 +200,10 @@ function buildSection(
 
 /** The few games shown on the All tab; the Games tab lists every one. */
 const ALL_TAB_GAMES = GAMES.slice(0, 6);
+
+const LIST_PADDING_TOP = 12;
+
+const headerKey = (title: string) => `header-${title}`;
 
 const CustomScrollView = (props: ScrollViewProps) => <ScrollView {...props} />;
 
@@ -406,6 +412,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   const { handleClick, isLoading: isPartnerLoading } = usePartnerClick();
   const listRef = useRef<LegendListRef>(null);
   const tabBarHeight = useTabBarHeight();
+  const topTabsHeight = useTopTabsHeight();
 
   const {
     appsData,
@@ -615,7 +622,15 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
     ({ item }: LegendListRenderItemProps<SectionItem>) => {
       switch (item.type) {
         case "header":
-          return <SectionHeader onPress={item.onPress} title={item.title} />;
+          return (
+            <StickySectionHeading
+              itemKey={headerKey(item.title)}
+              listPaddingTop={LIST_PADDING_TOP}
+              listRef={listRef}
+            >
+              <SectionHeader onPress={item.onPress} title={item.title} />
+            </StickySectionHeading>
+          );
         case "section-loading":
           return <LoadingSkeleton />;
         case "section-error":
@@ -632,7 +647,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   const keyExtractor = useCallback((item: SectionItem, index: number) => {
     switch (item.type) {
       case "header":
-        return `header-${item.title}`;
+        return headerKey(item.title);
       case "app":
       case "game":
       case "event":
@@ -649,6 +664,12 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
     }
   }, []);
 
+  // Headings pin below the tabs, not behind them.
+  const stickyHeaderConfig = useMemo(
+    () => ({ offset: topTabsHeight }),
+    [topTabsHeight]
+  );
+
   const refreshing = isRefetching || eventsQuery.isRefetching;
 
   const refreshControl = useMemo(
@@ -664,10 +685,10 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   );
 
   return (
-    <View className="flex-1 bg-background">
+    <View className="flex-1">
       <TabLegendList
         contentContainerStyle={{
-          paddingTop: 12,
+          paddingTop: LIST_PADDING_TOP,
           paddingBottom: 12 + tabBarHeight,
         }}
         data={sections}
@@ -685,6 +706,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
         ref={listRef}
         refreshControl={Platform.OS === "android" ? refreshControl : undefined}
         renderItem={renderItem}
+        stickyHeaderConfig={stickyHeaderConfig}
         stickyHeaderIndices={stickyHeaderIndices}
       />
       <PullToRefreshIndicator refreshing={refreshing} />

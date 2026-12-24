@@ -204,7 +204,11 @@ beforeEach(() => {
   ];
   stock = { fri: [regular()], sat: [regular()] };
   client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    // Unused data is kept 5 minutes by default, and that timer keeps Jest running.
+    defaultOptions: {
+      queries: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+      mutations: { retry: false, gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   mockGet.mockImplementation(async () => event());
   mockInventory.mockImplementation(async ({ sessionId }) =>
