@@ -92,6 +92,7 @@ import ModerationSettings from "./globals/ModerationSettings";
 import NewsCategory from "./globals/NewsCategory";
 import { OpportunitySettings } from "./globals/OpportunitySettings";
 import SurveySettings from "./globals/SurveySettings";
+import { withPoolErrorHandler } from "./lib/poolErrors";
 import { PUSH_QUEUE } from "./lib/pushQueue";
 import { cmsTrustedOrigins } from "./lib/trustedOrigins";
 import { migrations } from "./migrations";
@@ -319,28 +320,30 @@ const baseConfig: Config = {
   typescript: {
     outputFile: path.resolve(dirname, "payload-types.ts"),
   },
-  db: postgresAdapter({
-    pool: {
-      connectionString: process.env.DATABASE_URI || "",
-      // Memory: bound the pg pool on small containers. Unset = adapter
-      // default (no behavior change for existing consumers); set e.g.
-      // PG_POOL_MAX=5 on the 1 GB Railway CMS to cap idle connections.
-      ...(process.env.PG_POOL_MAX
-        ? { max: Number(process.env.PG_POOL_MAX) }
-        : {}),
-    },
-    idType: "uuid",
-    /**
-     * Migrations live beside the schema they describe, not next to the CMS
-     * app that happens to load it. Without this the adapter defaults to
-     * `<config dir>/migrations`, which resolves into `apps/cms` and does not
-     * exist, so `migrate:create` finds no snapshot to diff against and emits
-     * the entire schema as a fresh migration rather than the one changed
-     * column.
-     */
-    migrationDir: path.resolve(dirname, "migrations"),
-    prodMigrations: migrations,
-  }),
+  db: withPoolErrorHandler(
+    postgresAdapter({
+      pool: {
+        connectionString: process.env.DATABASE_URI || "",
+        // Memory: bound the pg pool on small containers. Unset = adapter
+        // default (no behavior change for existing consumers); set e.g.
+        // PG_POOL_MAX=5 on the 1 GB Railway CMS to cap idle connections.
+        ...(process.env.PG_POOL_MAX
+          ? { max: Number(process.env.PG_POOL_MAX) }
+          : {}),
+      },
+      idType: "uuid",
+      /**
+       * Migrations live beside the schema they describe, not next to the CMS
+       * app that happens to load it. Without this the adapter defaults to
+       * `<config dir>/migrations`, which resolves into `apps/cms` and does not
+       * exist, so `migrate:create` finds no snapshot to diff against and emits
+       * the entire schema as a fresh migration rather than the one changed
+       * column.
+       */
+      migrationDir: path.resolve(dirname, "migrations"),
+      prodMigrations: migrations,
+    })
+  ),
   sharp,
   upload: {
     debug: process.env.NODE_ENV === "development",
