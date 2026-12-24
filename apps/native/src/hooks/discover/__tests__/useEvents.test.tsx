@@ -62,7 +62,7 @@ describe("useEvents", () => {
     queryClient.clear();
   });
 
-  it("asks for twenty events a page", async () => {
+  it("asks for a hundred events a page", async () => {
     mockList.mockResolvedValueOnce({ data: [event], nextCursor: null });
 
     const { result } = await renderHook(() => useEvents(), { wrapper });
@@ -70,12 +70,12 @@ describe("useEvents", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(mockOptions?.input(undefined)).toEqual({
-      limit: 20,
+      limit: 100,
       onSale: true,
       cursor: undefined,
     });
     expect(mockList.mock.calls[0]?.[0]).toEqual({
-      limit: 20,
+      limit: 100,
       onSale: true,
       cursor: undefined,
     });
@@ -111,7 +111,7 @@ describe("useEvents", () => {
     });
 
     expect(mockList.mock.calls[1]?.[0]).toEqual({
-      limit: 20,
+      limit: 100,
       onSale: true,
       cursor: "cursor-1",
     });

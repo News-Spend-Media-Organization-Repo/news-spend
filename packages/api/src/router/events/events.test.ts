@@ -216,6 +216,32 @@ describe("eventsRouter.list", () => {
     expect(calls[0]).not.toContain("display_currency");
   });
 
+  it("forwards a limit of 100 to Shows", async () => {
+    const { ctx, calls } = setup([{ body: { data: { items: [] } } }]);
+
+    await call(eventsRouter.list, { limit: 100 }, { context: ctx });
+
+    expect(calls[0]).toContain("limit=100");
+  });
+
+  it("rejects a limit above 100", async () => {
+    const { ctx } = setup([{ body: { data: { items: [] } } }]);
+
+    const error = await expectError(
+      call(eventsRouter.list, { limit: 101 }, { context: ctx })
+    );
+
+    expect(error.code).toBe("BAD_REQUEST");
+  });
+
+  it("asks Shows for twenty events when no limit is given", async () => {
+    const { ctx, calls } = setup([{ body: { data: { items: [] } } }]);
+
+    await call(eventsRouter.list, {}, { context: ctx });
+
+    expect(calls[0]).toContain("limit=20");
+  });
+
   it("serves a list from cache within five minutes and refetches after", async () => {
     setSystemTime(new Date("2026-11-17T10:00:00.000Z"));
     const { ctx, calls } = setup([{ body: { data: { items: [event()] } } }]);

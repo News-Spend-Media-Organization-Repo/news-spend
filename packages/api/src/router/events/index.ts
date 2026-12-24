@@ -128,7 +128,7 @@ const listInput = z.object({
   startsBefore: z.string().datetime().nullish(),
   free: z.boolean().nullish(),
   onSale: z.boolean().nullish(),
-  limit: z.number().int().min(1).max(50).nullish(),
+  limit: z.number().int().min(1).max(100).nullish(),
   // `nullish`, not `optional`: the app's persisted query cache stores an
   // infinite query's page param as JSON, where `undefined` becomes `null`,
   // and every later refetch sends that back. Rejecting it turned every

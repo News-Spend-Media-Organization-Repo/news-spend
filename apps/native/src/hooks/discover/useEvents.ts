@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { client, orpc } from "#/lib/orpc";
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 100;
 /** One call may pass a few filtered pages, but never more than this. */
 const MAX_PAGE_FETCHES = 5;
 
