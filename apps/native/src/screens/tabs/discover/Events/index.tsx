@@ -15,7 +15,7 @@ import {
   PullToRefreshIndicator,
   triggerRefreshHaptic,
 } from "../DiscoverHome/components/pull-to-refresh-indicator";
-import { EventFilters } from "./EventFilters.tsx";
+import { EventFilters } from "./EventFilters";
 import { EventRow, type EventRowEvent } from "./EventRow";
 import {
   dropMissingChoices,
@@ -23,7 +23,7 @@ import {
   filterChoices,
   filterEvents,
   NO_FILTERS,
-} from "./eventFilters.ts";
+} from "./eventMatching";
 
 type HeaderProps = {
   choices: ReturnType<typeof filterChoices>;
@@ -40,7 +40,7 @@ function Header({ choices, filters, onChange, showFilters }: HeaderProps) {
       {showFilters ? (
         <EventFilters choices={choices} onChange={onChange} state={filters} />
       ) : null}
-      <View className="flex-row items-center justify-between border-gray-200 border-b py-1 pr-1 pl-3">
+      <View className="flex-row items-center justify-between py-1 pr-2 pl-4">
         <Text
           accessibilityRole="header"
           className="shrink font-semibold text-lg"
@@ -115,7 +115,8 @@ export function EventsScreen() {
   const keyExtractor = useCallback((item: EventRowEvent) => item.id, []);
 
   const emptyList = useCallback(() => {
-    if (isError) {
+    // A failed refresh keeps the events already loaded.
+    if (isError && events.length === 0) {
       return (
         <View className="flex-1 items-center justify-center gap-2 py-16">
           <Text className="text-base">We couldn't load events</Text>
@@ -172,6 +173,7 @@ export function EventsScreen() {
         contentContainerStyle={{ paddingBottom: tabBarHeight }}
         data={visibleEvents}
         estimatedItemSize={282}
+        keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         keyExtractor={keyExtractor}
         ListEmptyComponent={emptyList}

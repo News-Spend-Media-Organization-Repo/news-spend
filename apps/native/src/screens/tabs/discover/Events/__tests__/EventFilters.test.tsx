@@ -5,8 +5,8 @@ import {
   within,
 } from "@testing-library/react-native";
 
-import { EventFilters } from "../EventFilters.tsx";
-import { type EventFilterState, NO_FILTERS } from "../eventFilters.ts";
+import { EventFilters } from "../EventFilters";
+import { type EventFilterState, NO_FILTERS } from "../eventMatching";
 
 jest.mock("#/components/heroui/text", () => ({
   Text: require("react-native").Text,

@@ -1,7 +1,7 @@
 import { SearchField } from "heroui-native/search-field";
 import { Pressable, ScrollView, View } from "react-native";
 import { Text } from "#/components/heroui/text";
-import type { EventFilterState, filterChoices, When } from "./eventFilters.ts";
+import type { EventFilterState, filterChoices, When } from "./eventMatching";
 
 const WHEN_LABELS: Record<When, string> = {
   today: "Today",
@@ -62,7 +62,6 @@ export function EventFilters({ state, choices, onChange }: EventFiltersProps) {
     <View>
       <View className="px-4 pt-2">
         <SearchField
-          className="flex-1"
           onChange={(q) => onChange({ ...state, q })}
           value={state.q}
         >

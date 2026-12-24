@@ -5,7 +5,7 @@ import {
   filterChoices,
   filterEvents,
   NO_FILTERS,
-} from "../eventFilters";
+} from "../eventMatching";
 
 const LAGOS_OFFSET_MS = 60 * 60 * 1000;
 

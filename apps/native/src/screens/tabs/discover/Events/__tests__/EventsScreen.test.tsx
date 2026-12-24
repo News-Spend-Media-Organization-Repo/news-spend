@@ -158,6 +158,19 @@ describe("EventsScreen", () => {
     ).toBe("");
   });
 
+  it("says nothing matches, not that loading failed, when only a refresh failed", async () => {
+    mockQuery = query([event("evt-1")], { isError: true });
+    await render(<EventsScreen />);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("Search events or venues"),
+      "zzz"
+    );
+
+    expect(screen.getByText("No events match")).toBeTruthy();
+    expect(screen.queryByText("We couldn't load events")).toBeNull();
+  });
+
   it("clears a chosen city when a refresh no longer offers it", async () => {
     mockQuery = query([
       event("evt-1", { title: "Lagos Live", city: "Lagos" }),

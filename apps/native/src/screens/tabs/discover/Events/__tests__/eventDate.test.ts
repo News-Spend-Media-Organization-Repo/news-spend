@@ -145,7 +145,9 @@ describe("formatEventSpan", () => {
     expect(formatEventSpan(iso, null, LAGOS)).toBeNull();
   });
 
-  it("returns null for an invalid end", () => {
-    expect(formatEventSpan(FRIDAY, "not-a-date", LAGOS)).toBeNull();
+  it("falls back to the start for an invalid end", () => {
+    expect(formatEventSpan(FRIDAY, "not-a-date", LAGOS)).toBe(
+      "Fri 15 Jan, 7:00 PM"
+    );
   });
 });

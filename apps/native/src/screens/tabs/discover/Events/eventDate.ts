@@ -121,7 +121,7 @@ function dayOrdinal(read: ReadPiece): number {
 
 /**
  * One date when the event ends that day or before 6 AM the next day, or the
- * days it spans, in the event's timezone. `null` when a date is invalid.
+ * days it spans, in the event's timezone. `null` when the start is invalid.
  */
 export function formatEventSpan(
   startsAt: string,
@@ -141,7 +141,7 @@ export function formatEventSpan(
 
   const end = toInstant(endsAt);
   if (!Number.isFinite(end.getTime())) {
-    return null;
+    return single;
   }
 
   const endRead = readerFor(end, timezone);
