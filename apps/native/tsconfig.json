@@ -3,6 +3,7 @@
   "compilerOptions": {
     "types": ["jest"],
     "strict": true,
+    "allowImportingTsExtensions": true,
     "paths": {
       "#/*": ["./src/*"],
       "#/images/*": ["./assets/images/*"],
