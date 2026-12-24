@@ -157,6 +157,21 @@ describe("filterEvents", () => {
     ).toEqual(["cafe"]);
   });
 
+  it("finds accented and tone-marked names typed without the marks", () => {
+    const events = [
+      event({ id: "cafe", title: "Café Night" }),
+      event({ id: "eko", title: "Ọjọ́ Ẹ̀kọ́" }),
+    ];
+    const search = (q: string) =>
+      filterEvents(events, { ...NO_FILTERS, q }, WED_13_JAN_2027).map(
+        (item) => item.id
+      );
+
+    expect(search("cafe")).toEqual(["cafe"]);
+    expect(search("ojo")).toEqual(["eko"]);
+    expect(search("Ẹ̀kọ́")).toEqual(["eko"]);
+  });
+
   it("matches today as the Lagos calendar day", () => {
     const events = [
       event({

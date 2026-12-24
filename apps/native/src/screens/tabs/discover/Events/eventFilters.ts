@@ -19,6 +19,7 @@ export const NO_FILTERS: EventFilterState = {
 
 const WHEN_ORDER: readonly When[] = ["today", "weekend", "month"];
 const WHITESPACE = /\s+/;
+const COMBINING_MARKS = /[\u0300-\u036f]/g;
 const LAGOS_OFFSET_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -79,15 +80,20 @@ function matchesWhen(event: EventRowEvent, when: When, now: number): boolean {
   return span.start < range.end && span.end > range.start && span.end >= now;
 }
 
+/** Lower case without accents or tone marks, which few people type. */
+function searchable(text: string): string {
+  return text.normalize("NFD").replace(COMBINING_MARKS, "").toLowerCase();
+}
+
 function matchesQuery(event: EventRowEvent, query: string): boolean {
-  const words = query.trim().toLowerCase().split(WHITESPACE).filter(Boolean);
+  const words = searchable(query).split(WHITESPACE).filter(Boolean);
   if (words.length === 0) {
     return true;
   }
 
   const haystack = [event.title, event.venue, event.city, event.description]
     .filter((value): value is string => Boolean(value))
-    .map((value) => value.toLowerCase())
+    .map(searchable)
     .join("\n");
 
   return words.every((word) => haystack.includes(word));
