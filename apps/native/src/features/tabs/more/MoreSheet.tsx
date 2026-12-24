@@ -19,7 +19,7 @@ import { openMyTicketsAction } from "#/navigation/openMyTickets";
 const DESTINATIONS = [
   { label: "Shop", screen: "Shop", icon: ShoppingCartIcon },
   { label: "Me", screen: "Me", icon: UserIcon },
-  { label: "My tickets", screen: "MyTickets", icon: TicketIcon },
+  { label: "My event tickets", screen: "MyTickets", icon: TicketIcon },
 ] as const;
 
 /**
