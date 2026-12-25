@@ -467,6 +467,8 @@
     },
   },
   "patchedDependencies": {
+    "expo@58.1.5": "patches/expo@58.1.5.patch",
+    "expo-notifications@58.1.12": "patches/expo-notifications@58.1.12.patch",
     "heroui-native@1.0.11": "patches/heroui-native@1.0.11.patch",
   },
   "overrides": {

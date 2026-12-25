@@ -1,0 +1,27 @@
+diff --git a/android/src/main/java/expo/modules/ReactActivityDelegateWrapper.kt b/android/src/main/java/expo/modules/ReactActivityDelegateWrapper.kt
+index aa8f2f54206ed05b8d8f1ed4beca4af1f884b9f2..be992666972ca11e5cacde36acc4a80355c9be46 100644
+--- a/android/src/main/java/expo/modules/ReactActivityDelegateWrapper.kt
++++ b/android/src/main/java/expo/modules/ReactActivityDelegateWrapper.kt
+@@ -306,12 +306,19 @@ class ReactActivityDelegateWrapper(
+   }
+ 
+   override fun onNewIntent(intent: Intent?): Boolean {
+-    if (!loadAppReady.isCompleted) {
+-      return false
+-    }
+     val listenerResult = reactActivityLifecycleListeners
+       .map { it.onNewIntent(intent) }
+       .fold(false) { accu, current -> accu || current }
++    if (!loadAppReady.isCompleted) {
++      // Android closed the app but kept its task, so a notification tap or link restarts the
++      // activity with its old intent and delivers the real one here, while expo-updates still
++      // holds the app back. Make it the launch intent, which is what `Linking.getInitialURL`
++      // reads; expo-notifications keeps its response until JS asks for it.
++      if (intent != null) {
++        activity.intent = intent
++      }
++      return listenerResult
++    }
+     val delegateResult = delegate.onNewIntent(intent)
+     return listenerResult || delegateResult
+   }
