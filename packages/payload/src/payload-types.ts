@@ -886,7 +886,7 @@ export interface Giveaway {
     totalDocs?: number;
   };
   /**
-   * Who won, once the draw has run. Open a winner to see their claim and fulfilment status.
+   * Who won, once the draw has run. Winners come from the draw or the Manual winners panel, never from here. Open a winner to see their claim and fulfilment status.
    */
   winners?: {
     docs?: (string | GiveawayWinner)[];
@@ -5061,6 +5061,36 @@ export interface AppSetting {
      */
     events?: boolean | null;
   };
+  /**
+   * What appears between the stories on Home. Trending News is always shown. Changes reach the app within a few minutes.
+   */
+  homeFeed?: {
+    /**
+     * Only while Events and event tickets is on above.
+     */
+    showEvents?: boolean | null;
+    eventsAfter?: number | null;
+    /**
+     * Comes back every 12 stories.
+     */
+    showRelated?: boolean | null;
+    relatedAfter?: number | null;
+    showBooks?: boolean | null;
+    booksAfter?: number | null;
+    /**
+     * A promo video takes the place of one ad in three.
+     */
+    showPromoVideos?: boolean | null;
+    firstAdAfter?: number | null;
+    /**
+     * At least 2.
+     */
+    storiesBetweenAds?: number | null;
+    /**
+     * Google ads fill the rest, and every place when there are no partner ads.
+     */
+    partnerAdShare?: number | null;
+  };
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -5205,6 +5235,20 @@ export interface AppSettingsSelect<T extends boolean = true> {
     | T
     | {
         events?: T;
+      };
+  homeFeed?:
+    | T
+    | {
+        showEvents?: T;
+        eventsAfter?: T;
+        showRelated?: T;
+        relatedAfter?: T;
+        showBooks?: T;
+        booksAfter?: T;
+        showPromoVideos?: T;
+        firstAdAfter?: T;
+        storiesBetweenAds?: T;
+        partnerAdShare?: T;
       };
   createdBy?: T;
   lastModifiedBy?: T;
