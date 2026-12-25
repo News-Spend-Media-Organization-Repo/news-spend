@@ -19,6 +19,7 @@ import { withDiscoverUnderEvents } from "./discover-under-events";
 import { EVENTS_PATHS, eventsOrderPath } from "./events-paths";
 import { normalizeLegacyTabPrefix } from "./legacy-tab-prefix";
 import { navigationRef } from "./navigationUtils";
+import { claimNotification } from "./opened-notifications";
 import { TAB_PATHS } from "./tab-paths";
 
 const LEADING_SLASHES = /^\/+/;
@@ -156,11 +157,10 @@ function notificationTarget(response: Notifications.NotificationResponse) {
 }
 
 /**
- * The response the initial URL was built from. `subscribe` replays the last
- * response for taps that landed after that read; this keeps the replay from
- * routing the same notification twice.
+ * The link the notification that started the app points at. Kept because the
+ * container can read the initial URL again if it is remounted while loading.
  */
-let initialNotificationResponseId: string | undefined;
+let launchNotificationUrl: string | undefined;
 
 // `screens` is omitted from `config`: the static `Navigation` component builds
 // it from the navigator tree and only reads the extra options from here.
@@ -208,20 +208,17 @@ export const linking: Omit<LinkingOptions<RootParamList>, "config"> & {
     // check if app was opened from a notification
     const response = Notifications.getLastNotificationResponse();
     const content = response?.notification.request.content;
-    if (response && content?.body) {
+    if (response && content?.body && claimNotification(response)) {
       trackNotificationOpen({
         title: content.title ?? undefined,
         body: content.body,
         data: content.data,
       });
 
-      const url = notificationTarget(response);
-      if (url) {
-        initialNotificationResponseId =
-          response.notification.request.identifier;
-        return url;
-      }
+      launchNotificationUrl = notificationTarget(response);
     }
+
+    return launchNotificationUrl;
   },
   subscribe(listener) {
     // Until `getInitialState` resolves, the container renders a fallback and
@@ -258,7 +255,7 @@ export const linking: Omit<LinkingOptions<RootParamList>, "config"> & {
       response: Notifications.NotificationResponse
     ) => {
       const url = notificationTarget(response);
-      if (!url) {
+      if (!(url && claimNotification(response))) {
         return;
       }
       const { content } = response.notification.request;
@@ -278,12 +275,10 @@ export const linking: Omit<LinkingOptions<RootParamList>, "config"> & {
     // starting the app, so it can land after `getInitialURL` already read the
     // last response — that response was then delivered only to a listener
     // that was not registered or not navigable yet, and the tap was lost.
-    // Replay it here once the listener exists.
+    // Replay it here once the listener exists; one that was already opened is
+    // skipped.
     const pending = Notifications.getLastNotificationResponse();
-    if (
-      pending &&
-      pending.notification.request.identifier !== initialNotificationResponseId
-    ) {
+    if (pending) {
       routeNotification(pending);
     }
 
