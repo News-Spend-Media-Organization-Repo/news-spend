@@ -1,7 +1,9 @@
 import {
   type AppSettingsDoc,
   type FeatureFlags,
+  type HomeFeedSettings,
   resolveFeatureFlags,
+  resolveHomeFeed,
   resolveShareMessage,
 } from "@news-spend-media/payload/lib/appSettings";
 import { openapi } from "@orpc/openapi";
@@ -77,6 +79,28 @@ export async function readFeatureFlags(
       return lastGoodFlags;
     }
     throw error;
+  }
+}
+
+let lastGoodHomeFeed: HomeFeedSettings | null = null;
+
+export function resetHomeFeedCache(): void {
+  lastGoodHomeFeed = null;
+}
+
+/** Home must load even when this cannot be read, so it falls back to usual. */
+export async function readHomeFeedSettings(
+  payload: BasePayload
+): Promise<HomeFeedSettings> {
+  try {
+    const doc = (await payload.findGlobal({
+      slug: "app-settings",
+      depth: 0,
+    })) as AppSettingsDoc;
+    lastGoodHomeFeed = resolveHomeFeed(doc);
+    return lastGoodHomeFeed;
+  } catch {
+    return lastGoodHomeFeed ?? resolveHomeFeed(null);
   }
 }
 
