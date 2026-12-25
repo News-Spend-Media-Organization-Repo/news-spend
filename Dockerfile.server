@@ -6,23 +6,49 @@ RUN apt-get update && apt-get -yqq --no-install-recommends install \
     libvips \
     && rm -rf /var/lib/apt/lists/*
 
+# Only manifests go above `bun install`, so a source edit reuses the installed
+# dependencies layer instead of reinstalling. Add a line when a workspace is added.
 COPY bun.lock ./
 # See Dockerfile.cms: pins the hoisted linker so the image resolves modules the
 # same way local does. This service does not currently depend on a hoisted
 # sibling, but nothing stops it from starting to.
 COPY bunfig.toml ./
 COPY package.json ./
+COPY apps/server/package.json ./apps/server/
+COPY packages/analytics/package.json ./packages/analytics/
+COPY packages/api/package.json ./packages/api/
+COPY packages/auth/package.json ./packages/auth/
+COPY packages/config/package.json ./packages/config/
+COPY packages/db/package.json ./packages/db/
+COPY packages/env/package.json ./packages/env/
+COPY packages/logger/package.json ./packages/logger/
+COPY packages/mail/package.json ./packages/mail/
+COPY packages/payload/package.json ./packages/payload/
+COPY packages/payload-cpanel-storage/package.json ./packages/payload-cpanel-storage/
+COPY packages/transactional/package.json ./packages/transactional/
+COPY packages/utils/package.json ./packages/utils/
+COPY tooling/tailwind/package.json ./tooling/tailwind/
+COPY patches ./patches
+# Copied alone so other tooling edits do not invalidate the install below.
+COPY tooling/portable-lockfile.mjs ./tooling/portable-lockfile.mjs
+
+# Cache-mount ids embed the Railway service id (server), which is the same
+# service in every environment. Keeps Bun's package cache across builds even
+# when the lockfile changes.
+# Runtime image: devDependencies (types, linters, turbo) are never imported by
+# the server at runtime, so leaving them out shrinks the image and the install.
+RUN --mount=type=cache,id=s/9e516f40-c3d3-49fc-af64-ddf009167d42-/root/.bun/install/cache,target=/root/.bun/install/cache \
+    bun tooling/portable-lockfile.mjs && bun install --production --ignore-scripts
+
+# Runtime content only, copied after install so it never invalidates it.
 COPY turbo.json ./
 # Varlock schemas: the start script boots through `varlock run`, which
 # resolves apps/server/.env.schema (and its root import) on every boot.
 COPY .env.schema ./
 COPY apps/server/.env.schema ./apps/server/.env.schema
-COPY patches ./patches
 COPY packages ./packages
 COPY apps/server ./apps/server
 COPY tooling ./tooling
-
-RUN bun tooling/portable-lockfile.mjs && bun install --ignore-scripts
 
 EXPOSE 9000
 

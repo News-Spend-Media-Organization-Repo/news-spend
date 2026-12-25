@@ -1,6 +1,70 @@
 FROM oven/bun:1.5.0 AS builder
 WORKDIR /app
 
+RUN apt-get update && apt-get -yqq --no-install-recommends install \
+    build-essential \
+    python3 \
+    make \
+    g++ \
+    pkg-config \
+    git \
+    ca-certificates \
+    libvips-dev \
+    autoconf \
+    automake \
+    libtool \
+    && rm -rf /var/lib/apt/lists/*
+# Only manifests go above `bun install`, so a source edit reuses the installed
+# dependencies layer instead of reinstalling. Add a line when a workspace is added.
+COPY bun.lock ./
+# Carries `linker = "hoisted"`. Bun 1.4 defaults workspaces to isolated
+# linking, where a package resolves only what it declares itself — so without
+# this file the image installs a different dependency layout than every
+# developer machine, and any package that has been quietly relying on a
+# hoisted sibling's dependency fails here and nowhere else.
+COPY bunfig.toml ./
+COPY package.json ./
+COPY apps/cms/package.json ./apps/cms/
+COPY apps/server/package.json ./apps/server/
+COPY packages/analytics/package.json ./packages/analytics/
+COPY packages/api/package.json ./packages/api/
+COPY packages/auth/package.json ./packages/auth/
+COPY packages/config/package.json ./packages/config/
+COPY packages/db/package.json ./packages/db/
+COPY packages/env/package.json ./packages/env/
+COPY packages/logger/package.json ./packages/logger/
+COPY packages/mail/package.json ./packages/mail/
+COPY packages/payload/package.json ./packages/payload/
+COPY packages/payload-cpanel-storage/package.json ./packages/payload-cpanel-storage/
+COPY packages/transactional/package.json ./packages/transactional/
+COPY packages/utils/package.json ./packages/utils/
+COPY tooling/tailwind/package.json ./tooling/tailwind/
+COPY patches ./patches
+# Copied alone so other tooling edits do not invalidate the install below.
+COPY tooling/portable-lockfile.mjs ./tooling/portable-lockfile.mjs
+# Cache-mount ids embed the Railway service id (CMS), which is the same service
+# in every environment. Keeps Bun's package cache across builds even when the
+# lockfile changes.
+RUN --mount=type=cache,id=s/a510c2c2-856d-4005-a58b-02038a75ed59-/root/.bun/install/cache,target=/root/.bun/install/cache \
+    bun tooling/portable-lockfile.mjs && bun install --lockfile-only --ignore-scripts && bun install --ignore-scripts
+
+# Source and other build-time inputs, copied after install so edits to them
+# never invalidate the dependency layer.
+COPY turbo.json ./
+# Varlock schemas: apps/cms/.env.schema imports the root schema, which must
+# exist at build time for env resolution (and again at runtime, see below).
+COPY .env.schema ./
+COPY tooling ./tooling
+COPY packages ./packages
+# Only the CMS app is built; server source is not part of this image.
+COPY apps/cms ./apps/cms
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# Build args sit below `bun install` and are ordered least- to most-frequently
+# changing, so a new deploy value never invalidates the system packages or
+# dependencies above.
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 
@@ -25,38 +89,6 @@ ENV RAILWAY_GIT_COMMIT_SHA=$RAILWAY_GIT_COMMIT_SHA
 # which is the only way client-side events get tagged with a release.
 ENV NEXT_PUBLIC_SENTRY_RELEASE=$RAILWAY_GIT_COMMIT_SHA
 
-RUN apt-get update && apt-get -yqq --no-install-recommends install \
-    build-essential \
-    python3 \
-    make \
-    g++ \
-    pkg-config \
-    git \
-    ca-certificates \
-    libvips-dev \
-    autoconf \
-    automake \
-    libtool \
-    && rm -rf /var/lib/apt/lists/*
-COPY bun.lock ./
-# Carries `linker = "hoisted"`. Bun 1.4 defaults workspaces to isolated
-# linking, where a package resolves only what it declares itself — so without
-# this file the image installs a different dependency layout than every
-# developer machine, and any package that has been quietly relying on a
-# hoisted sibling's dependency fails here and nowhere else.
-COPY bunfig.toml ./
-COPY package.json ./
-COPY turbo.json ./
-# Varlock schemas: apps/cms/.env.schema imports the root schema, which must
-# exist at build time for env resolution (and again at runtime, see below).
-COPY .env.schema ./
-COPY patches ./patches
-COPY packages ./packages
-COPY apps ./apps
-COPY tooling ./tooling
-RUN bun tooling/portable-lockfile.mjs && bun install --lockfile-only --ignore-scripts && bun install --ignore-scripts
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
 # next.config.ts reads this for both `deploymentId` and `generateBuildId`, and
 # next.config is evaluated while the image builds, not when it runs. Railway
 # exposes the variable to the container but Docker does not pass it into the
@@ -64,13 +96,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # read: `generateBuildId` returns null and Next falls back to a fresh random
 # build id each time, while an unset `deploymentId` leaves skew protection off.
 #
-# Declared here rather than beside the other build args because its value is
-# new on every deploy, including a redeploy of an unchanged commit. Any layer
-# below an ENV that always changes can never be reused, so putting it above
-# `bun install` would reinstall system packages and dependencies every time.
+# Its value is new on every deploy, including a redeploy of an unchanged
+# commit, so it is declared last: every layer below it can still be reused.
 ARG RAILWAY_DEPLOYMENT_ID
 ENV RAILWAY_DEPLOYMENT_ID=$RAILWAY_DEPLOYMENT_ID
-RUN bun turbo build --filter=@news-spend-media/cms...
+# Next's incremental cache lives outside the image; mounting it keeps webpack/
+# Turbopack work between deploys instead of rebuilding from scratch each time.
+RUN --mount=type=cache,id=s/a510c2c2-856d-4005-a58b-02038a75ed59-/app/apps/cms/.next/cache,target=/app/apps/cms/.next/cache \
+    bun turbo build --filter=@news-spend-media/cms...
 
 FROM oven/bun:1.5.0 AS runtime
 WORKDIR /app

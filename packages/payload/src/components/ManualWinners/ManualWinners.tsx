@@ -51,6 +51,37 @@ const TIER_LABELS: Record<string, string> = {
 
 const displayName = (c: Candidate) => c.name ?? c.email ?? c.userKey;
 
+/** What the engine checks before it will seat a manual winner. */
+const ManualWinnerCriteria = ({ completed }: { completed: boolean }) => (
+  <>
+    <p className="field-description" style={{ marginTop: 8 }}>
+      <strong>Who can be picked</strong>
+    </p>
+    <ul
+      className="field-description"
+      style={{ display: "block", margin: 0, paddingLeft: 18 }}
+    >
+      <li>Holds a valid ticket in this giveaway, and has not won in it.</li>
+      <li>
+        Is not on the excluded list. A flagged account can still be picked; its
+        prize is held for review.
+      </li>
+      <li>The chosen prize still has units left.</li>
+      {completed && (
+        <li>
+          No later giveaway has started, since that would close the claim
+          window.
+        </li>
+      )}
+    </ul>
+    <p className="field-description" style={{ marginTop: 4 }}>
+      A manual pick skips tier thresholds, winner percentages, fairness
+      cooldowns and the budget cap. The rules above still apply, and each pick
+      is recorded against your account.
+    </p>
+  </>
+);
+
 /**
  * Seat chosen participants as winners, in addition to the draw (before it
  * runs, or after it completes).
@@ -250,16 +281,18 @@ export const ManualWinners: UIFieldClientComponent = () => {
 
   return (
     <div className="field-type">
+      <h3 style={{ margin: "16px 0 4px" }}>Manual winners</h3>
+
       <p className="field-description">
         {status === "active"
           ? "Seat people as winners before the draw. They keep their prize, the draw skips them, and their units come out of the pool it draws from."
-          : "Add winners to this completed draw. They get the normal claim window and fulfilment."}{" "}
-        Tier thresholds, winner percentages and fairness cooldowns do not apply
-        to a manual pick. Each one is recorded against your account.
+          : "Add winners to this completed draw. They get the normal claim window and fulfilment."}
       </p>
 
+      <ManualWinnerCriteria completed={status === "completed"} />
+
       {status === "completed" && (
-        <p className="field-description">
+        <p className="field-description" style={{ marginTop: 4 }}>
           The Winner Report has already been sent. Resend it from Winner Report
           below after adding winners.
         </p>
