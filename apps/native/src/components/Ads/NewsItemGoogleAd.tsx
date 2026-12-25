@@ -184,8 +184,7 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
           <View className="flex-1 justify-between gap-1">
             <View className="flex-row items-center gap-2 pr-5">
               <AdBadge />
-              {nativeAd.icon &&
-              Math.abs((nativeAd.mediaContent?.aspectRatio || 1) - 1) <= 0.1 ? (
+              {isSquare(nativeAd) && nativeAd.icon?.url ? (
                 <NativeAsset assetType={NativeAssetType.ICON}>
                   <Image
                     contentFit="contain"
