@@ -128,11 +128,7 @@ const NewsCategory = ({
     );
   }, [flattenedNews, route]);
 
-  // Eagerly preload every gAd slot already loaded into this tab's feed, as
-  // soon as its page arrives — same rationale as Latest.tsx. Independent
-  // of scroll position or whether that row has even mounted yet;
-  // ensureNativeAdLoaded is cache/in-flight-aware so repeat calls for ids
-  // already loaded or in progress are a cheap no-op.
+  // The first ads load as the page arrives; the rest as the reader nears them.
   const lastVisibleIndexRef = useRef(0);
   useEffect(() => {
     preloadAdsAhead(

@@ -97,12 +97,40 @@ export const setCachedAd = (
 export const isCachedAdStale = (tab: string | undefined, id: string) =>
   cache.get(makeKey(tab, id))?.stale ?? false;
 
+/** How long a slot Google had nothing for is left alone. */
+const EMPTY_SLOT_MS = 5 * 60 * 1000;
+
+const emptySince = new Map<string, number>();
+
+/**
+ * Remembers that Google had no ad for this slot. The feed looks at every slot
+ * again each time a row scrolls into view, so without this one empty slot was
+ * asked for dozens of times, and Google answered by refusing the rest too.
+ */
+export const markSlotEmpty = (tab: string | undefined, id: string) => {
+  emptySince.set(makeKey(tab, id), Date.now());
+};
+
+export const isSlotEmpty = (tab: string | undefined, id: string) => {
+  const since = emptySince.get(makeKey(tab, id));
+  return since !== undefined && Date.now() - since < EMPTY_SLOT_MS;
+};
+
+const forgetEmptySlots = (tab: string) => {
+  for (const key of emptySince.keys()) {
+    if (key.startsWith(`${tab}:`)) {
+      emptySince.delete(key);
+    }
+  }
+};
+
 /**
  * A refresh wants new ads, not blank slots. Marks every ad in the tab stale
  * instead of destroying it, so each keeps showing until its replacement
  * arrives and then swaps in place.
  */
 export const markTabAdsStale = (tab: string) => {
+  forgetEmptySlots(tab);
   for (const [key, entry] of cache) {
     if (key.startsWith(`${tab}:`)) {
       entry.stale = true;
@@ -111,6 +139,7 @@ export const markTabAdsStale = (tab: string) => {
 };
 
 export const clearTabAdCache = (tab: string) => {
+  forgetEmptySlots(tab);
   for (const [key, entry] of cache) {
     if (key.startsWith(`${tab}:`)) {
       cache.delete(key);
@@ -128,27 +157,33 @@ export const adSignature = (ad: NativeAd) =>
   `${ad.advertiser ?? ""}|${ad.headline ?? ""}`.toLowerCase();
 
 /**
- * Whether another slot in this tab already holds an ad with this fingerprint.
+ * How many slots either side must not hold the same ad. Further away than this
+ * a reader is unlikely to notice, and asking Google for another throws away one
+ * that would have been seen.
+ */
+const REPEAT_DISTANCE = 2;
+
+/**
+ * Whether a slot close to this one already holds an ad with this fingerprint.
  *
  * Every slot asks Google for an ad from one ad unit, and requests made close
  * together tend to come back with the same creative. Without a check the feed
  * shows that one ad down the whole list.
  */
-export const isDuplicateInTab = (
+export const isRepeatNearby = (
   tab: string | undefined,
   id: string,
   ad: NativeAd
 ): boolean => {
-  const prefix = `${tab ?? "default"}:`;
-  const own = makeKey(tab, id);
+  const tabKey = tab ?? "default";
+  const ordinal = ordinals.get(tabKey)?.get(id);
+  if (ordinal === undefined) {
+    return false;
+  }
   const signature = adSignature(ad);
-  for (const [key, entry] of cache) {
-    if (
-      key !== own &&
-      key.startsWith(prefix) &&
-      entry.ad !== ad &&
-      adSignature(entry.ad) === signature
-    ) {
+  for (let step = -REPEAT_DISTANCE; step <= REPEAT_DISTANCE; step++) {
+    const near = cache.get(`${tabKey}:slot-${ordinal + step}`);
+    if (step !== 0 && near && adSignature(near.ad) === signature) {
       return true;
     }
   }

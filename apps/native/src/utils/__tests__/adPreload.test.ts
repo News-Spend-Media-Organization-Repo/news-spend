@@ -1,5 +1,5 @@
 import { ensureNativeAdLoaded } from "#/utils/ad-loader";
-import { AD_LOOKAHEAD_ROWS, preloadAdsAhead } from "#/utils/ad-preload";
+import { preloadAdsAhead } from "#/utils/ad-preload";
 
 jest.mock("#/utils/ad-loader", () => ({ ensureNativeAdLoaded: jest.fn() }));
 
@@ -14,12 +14,12 @@ describe("preloadAdsAhead", () => {
       i % 5 === 4 ? ad(`ad-${i}`) : article(`a-${i}`)
     );
 
-    preloadAdsAhead("latest", rows, 0);
+    preloadAdsAhead("latest", rows, 1);
 
     const loaded = (ensureNativeAdLoaded as jest.Mock).mock.calls.map(
       (call) => call[1]
     );
-    expect(loaded).toEqual(["ad-4", "ad-9"]);
+    expect(loaded).toEqual(["ad-4"]);
     expect(loaded).not.toContain("ad-59");
   });
 
@@ -33,10 +33,8 @@ describe("preloadAdsAhead", () => {
     const loaded = (ensureNativeAdLoaded as jest.Mock).mock.calls.map(
       (call) => call[1]
     );
-    expect(loaded).toContain(
-      `ad-${30 + AD_LOOKAHEAD_ROWS - ((30 + AD_LOOKAHEAD_ROWS) % 5) - 1}`
-    );
-    expect(loaded).toContain("ad-39");
+    expect(loaded).toContain("ad-29");
+    expect(loaded).not.toContain("ad-34");
   });
 
   it("ignores missing data and non-Google ad rows", () => {
