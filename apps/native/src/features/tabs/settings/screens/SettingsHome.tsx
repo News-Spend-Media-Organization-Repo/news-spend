@@ -38,6 +38,7 @@ import {
 import { orpc } from "#/lib/orpc";
 import { openMyTicketsAction } from "#/navigation/openMyTickets";
 import { authState, logout } from "#/state/auth";
+import { useEventsEnabled } from "#/state/feature-flags";
 import { useTabBarHeight } from "#/state/route-state";
 import { FOR_YOU_ENABLED } from "#/utils/featureFlags";
 import { avatarColor } from "#/utils/index";
@@ -242,6 +243,10 @@ function ListHeader({ onPress }: ListHeaderProps) {
   const { user } = useSnapshot(authState);
   const isGuest = user?.isAnonymous === true;
   const dangerColor = useThemeColor("danger");
+  const eventsEnabled = useEventsEnabled();
+  const items = settingsItems.filter(
+    ({ screen }) => eventsEnabled || screen !== "MyTickets"
+  );
 
   const {
     data: totalPoints,
@@ -317,7 +322,7 @@ function ListHeader({ onPress }: ListHeaderProps) {
       </Card>
 
       <ListGroup>
-        {settingsItems.map((item, index) => (
+        {items.map((item, index) => (
           <Fragment key={item.title}>
             <PressableFeedback
               animation={false}
@@ -344,7 +349,7 @@ function ListHeader({ onPress }: ListHeaderProps) {
               </PressableFeedback.Scale>
               <PressableFeedback.Ripple />
             </PressableFeedback>
-            {index < settingsItems.length - 1 && <Separator className="mx-4" />}
+            {index < items.length - 1 && <Separator className="mx-4" />}
           </Fragment>
         ))}
       </ListGroup>

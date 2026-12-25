@@ -5,10 +5,24 @@ import { hasInternalsRole } from "../src/access/adminRoles";
 import AppSettings from "../src/globals/AppSettings";
 import {
   DEFAULT_SHARE_MESSAGE,
+  resolveFeatureFlags,
   resolveShareMessage,
   SHARE_LINK_TOKEN,
   SHARE_URL,
 } from "../src/lib/appSettings";
+
+describe("resolveFeatureFlags", () => {
+  test("keeps events off until someone turns them on", () => {
+    expect(resolveFeatureFlags(null)).toEqual({ events: false });
+    expect(resolveFeatureFlags({})).toEqual({ events: false });
+    expect(resolveFeatureFlags({ features: { events: null } })).toEqual({
+      events: false,
+    });
+    expect(resolveFeatureFlags({ features: { events: true } })).toEqual({
+      events: true,
+    });
+  });
+});
 
 describe("resolveShareMessage", () => {
   test("uses the default when nothing has been saved", () => {

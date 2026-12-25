@@ -15,6 +15,7 @@ jest.mock("#/components/ErrorBoundaries/NavigatorErrorBoundary", () => ({
 jest.mock("#/components/heroui/text", () => ({
   Text: require("react-native").Text,
 }));
+jest.mock("#/utils/storage", () => ({ load: () => null, save: () => true }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 jest.mock("#/lib/icons", () => ({
   CaretRightIcon: () => null,
@@ -37,7 +38,8 @@ jest.mock("#/screens/tabs/discover/Events/MyTickets", () => ({
 }));
 
 import { MoreSheet } from "#/features/tabs/more/MoreSheet";
-import { DiscoverHeader } from "../discover-stack";
+import { featureFlagsState, useEventsEnabled } from "#/state/feature-flags";
+import DiscoverStack, { DiscoverHeader } from "../discover-stack";
 import { openMyTicketsAction } from "../openMyTickets";
 
 const routeNames = ["Tab", "MoreSheet"];
@@ -48,6 +50,36 @@ const routerOptions = {
 };
 
 describe("My tickets navigation", () => {
+  beforeEach(() => {
+    featureFlagsState.events = true;
+  });
+
+  it("leaves My event tickets out of the More sheet while events are off", async () => {
+    featureFlagsState.events = false;
+    await render(<MoreSheet />);
+
+    expect(screen.getByRole("button", { name: "Shop" })).toBeTruthy();
+    expect(screen.queryByText("My event tickets")).toBeNull();
+  });
+
+  it("puts every event screen behind the events flag", () => {
+    const { screens } = (
+      DiscoverStack as unknown as {
+        config: { screens: Record<string, { if?: unknown }> };
+      }
+    ).config;
+    const flagged = Object.entries(screens)
+      .filter(([, item]) => item.if === useEventsEnabled)
+      .map(([name]) => name);
+
+    expect(flagged).toEqual([
+      "EventDetail",
+      "GetTickets",
+      "Order",
+      "MyTickets",
+    ]);
+  });
+
   it("keeps My tickets out of the Points Mall header, which covers every tab", async () => {
     await render(<DiscoverHeader />);
 

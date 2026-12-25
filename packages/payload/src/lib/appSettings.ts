@@ -19,7 +19,21 @@ export const DEFAULT_SHARE_MESSAGE = `News Spend is giving out Scholarships, Fre
 
 export type AppSettingsDoc = {
   shareMessage?: string | null;
+  features?: { events?: boolean | null } | null;
 } | null;
+
+/** Parts of the app staff can turn on and off without a release. */
+export type FeatureFlags = {
+  /** The Events tab, event tickets, and My event tickets. */
+  events: boolean;
+};
+
+/** Every flag is off until someone turns it on. */
+export function resolveFeatureFlags(
+  doc: AppSettingsDoc | undefined
+): FeatureFlags {
+  return { events: doc?.features?.events === true };
+}
 
 /**
  * The text a person shares to invite a friend, with the link filled in.

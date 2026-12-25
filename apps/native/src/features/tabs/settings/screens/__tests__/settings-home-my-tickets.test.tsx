@@ -153,6 +153,10 @@ jest.mock("valtio", () => ({
 }));
 jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
 jest.mock("#/utils/featureFlags", () => ({ FOR_YOU_ENABLED: false }));
+let mockEventsEnabled = true;
+jest.mock("#/state/feature-flags", () => ({
+  useEventsEnabled: () => mockEventsEnabled,
+}));
 jest.mock("#/utils/index", () => ({ avatarColor: () => "#000" }));
 jest.mock("#/features/tabs/settings/screens/rate-app/RateAppSheet", () => ({
   RateAppSheet: () => null,
@@ -162,6 +166,18 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import SettingsHome from "../SettingsHome";
 
 describe("SettingsHome", () => {
+  beforeEach(() => {
+    mockEventsEnabled = true;
+  });
+
+  it("has no My event tickets row while events are off", async () => {
+    mockEventsEnabled = false;
+    await render(<SettingsHome />);
+
+    expect(screen.getByRole("button", { name: "Activities" })).toBeTruthy();
+    expect(screen.queryByText("My event tickets")).toBeNull();
+  });
+
   it("opens My tickets through the Discover stack", async () => {
     await render(<SettingsHome />);
     await fireEvent.press(

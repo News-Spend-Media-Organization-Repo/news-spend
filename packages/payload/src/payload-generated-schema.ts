@@ -7106,6 +7106,7 @@ export const app_settings = pgTable("app_settings", {
   shareMessage: varchar("share_message").default(
     "News Spend is giving out Scholarships, Free Data/Airtime, Electronic Gadgets, Gift Cards and Information to help users achieve their dreams. I thought you or someone you know may be interested. You can download the App here: {link} OR search NewsSpend on your device store.",
   ),
+  features_events: boolean("features_events").default(false),
   updatedAt: timestamp("updated_at", {
     mode: "string",
     withTimezone: true,

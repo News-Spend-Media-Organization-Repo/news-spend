@@ -38,6 +38,11 @@ jest.mock("#/lib/orpc", () => {
 });
 
 let mockEventPages: { data: unknown[] }[] = [];
+let mockEventsEnabled = true;
+
+jest.mock("#/state/feature-flags", () => ({
+  useEventsEnabled: () => mockEventsEnabled,
+}));
 
 jest.mock("#/hooks/discover/useEvents", () => ({
   useEvents: () => ({
@@ -163,6 +168,7 @@ const eventsPage = (count: number) => [
 
 beforeEach(() => {
   mockEventPages = [];
+  mockEventsEnabled = true;
 });
 
 describe("Discover all tab empty state", () => {
@@ -239,6 +245,17 @@ describe("Discover all tab events section", () => {
     expect(screen.getByText("Event 2")).toBeTruthy();
     expect(screen.getByText("Event 3")).toBeTruthy();
     expect(screen.queryByText("Event 4")).toBeNull();
+  });
+
+  it("hides the section while events are off", async () => {
+    mockEventsEnabled = false;
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(5);
+    await render(<AllTab onSeeAllEvents={jest.fn()} />);
+
+    expect(screen.queryByText("Events near you")).toBeNull();
+    expect(screen.queryByText("Event 1")).toBeNull();
+    expect(screen.getByText("Games")).toBeTruthy();
   });
 
   it("hides the section when there are no events", async () => {

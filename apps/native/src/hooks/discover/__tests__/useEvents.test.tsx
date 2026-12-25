@@ -1,11 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
+import { featureFlagsState } from "#/state/feature-flags";
+
 import { useEvents } from "../useEvents";
 
 const mockList = jest.fn();
 let mockOptions: { input: (cursor: string | undefined) => unknown } | undefined;
 
+jest.mock("#/utils/storage", () => ({ load: () => null, save: () => true }));
 jest.mock("#/lib/orpc", () => ({
   client: {
     events: {
@@ -52,6 +55,7 @@ describe("useEvents", () => {
 
   beforeEach(() => {
     mockList.mockReset();
+    featureFlagsState.events = true;
     mockOptions = undefined;
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -79,6 +83,15 @@ describe("useEvents", () => {
       onSale: true,
       cursor: undefined,
     });
+  });
+
+  it("asks for nothing while events are off", async () => {
+    featureFlagsState.events = false;
+
+    const { result } = await renderHook(() => useEvents(), { wrapper });
+
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(mockList).not.toHaveBeenCalled();
   });
 
   it("walks empty pages until it finds an event", async () => {

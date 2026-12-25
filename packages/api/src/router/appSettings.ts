@@ -1,5 +1,7 @@
 import {
   type AppSettingsDoc,
+  type FeatureFlags,
+  resolveFeatureFlags,
   resolveShareMessage,
 } from "@news-spend-media/payload/lib/appSettings";
 import { openapi } from "@orpc/openapi";
@@ -49,4 +51,45 @@ const getShareMessage = publicProcedure
     message: await readShareMessage(context.payload),
   }));
 
-export const appSettingsRouter = { getShareMessage };
+let lastGoodFlags: FeatureFlags | null = null;
+
+export function resetFeatureFlagsCache(): void {
+  lastGoodFlags = null;
+}
+
+/**
+ * Unlike the share message there is no safe default to answer with: "off"
+ * would hide a feature that is live. With nothing read yet this throws, and
+ * the app keeps the flags it last saved.
+ */
+export async function readFeatureFlags(
+  payload: BasePayload
+): Promise<FeatureFlags> {
+  try {
+    const doc = (await payload.findGlobal({
+      slug: "app-settings",
+      depth: 0,
+    })) as AppSettingsDoc;
+    lastGoodFlags = resolveFeatureFlags(doc);
+    return lastGoodFlags;
+  } catch (error) {
+    if (lastGoodFlags) {
+      return lastGoodFlags;
+    }
+    throw error;
+  }
+}
+
+const getFeatureFlags = publicProcedure
+  .meta(
+    openapi({
+      method: "GET",
+      path: "/app-settings/feature-flags",
+      tags: ["app-settings"],
+      summary: "Which optional parts of the app are turned on",
+    })
+  )
+  .output(z.object({ events: z.boolean() }))
+  .handler(({ context }) => readFeatureFlags(context.payload));
+
+export const appSettingsRouter = { getShareMessage, getFeatureFlags };

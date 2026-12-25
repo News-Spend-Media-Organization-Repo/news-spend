@@ -15,6 +15,7 @@ import {
 import { ToastBridge } from "#/components/heroui/toast";
 import OfflineAlert from "#/components/OfflineAlert";
 import { useAppStateFocusManager } from "#/hooks/useAppStateFocusManager";
+import { useFeatureFlagsSync } from "#/hooks/useFeatureFlagsSync";
 import { useOnlineManager } from "#/hooks/useOnlineManager";
 import usePushNotification from "#/hooks/usePushNotification";
 import { detourConfig } from "#/lib/detour";
@@ -64,6 +65,7 @@ export const Provider = ({ children }: Props) => {
   // stale queries — React Native has no browser window to emit its own
   // focus event.
   useAppStateFocusManager();
+  useFeatureFlagsSync();
   const { updateSheet } = useUpdates();
 
   // The effect below is not needed for the first screen, and it is expensive

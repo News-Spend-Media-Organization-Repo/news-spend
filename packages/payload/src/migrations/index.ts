@@ -89,6 +89,7 @@ import * as migration_20261117_230000_ticket_orders_convergence from './20261117
 import * as migration_20261123_120000_ticket_orders_session_revision from './20261123_120000_ticket_orders_session_revision';
 import * as migration_20261223_171150_ticket_orders_ticket_details from './20261223_171150_ticket_orders_ticket_details';
 import * as migration_20261223_190445_ticket_orders_checkout_address from './20261223_190445_ticket_orders_checkout_address';
+import * as migration_20261225_083125_app_settings_event_flag from './20261225_083125_app_settings_event_flag';
 
 export const migrations = [
   {
@@ -544,6 +545,11 @@ export const migrations = [
   {
     up: migration_20261223_190445_ticket_orders_checkout_address.up,
     down: migration_20261223_190445_ticket_orders_checkout_address.down,
-    name: '20261223_190445_ticket_orders_checkout_address'
+    name: '20261223_190445_ticket_orders_checkout_address',
+  },
+  {
+    up: migration_20261225_083125_app_settings_event_flag.up,
+    down: migration_20261225_083125_app_settings_event_flag.down,
+    name: '20261225_083125_app_settings_event_flag'
   },
 ];
