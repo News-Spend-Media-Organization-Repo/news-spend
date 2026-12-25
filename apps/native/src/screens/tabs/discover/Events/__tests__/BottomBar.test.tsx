@@ -1,34 +1,21 @@
 import { render, screen } from "@testing-library/react-native";
-import { Platform, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import { BottomBar } from "../BottomBar";
 
 const mockInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-jest.mock("#/state/route-state", () => ({
-  useTabBarHeight: () =>
-    require("react-native").Platform.OS === "ios" ? 83 : 80,
-}));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => mockInsets,
 }));
 
 describe("BottomBar", () => {
-  const { OS } = Platform;
-
-  afterEach(() => {
-    Platform.OS = OS;
-  });
-
-  // The native tab bar is drawn over the screen on both platforms, so without
-  // this room the button is on the page but nobody can see or press it.
+  // These screens open over the tabs. Only the phone's own bar (the home
+  // indicator, or Android's gesture or button strip) needs room; space for a
+  // tab bar would leave a gap under the button.
   it.each([
-    // The iOS height already counts the home indicator.
-    ["ios", 34, 83 + 8],
-    ["android", 15, 80 + 15 + 8],
-    ["android", 48, 80 + 48 + 8],
-  ] as const)("clears the tab bar on %s with a %i point system inset", async (os, bottom, expected) => {
-    Platform.OS = os;
+    0, 15, 34, 48,
+  ])("leaves room for a %i point system inset and no tab bar", async (bottom) => {
     mockInsets.bottom = bottom;
 
     await render(
@@ -38,6 +25,6 @@ describe("BottomBar", () => {
     );
 
     const { style } = screen.getByTestId("bottom-bar").props;
-    expect(StyleSheet.flatten(style).paddingBottom).toBe(expected);
+    expect(StyleSheet.flatten(style).paddingBottom).toBe(bottom + 8);
   });
 });

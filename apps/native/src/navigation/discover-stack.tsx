@@ -4,10 +4,7 @@ import { View } from "react-native";
 import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorErrorBoundary";
 import { Text } from "#/components/heroui/text";
 import Discover from "#/screens/tabs/discover/DiscoverHome";
-import { EventDetailScreen } from "#/screens/tabs/discover/Events/EventDetail";
-import { GetTicketsScreen } from "#/screens/tabs/discover/Events/GetTickets";
 import { MyTicketsScreen } from "#/screens/tabs/discover/Events/MyTickets";
-import { OrderScreen } from "#/screens/tabs/discover/Events/Order";
 import { useEventsEnabled } from "#/state/feature-flags";
 import { EVENTS_PATHS } from "./events-paths";
 
@@ -40,36 +37,8 @@ export default createNativeStackNavigator({
         header: DiscoverHeader,
       },
     },
-    // The event screens exist only while events are turned on in the CMS;
-    // `linking.tsx` sends their links to Discover while they are off.
-    EventDetail: {
-      if: useEventsEnabled,
-      screen: EventDetailScreen,
-      linking: {
-        path: "events/:id",
-      },
-      options: {
-        headerShown: false,
-      },
-    },
-    // No link path: it is only reached from the event or an unfinished order.
-    GetTickets: {
-      if: useEventsEnabled,
-      screen: GetTicketsScreen,
-      options: {
-        headerShown: false,
-      },
-    },
-    Order: {
-      if: useEventsEnabled,
-      screen: OrderScreen,
-      linking: {
-        path: EVENTS_PATHS.order,
-      },
-      options: {
-        headerShown: false,
-      },
-    },
+    // The other event screens open over the tabs: see `event-screens.tsx`.
+    // Like them, this exists only while events are turned on in the CMS.
     MyTickets: {
       if: useEventsEnabled,
       screen: MyTicketsScreen,

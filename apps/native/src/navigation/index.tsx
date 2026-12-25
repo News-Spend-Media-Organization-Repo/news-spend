@@ -9,6 +9,7 @@ import { useNeedsOnboarding } from "#/state/onboarding";
 import { FOR_YOU_ENABLED, useForYouEnabled } from "#/utils/featureFlags";
 
 import { commonAuthScreens, onboardingScreens } from "./common";
+import { eventScreens } from "./event-screens";
 import SettingsStack from "./settings-stack";
 import { sharedScreens } from "./shared-screens";
 import ShopStack from "./shop-stack";
@@ -87,6 +88,7 @@ const RootStackNavigator = createNativeStackNavigator({
             sheetCornerRadius: 24,
           },
         },
+        ...eventScreens,
         ...sharedScreens,
         ...commonAuthScreens,
       },

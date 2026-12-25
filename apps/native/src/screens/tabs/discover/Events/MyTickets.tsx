@@ -105,8 +105,8 @@ const TABS: { when: OrdersWhen; label: string }[] = [
 
 export function MyTicketsScreen() {
   const navigation = useNavigation("MyTickets");
-  // Sign-in lives in the root stack; this screen's own navigator has no such
-  // screen.
+  // Sign-in and orders live in the root stack; this screen's own navigator has
+  // neither.
   const rootNavigation = useNavigation();
   const isFocused = useIsFocused();
   const tabBarHeight = useTabBarHeight();
@@ -217,7 +217,7 @@ export function MyTicketsScreen() {
         renderItem={({ item }) => (
           <OrderRow
             onPress={() =>
-              navigation.navigate("Order", { reference: item.reference })
+              rootNavigation.navigate("Order", { reference: item.reference })
             }
             order={item}
           />

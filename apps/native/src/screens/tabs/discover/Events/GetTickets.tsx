@@ -88,9 +88,7 @@ function Tickets({
 
 export function GetTicketsScreen(_props: Props) {
   const { params } = useRoute("GetTickets");
-  // Sign-in lives in the root stack; this screen's own navigator has no such
-  // screen.
-  const rootNavigation = useNavigation();
+  const navigation = useNavigation("GetTickets");
   const choice = useTicketChoice(params);
   const { event, eventQuery, session, sessions, quantities, closed } = choice;
   const open = choice.settled && closed === null;
@@ -269,11 +267,11 @@ export function GetTicketsScreen(_props: Props) {
         onClose={closeStep}
         onCreateAccount={() => {
           closeStep();
-          rootNavigation.navigate("SignUp");
+          navigation.navigate("SignUp");
         }}
         onSignIn={() => {
           closeStep();
-          rootNavigation.navigate("SignIn", { redirect: true });
+          navigation.navigate("SignIn", { redirect: true });
         }}
       />
       <BookingDetailsSheet

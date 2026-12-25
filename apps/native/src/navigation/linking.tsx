@@ -15,27 +15,25 @@ import { trackNotificationOpen } from "#/lib/trackNotificationOpen";
 import { featureFlagsState } from "#/state/feature-flags";
 
 import { withArticleUnderComments } from "./article-under-comments";
+import { withDiscoverUnderEvents } from "./discover-under-events";
 import { EVENTS_PATHS, eventsOrderPath } from "./events-paths";
 import { normalizeLegacyTabPrefix } from "./legacy-tab-prefix";
 import { navigationRef } from "./navigationUtils";
 import { TAB_PATHS } from "./tab-paths";
 
 const LEADING_SLASHES = /^\/+/;
-const EVENT_ORDER_PATH = /^\/?events\/order\//;
 const EVENT_PATH = /^\/?(?:discover\/)?events\//;
 
 /**
- * The order and My tickets screens live in the Discover stack whose paths are
- * nested under the tab, but their public links carry no tab segment. Add the
- * segment the router expects. The return link Shows calls
- * (`events/return?purchase=<ref>`) becomes the order path, and
- * `/events/order/<reference>` and `/events/my-tickets` stay supported for the
- * CMS redirect; every other path is untouched.
+ * Rewrites the public event links to the paths the navigator declares. The
+ * return link Shows calls (`events/return?purchase=<ref>`) becomes the order
+ * path. My tickets lives in the Discover stack, whose paths are nested under
+ * the tab, but its link carries no tab segment, so it is added here. Every
+ * other path is untouched.
  */
-function withDiscoverTab(path: string) {
+function withEventPaths(path: string) {
   const [pathname = "", query = ""] = path.split("?");
   const normalized = pathname.replace(LEADING_SLASHES, "");
-  const querySuffix = query ? `?${query}` : "";
 
   // With events off their screens are not registered, so open Discover.
   if (!featureFlagsState.events && EVENT_PATH.test(path)) {
@@ -45,17 +43,15 @@ function withDiscoverTab(path: string) {
   if (normalized === EVENTS_PATHS.return) {
     const purchase = new URLSearchParams(query).get("purchase");
     if (purchase) {
-      return `${TAB_PATHS.Discover}/${eventsOrderPath(purchase)}`;
+      return eventsOrderPath(purchase);
     }
   }
 
   if (normalized === EVENTS_PATHS.myTickets) {
-    return `${TAB_PATHS.Discover}/${normalized}${querySuffix}`;
+    return `${TAB_PATHS.Discover}/${normalized}${query ? `?${query}` : ""}`;
   }
 
-  return EVENT_ORDER_PATH.test(path)
-    ? `${TAB_PATHS.Discover}/${path.replace(LEADING_SLASHES, "")}`
-    : path;
+  return path;
 }
 
 const prefixes = [
@@ -184,8 +180,10 @@ export const linking: Omit<LinkingOptions<RootParamList>, "config"> & {
     initialRouteName: "Tab",
   },
   getStateFromPath(path, options) {
-    return withArticleUnderComments(
-      defaultGetStateFromPath(withDiscoverTab(path), options)
+    return withDiscoverUnderEvents(
+      withArticleUnderComments(
+        defaultGetStateFromPath(withEventPaths(path), options)
+      )
     );
   },
   async getInitialURL() {

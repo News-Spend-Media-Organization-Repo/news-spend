@@ -247,67 +247,20 @@ describe("notificationDataPath", () => {
 });
 
 describe("event order return link", () => {
-  // The Discover stack's paths sit under the tab's own path, but the return
-  // URL Shows sends people to has no tab segment.
   const config = {
-    initialRouteName: "Tab",
-    screens: {
-      Tab: {
-        screens: {
-          Discover: {
-            path: "discover",
-            screens: {
-              Order: { path: EVENTS_PATHS.order },
-            },
-          },
-        },
-      },
-    },
+    screens: { Order: { path: EVENTS_PATHS.order } },
   } as never;
 
-  const orderRoute = (path: string) =>
-    (
-      linking.getStateFromPath?.(path, config) as unknown as {
-        routes: Array<{
-          state?: {
-            routes: Array<{
-              state?: { routes: Array<{ name: string; params?: unknown }> };
-            }>;
-          };
-        }>;
-      }
-    )?.routes[0]?.state?.routes[0]?.state?.routes[0];
-
-  it("resolves under the Discover tab", () => {
-    const state = linking.getStateFromPath?.("events/order/ref-123", config);
-
-    expect(JSON.stringify(state)).toContain('"name":"Order"');
-    expect(state).toMatchObject({
-      routes: [
-        {
-          state: {
-            routes: [
-              {
-                state: {
-                  routes: [{ name: "Order", params: { reference: "ref-123" } }],
-                },
-              },
-            ],
-          },
-        },
-      ],
+  it.each([
+    ["events/order/ref-123", "ref-123"],
+    [
+      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`,
+      "ref/1?x",
+    ],
+  ])("%s resolves to the order", (path, reference) => {
+    expect(linking.getStateFromPath?.(path, config)).toMatchObject({
+      routes: [{ name: "Order", params: { reference } }],
     } as never);
-  });
-
-  it("resolves the registered return link to the order", () => {
-    const route = orderRoute(
-      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`
-    );
-
-    expect(route).toMatchObject({
-      name: "Order",
-      params: { reference: "ref/1?x" },
-    });
   });
 
   it("builds the same order path the navigator declares", () => {

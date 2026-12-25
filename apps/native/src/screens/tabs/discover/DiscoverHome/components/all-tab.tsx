@@ -409,7 +409,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
   const { user } = useSnapshot(authState);
   const userId = user?.id ?? null;
   const isFocused = useIsFocused();
-  const navigation = useNavigation("DiscoverHome");
+  const navigation = useNavigation();
   const { handleClick, isLoading: isPartnerLoading } = usePartnerClick();
   const listRef = useRef<LegendListRef>(null);
   const tabBarHeight = useTabBarHeight();

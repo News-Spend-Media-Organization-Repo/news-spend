@@ -120,13 +120,12 @@ function loadResolver(forYou: boolean) {
     ),
   };
 
-  return (url: string) => {
+  const stateFor = (url: string): LinkState | undefined =>
+    getStateFromHref(url, { ...linking, config }, undefined);
+
+  const resolve = (url: string) => {
     const names: string[] = [];
-    let state: LinkState | undefined = getStateFromHref(
-      url,
-      { ...linking, config },
-      undefined
-    );
+    let state = stateFor(url);
     while (state) {
       const route: LinkState["routes"][number] | undefined =
         state.routes.at(-1);
@@ -135,13 +134,15 @@ function loadResolver(forYou: boolean) {
     }
     return names;
   };
+
+  return { config, resolve, stateFor };
 }
 
 describe.each([
   ["off", false, ["Tab", "Shop"], ["Tab", "Me"]],
   ["on", true, ["Shop"], ["Me"]],
 ])("links with For You %s", (_label, forYou, shop, me) => {
-  const resolve = loadResolver(forYou);
+  const { config, resolve, stateFor } = loadResolver(forYou);
 
   it.each([
     ["news-spend://news", ["Tab", "Home"]],
@@ -151,9 +152,41 @@ describe.each([
     ["news-spend://article/some-slug", ["News"]],
     ["https://link.newsspend.com/article/some-slug", ["News"]],
     ["news-spend://detail/some-prize", ["ShopDetails"]],
-    ["news-spend://discover/events/evt-1", ["Tab", "Discover", "EventDetail"]],
+    // Buying a ticket opens over the tabs, so the tab bar is out of the way.
+    ["news-spend://discover/events/evt-1", ["EventDetail"]],
+    ["news-spend://events/order/ref-1", ["Order"]],
+    ["news-spend://discover/events/order/ref-1", ["Order"]],
+    ["news-spend://events/return?purchase=ref-1", ["Order"]],
+    ["https://link.newsspend.com/events/return?purchase=ref-1", ["Order"]],
+    // My tickets is a list people browse, so it keeps the tab bar.
     ["news-spend://events/my-tickets", ["Tab", "Discover", "MyTickets"]],
   ])("%s opens its screen", (url, screens) => {
     expect(resolve(url)).toEqual(screens);
+  });
+
+  it.each([
+    ["news-spend://discover/events/evt-1", "EventDetail", { id: "evt-1" }],
+    [
+      "news-spend://events/return?purchase=ref%2F1%3Fx",
+      "Order",
+      { reference: "ref/1?x" },
+    ],
+  ])("%s has Discover underneath, so Back does not land on Home", (url, name, params) => {
+    expect(stateFor(url)?.routes).toMatchObject([
+      { name: "Tab", state: { routes: [{ name: "Discover" }] } },
+      { name, params },
+    ]);
+  });
+
+  it("only pushes the order when a link arrives in a running app", () => {
+    const { getActionFromState } = require("@react-navigation/core");
+
+    // A reset here would throw away whatever the person had open.
+    expect(
+      getActionFromState(stateFor("news-spend://events/order/ref-1"), config)
+    ).toMatchObject({
+      type: "NAVIGATE",
+      payload: { name: "Order", params: { reference: "ref-1" } },
+    });
   });
 });

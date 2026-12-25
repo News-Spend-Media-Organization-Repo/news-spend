@@ -40,6 +40,7 @@ jest.mock("#/screens/tabs/discover/Events/MyTickets", () => ({
 import { MoreSheet } from "#/features/tabs/more/MoreSheet";
 import { featureFlagsState, useEventsEnabled } from "#/state/feature-flags";
 import DiscoverStack, { DiscoverHeader } from "../discover-stack";
+import { eventScreens } from "../event-screens";
 import { openMyTicketsAction } from "../openMyTickets";
 
 const routeNames = ["Tab", "MoreSheet"];
@@ -68,16 +69,18 @@ describe("My tickets navigation", () => {
         config: { screens: Record<string, { if?: unknown }> };
       }
     ).config;
-    const flagged = Object.entries(screens)
-      .filter(([, item]) => item.if === useEventsEnabled)
-      .map(([name]) => name);
+    const flagged = (items: Record<string, { if?: unknown }>) =>
+      Object.entries(items)
+        .filter(([, item]) => item.if === useEventsEnabled)
+        .map(([name]) => name);
 
-    expect(flagged).toEqual([
+    expect(flagged(screens)).toEqual(["MyTickets"]);
+    expect(flagged(eventScreens as never)).toEqual([
       "EventDetail",
       "GetTickets",
       "Order",
-      "MyTickets",
     ]);
+    expect(Object.keys(eventScreens)).toHaveLength(3);
   });
 
   it("keeps My tickets out of the Points Mall header, which covers every tab", async () => {

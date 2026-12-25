@@ -727,39 +727,21 @@ describe("OrderScreen actions", () => {
     });
   });
 
-  it("opens My tickets from the checking state", async () => {
+  // My tickets is inside Discover and this screen is over the tabs, so it goes
+  // back to the tabs instead of adding a second list on top.
+  it("opens My tickets inside Discover", async () => {
     await render(<OrderScreen />);
     await fireEvent.press(screen.getByText("My tickets"));
 
-    const dispatched = mockDispatch.mock.calls[0]?.[0];
-    const action =
-      typeof dispatched === "function"
-        ? dispatched({ routes: [{ name: "Order", key: "order" }] })
-        : dispatched;
-    expect(action).toMatchObject({
-      type: "NAVIGATE",
-      payload: expect.objectContaining({ name: "MyTickets" }),
-    });
-  });
-
-  it("pops back to an existing My tickets instead of opening a duplicate", async () => {
-    await render(<OrderScreen />);
-    await fireEvent.press(screen.getByText("My tickets"));
-
-    const dispatched = mockDispatch.mock.calls[0]?.[0];
-    const action =
-      typeof dispatched === "function"
-        ? dispatched({
-            routes: [
-              { name: "DiscoverHome", key: "home" },
-              { name: "MyTickets", key: "tickets" },
-              { name: "Order", key: "order" },
-            ],
-          })
-        : dispatched;
-    expect(action).toMatchObject({
+    expect(mockDispatch.mock.calls[0]?.[0]).toMatchObject({
       type: "POP_TO",
-      payload: expect.objectContaining({ name: "MyTickets" }),
+      payload: {
+        name: "Tab",
+        params: {
+          screen: "Discover",
+          params: { screen: "MyTickets", initial: false, pop: true },
+        },
+      },
     });
   });
 
