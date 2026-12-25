@@ -64,14 +64,14 @@ const RootStackNavigator = createNativeStackNavigator({
           screen: ShopStack,
           linking: FOR_YOU_ENABLED
             ? { path: TAB_PATHS.Shop, initialRouteName: "ShopHome" }
-            : undefined,
+            : null,
         },
         Me: {
           if: useForYouEnabled,
           screen: SettingsStack,
           linking: FOR_YOU_ENABLED
             ? { path: TAB_PATHS.Me, initialRouteName: "SettingsHome" }
-            : undefined,
+            : null,
         },
         // Opened by the More tab's press. A native sheet sized to its rows,
         // so it reads the same on iOS and Android and the hardware back
@@ -79,7 +79,7 @@ const RootStackNavigator = createNativeStackNavigator({
         MoreSheet: {
           if: useForYouEnabled,
           screen: MoreSheet,
-          linking: FOR_YOU_ENABLED ? { path: "more" } : undefined,
+          linking: FOR_YOU_ENABLED ? { path: "more" } : null,
           options: {
             presentation: "formSheet",
             sheetAllowedDetents: "fitToContents",

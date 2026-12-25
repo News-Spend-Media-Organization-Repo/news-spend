@@ -63,7 +63,7 @@ export default createBottomTabNavigator({
     Live: {
       if: useForYouEnabled,
       screen: LiveScreen,
-      linking: FOR_YOU_ENABLED ? { path: "live" } : undefined,
+      linking: FOR_YOU_ENABLED ? { path: "live" } : null,
       options: {
         tabBarIcon: () =>
           Platform.select({
@@ -75,7 +75,7 @@ export default createBottomTabNavigator({
     ForYou: {
       if: useForYouEnabled,
       screen: ForYouScreen,
-      linking: FOR_YOU_ENABLED ? { path: "for-you" } : undefined,
+      linking: FOR_YOU_ENABLED ? { path: "for-you" } : null,
       options: {
         title: "For You",
         tabBarIcon: ({ focused }) =>
@@ -109,7 +109,7 @@ export default createBottomTabNavigator({
     Shop: {
       if: useForYouDisabled,
       linking: FOR_YOU_ENABLED
-        ? undefined
+        ? null
         : {
             path: TAB_PATHS.Shop,
             initialRouteName: "ShopHome",
@@ -129,7 +129,7 @@ export default createBottomTabNavigator({
     Me: {
       if: useForYouDisabled,
       linking: FOR_YOU_ENABLED
-        ? undefined
+        ? null
         : {
             path: TAB_PATHS.Me,
             initialRouteName: "SettingsHome",
