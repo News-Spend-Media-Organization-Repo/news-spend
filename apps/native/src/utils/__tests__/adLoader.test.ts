@@ -7,6 +7,7 @@
 
 const mockCreateForAdRequest = jest.fn();
 const mockCaptureMessage = jest.fn();
+const mockEmpty = new Set<string>();
 
 jest.mock("react-native-google-mobile-ads", () => ({
   NativeAd: {
@@ -31,8 +32,10 @@ jest.mock("@sentry/react-native", () => ({
 jest.mock("#/utils/ad-cache", () => ({
   getCachedAd: () => undefined,
   isCachedAdStale: () => false,
-  isDuplicateInTab: () => false,
+  isRepeatNearby: () => false,
+  isSlotEmpty: (_tab: string, id: string) => mockEmpty.has(id),
   makeKey: (tab: string | undefined, id: string) => `${tab ?? ""}:${id}`,
+  markSlotEmpty: (_tab: string, id: string) => mockEmpty.add(id),
   setCachedAd: jest.fn(),
 }));
 
@@ -44,6 +47,7 @@ describe("ad-loader", () => {
     jest.resetModules();
     mockCreateForAdRequest.mockReset();
     mockCaptureMessage.mockReset();
+    mockEmpty.clear();
   });
 
   it("does not retry a rate-limited request", async () => {
@@ -55,5 +59,15 @@ describe("ad-loader", () => {
 
     // The throttle is expected inventory behaviour, so no actionable event.
     expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not ask again for a slot Google had nothing for", async () => {
+    mockCreateForAdRequest.mockRejectedValue(new Error(RATE_LIMITED));
+    const { ensureNativeAdLoaded } = require("#/utils/ad-loader");
+
+    await ensureNativeAdLoaded("latest", "slot-1");
+    await ensureNativeAdLoaded("latest", "slot-1");
+
+    expect(mockCreateForAdRequest).toHaveBeenCalledTimes(1);
   });
 });

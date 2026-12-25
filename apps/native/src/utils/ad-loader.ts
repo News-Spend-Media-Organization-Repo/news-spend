@@ -10,8 +10,10 @@ import { adUnits } from "#/lib/adUnits";
 import {
   getCachedAd,
   isCachedAdStale,
-  isDuplicateInTab,
+  isRepeatNearby,
+  isSlotEmpty,
   makeKey,
+  markSlotEmpty,
   setCachedAd,
 } from "#/utils/ad-cache";
 
@@ -207,9 +209,9 @@ async function loadWithRetries(
   const isVideo = (ad: NativeAd) => Boolean(ad.mediaContent?.hasVideoContent);
 
   /**
-   * Among usable ads, prefer one no other slot in this feed is already
-   * showing. A repeat is what readers actually complain about, so it is held
-   * back in favour of a later attempt — but never rejected, because spending
+   * Among usable ads, prefer one that no slot close by is already showing. A
+   * repeat is what readers actually complain about, so it is held back in
+   * favour of a later attempt — but never rejected, because spending
    * the whole retry budget chasing a better creative collapsed slots that did
    * have servable fill.
    */
@@ -227,7 +229,7 @@ async function loadWithRetries(
         }
         failures.push(`attempt ${attempt}: video ad, looking for an image`);
       } else {
-        const isRepeat = isDuplicateInTab(tab, id, ad);
+        const isRepeat = isRepeatNearby(tab, id, ad);
 
         // An ad already on screen elsewhere is not an improvement on the one
         // already in hand; keep what we have and try again.
@@ -271,6 +273,8 @@ async function loadWithRetries(
     setCachedAd(tab, id, chosen);
     return chosen;
   }
+
+  markSlotEmpty(tab, id);
 
   // Breadcrumbs alone never leave the device — they only ride along with a
   // later event — so total failures used to be reported as their own event.
@@ -318,6 +322,10 @@ export function ensureNativeAdLoaded(
 ): Promise<NativeAd | null> {
   const cached = getCachedAd(tab, id);
   if (cached && !isCachedAdStale(tab, id)) {
+    return Promise.resolve(cached);
+  }
+
+  if (isSlotEmpty(tab, id)) {
     return Promise.resolve(cached);
   }
 

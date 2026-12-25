@@ -254,16 +254,7 @@ const Latest = memo(
       );
     }, [feed.rows]);
 
-    // Eagerly preload every gAd slot already loaded into the feed, as soon
-    // as its page arrives — independent of scroll position or whether that
-    // row has even mounted yet. Matches Google's own guidance for ad
-    // preloading in a list (a pool populated ahead of need, not tied to
-    // visibility): a viewability-driven "preload the next 2 ahead" walk can
-    // only ever reach a slot that has already mounted (its ref exists),
-    // which for a virtualized list is rarely more than one screen away —
-    // in practice that made ads start loading only once scrolled into
-    // view. ensureNativeAdLoaded is cache/in-flight-aware, so calling it
-    // repeatedly for ids already loaded or in progress is a cheap no-op.
+    // The first ads load as the page arrives; the rest as the reader nears them.
     const lastVisibleIndexRef = useRef(0);
     useEffect(() => {
       preloadAdsAhead("latest", feed.rows, lastVisibleIndexRef.current);

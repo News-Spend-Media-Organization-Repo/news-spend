@@ -83,7 +83,7 @@ jest.mock("../../heroui/image", () => ({
 }));
 
 import * as Sentry from "@sentry/react-native";
-import { clearTabAdCache } from "#/utils/ad-cache";
+import { clearTabAdCache, registerAdSlots } from "#/utils/ad-cache";
 import NewsItemGoogleAds from "../NewsItemGoogleAd";
 
 const sentryCaptureMessage = Sentry.captureMessage as jest.Mock;
@@ -345,7 +345,7 @@ describe("NewsItemGoogleAds", () => {
     // in blank space below its content.
     expect(screen.getByTestId("native-ad-view").props.style.minHeight).toBe(2);
   });
-  it("asks again instead of showing an ad another slot in the tab already shows", async () => {
+  it("asks again instead of showing an ad a slot close by already shows", async () => {
     const adWith = (headline: string) => ({
       headline,
       advertiser: "Acme",
@@ -361,6 +361,7 @@ describe("NewsItemGoogleAds", () => {
 
     const first = { id: "ad-dup-1" };
     const second = { id: "ad-dup-2" };
+    registerAdSlots("test", [first.id, second.id]);
     await render(
       <>
         <NewsItemGoogleAds index={0} item={first} tab="test" />
