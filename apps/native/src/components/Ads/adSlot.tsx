@@ -2,14 +2,15 @@ import { View } from "react-native";
 
 import { Text } from "../heroui/text";
 
-/**
- * As big as a story's photo, so an ad lines up with the stories around it.
- *
- * Google will not serve video to a picture under 120 in either dimension, and
- * its ad checker warns about the size. The owner chose the matching row over
- * video ads (December 2026), so that warning is expected.
- */
+/** As big as a story's photo, so an ad lines up with the stories around it. */
 export const AD_PHOTO_SIZE = 104;
+
+/**
+ * Google's own picture view, two over the 120 its checker asks for on each
+ * side. At exactly 120 an iPhone 17 Pro still failed: frames are floats and can
+ * land a hair under.
+ */
+export const AD_MEDIA_SIZE = 122;
 
 /**
  * Keeps every asset strictly inside the ad view instead of flush against its

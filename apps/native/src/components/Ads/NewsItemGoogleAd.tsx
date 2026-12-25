@@ -13,7 +13,12 @@ import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
 import { Image } from "../heroui/image";
 import { Text } from "../heroui/text";
 import { AD_BUTTON, AdBadge } from "./adParts";
-import { AD_PHOTO_SIZE, AdPlaceholder, ASSET_INSET } from "./adSlot";
+import {
+  AD_MEDIA_SIZE,
+  AD_PHOTO_SIZE,
+  AdPlaceholder,
+  ASSET_INSET,
+} from "./adSlot";
 import NewsItemFallbackAd from "./NewsItemFallbackAd";
 
 export type NewsItemGoogleAdProp = {
@@ -25,10 +30,56 @@ export type NewsItemGoogleAdProp = {
 
 /**
  * Google allows a picture to lose a tenth of its width to cropping, no more,
- * so only one close to square fills the frame. The rest are shown whole.
+ * so only one close to square may fill a square frame.
  */
 const isSquare = (ad: NativeAd) =>
-  Math.abs((ad.mediaContent?.aspectRatio ?? 1) - 1) <= 0.1;
+  Math.abs((ad.mediaContent?.aspectRatio || 1) - 1) <= 0.1;
+
+/**
+ * What stands where a story has its photo.
+ *
+ * Google measures a picture as it is drawn, and its checker reports any under
+ * 120 on a side. A square one passes just over that. A wide one would be 64
+ * tall in the same frame, so its ad shows the advertiser's icon and leaves the
+ * picture out, which Google allows. With no icon either, the words take the
+ * full width.
+ */
+function AdPhoto({ ad }: { ad: NativeAd }) {
+  if (isSquare(ad)) {
+    return (
+      // Android rounds only the box around Google's view, not the view.
+      <View className="overflow-hidden rounded-xl">
+        <NativeMediaView
+          resizeMode="cover"
+          style={{
+            aspectRatio: 1,
+            height: AD_MEDIA_SIZE,
+            width: AD_MEDIA_SIZE,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (!ad.icon?.url) {
+    return null;
+  }
+
+  return (
+    <View
+      className="items-center justify-center rounded-xl bg-[#F3F6F8]"
+      style={{ height: AD_PHOTO_SIZE, width: AD_PHOTO_SIZE }}
+    >
+      <NativeAsset assetType={NativeAssetType.ICON}>
+        <Image
+          contentFit="contain"
+          source={{ uri: ad.icon.url }}
+          style={{ borderRadius: 8, height: 72, width: 72 }}
+        />
+      </NativeAsset>
+    </View>
+  );
+}
 
 const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
   /**
@@ -128,23 +179,13 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
           }}
           testID="native-ad-content"
         >
-          {/* Android rounds only the box around Google's view, not the view. */}
-          <View className="overflow-hidden rounded-xl">
-            <NativeMediaView
-              resizeMode={isSquare(nativeAd) ? "cover" : "contain"}
-              style={{
-                aspectRatio: 1,
-                backgroundColor: "#F3F6F8",
-                height: AD_PHOTO_SIZE,
-                width: AD_PHOTO_SIZE,
-              }}
-            />
-          </View>
+          <AdPhoto ad={nativeAd} />
 
           <View className="flex-1 justify-between gap-1">
             <View className="flex-row items-center gap-2 pr-5">
               <AdBadge />
-              {nativeAd.icon?.url ? (
+              {nativeAd.icon &&
+              Math.abs((nativeAd.mediaContent?.aspectRatio || 1) - 1) <= 0.1 ? (
                 <NativeAsset assetType={NativeAssetType.ICON}>
                   <Image
                     contentFit="contain"

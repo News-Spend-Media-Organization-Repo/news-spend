@@ -140,15 +140,15 @@ describe("NewsItemGoogleAds", () => {
   });
 
   it.each([
-    ["fills the frame with a square picture", 1, "cover"],
-    ["shows a wide picture whole", 1.91, "contain"],
-  ])("%s, the size of a story's photo", async (name, aspectRatio, mode) => {
+    ["shows a square picture above Google's minimum", 1, 122],
+    ["leaves a wide picture out", 1.91, null],
+  ])("%s", async (name, aspectRatio, size) => {
     mockCreateForAdRequest.mockResolvedValue({
       headline: "Buy this",
       body: "Really do",
       store: "Play",
       callToAction: "Install",
-      icon: null,
+      icon: { url: "https://example.com/icon.png" },
       mediaContent: { aspectRatio, hasVideoContent: false },
       destroy: mockDestroy,
     });
@@ -159,10 +159,9 @@ describe("NewsItemGoogleAds", () => {
     );
     await flush();
 
-    const media = screen.getByTestId("native-media-view").props;
-    expect(media.resizeMode).toBe(mode);
-    expect(media.style.width).toBe(104);
-    expect(media.style.height).toBe(104);
+    const media = screen.queryByTestId("native-media-view");
+    expect(media?.props.style.width ?? null).toBe(size);
+    expect(media?.props.style.height ?? null).toBe(size);
   });
 
   it("keeps the assets strictly inside the ad view, not flush with its edges", async () => {

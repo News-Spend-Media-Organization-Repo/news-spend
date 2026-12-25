@@ -149,8 +149,8 @@ async function requestOnce(): Promise<NativeAd> {
     // A video that does serve plays silently: this is a list a reader is
     // scrolling through, often on mobile data, not a player they opened.
     startVideoMuted: true,
-    // A preference, not a filter: the row's picture is square, so a square
-    // creative is shown without cropping or bars.
+    // A preference, not a filter: only a square picture fits the row, and an ad
+    // with any other shape shows its icon instead.
     aspectRatio: NativeMediaAspectRatio.SQUARE,
   });
 
