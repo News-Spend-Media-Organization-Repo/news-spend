@@ -30,6 +30,13 @@ export const GiveawayWinners: CollectionConfig = {
   },
   access: {
     read: isStaff,
+    // Winner rows are only ever created by the giveaway engine (draw or the
+    // Manual winners panel). A row added by hand skips the prize's unit
+    // counter, the audit trail and the one-win-per-person check.
+    create: () => false,
+    // A winner is disqualified, never deleted: the row keeps the claim,
+    // fulfilment and replacement history the reports are built from.
+    delete: () => false,
   },
   fields: [
     {
