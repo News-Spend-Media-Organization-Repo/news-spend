@@ -23,6 +23,23 @@ news/
 └── README.md            # This file
 ```
 
+## Home's feed (`home-feed.ts`, `home-feed-order.ts`)
+
+`news.feed` is what the app loads from version 2.8.0. Staff decide its mix in
+the CMS: App Settings, Home feed. Trending News has no switch.
+
+- `home-feed-order.ts` puts one page in order. It has no input or output of its
+  own, so every rule about places, ads and big stories is tested there.
+- `home-feed.ts` loads the content and writes the cursor. The cursor carries
+  where the feed had got to, so the next page carries on as if there were only
+  one. It follows the last story's publish date, not a page number, so a story
+  published meanwhile repeats nothing.
+- Ads and promos take turns in an order set by a seed, not at random. The seed
+  changes every ten minutes and on pull-to-refresh.
+
+`news.home` and the files below serve older versions and category feeds, and
+take no notice of these settings.
+
 ## Content Fetchers (`content-fetchers.ts`)
 
 Handles all data fetching operations with consistent interfaces.

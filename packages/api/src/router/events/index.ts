@@ -584,6 +584,25 @@ async function loadEvents(
   return page;
 }
 
+export type ListedEvent = ReturnType<typeof mapEvent>;
+
+/** One page of events in the app's own shape, held for a few minutes. */
+export async function listedEvents(
+  config: ShowsConfig,
+  query: z.output<typeof listInput>
+): Promise<{ data: ListedEvent[]; nextCursor: string | null }> {
+  const page = await cached(
+    `events:list:${JSON.stringify(query)}`,
+    LIST_TTL_MS,
+    Date.now,
+    () => loadEvents(config, { ...query, limit: query.limit ?? 20 })
+  );
+  return {
+    data: page.items.filter((event) => isNaira(event.currency)).map(mapEvent),
+    nextCursor: page.nextCursor,
+  };
+}
+
 const list = publicProcedure
   .use(eventsRateLimit)
   .errors(eventsErrors)
@@ -594,23 +613,7 @@ const list = publicProcedure
       throw errors.SERVICE_UNAVAILABLE({ message: UNAVAILABLE_MESSAGE });
     }
 
-    const result = await withShowsErrors(
-      () =>
-        cached(
-          `events:list:${JSON.stringify(input)}`,
-          LIST_TTL_MS,
-          Date.now,
-          () => loadEvents(config, { ...input, limit: input.limit ?? 20 })
-        ),
-      errors
-    );
-
-    return {
-      data: result.items
-        .filter((event) => isNaira(event.currency))
-        .map(mapEvent),
-      nextCursor: result.nextCursor,
-    };
+    return await withShowsErrors(() => listedEvents(config, input), errors);
   });
 
 const get = publicProcedure
