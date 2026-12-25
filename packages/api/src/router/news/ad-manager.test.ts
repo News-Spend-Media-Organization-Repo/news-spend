@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createFakePayload } from "../../test-utils";
-import { type AdConfig, createAdManager } from "./ad-manager";
-import { buildRelatedNews } from "./content-builders";
+import { type AdConfig, type AdManager, createAdManager } from "./ad-manager";
 
 const PLACEMENT = "homepage-ads-banner";
 
@@ -30,6 +29,12 @@ function payloadWith(seeds: Seed[]) {
   });
 }
 
+/** The partner content in the next ad; undefined when it is a Google one. */
+const drawFrom = (manager: AdManager) => {
+  const ad = manager.pickAd();
+  return ad.type === "inHouse" ? ad.payload : undefined;
+};
+
 /**
  * One manager per request, mirroring the handler: `createAdManager` is called
  * per feed request, so share of voice is decided across requests, not within
@@ -39,7 +44,7 @@ async function drawFirstAcrossRequests(seeds: Seed[], requests: number) {
   const counts: Record<string, number> = {};
   for (let i = 0; i < requests; i++) {
     const manager = await createAdManager(payloadWith(seeds) as any, CONFIG);
-    const item = manager.getPartnerContent();
+    const item = drawFrom(manager);
     if (item) {
       counts[item.id] = (counts[item.id] ?? 0) + 1;
     }
@@ -108,14 +113,14 @@ describe("AdManager weighted selection", () => {
 
     // A single feed page must not show the same ad twice, however heavy it is.
     const cycle = [
-      manager.getPartnerContent()?.id,
-      manager.getPartnerContent()?.id,
-      manager.getPartnerContent()?.id,
+      drawFrom(manager)?.id,
+      drawFrom(manager)?.id,
+      drawFrom(manager)?.id,
     ];
     expect(new Set(cycle).size).toBe(3);
 
     // Past the cycle it starts over rather than running dry.
-    expect(manager.getPartnerContent()).toBeDefined();
+    expect(drawFrom(manager)).toBeDefined();
   });
 
   it("reports no partner content when everything is withheld", async () => {
@@ -128,7 +133,7 @@ describe("AdManager weighted selection", () => {
     );
 
     expect(manager.hasPartnerContent).toBe(false);
-    expect(manager.getPartnerContent()).toBeUndefined();
+    expect(drawFrom(manager)).toBeUndefined();
     // With nothing in-house to serve, the slot falls back to Google.
     expect(manager.pickAd().type).toBe("gAd");
   });
@@ -153,23 +158,12 @@ describe("AdManager ad shaping", () => {
     });
     const manager = await createAdManager(payload as any, CONFIG);
 
-    const task = manager.getPartnerContent();
-    const related = buildRelatedNews(
-      [],
-      manager.getSeededPartnerContent("seed") as never,
-      "seed"
-    );
     const ad = manager.pickAd();
 
-    const payloads = [
-      task,
-      related.data[0],
-      ad.type === "inHouse" ? ad.payload : undefined,
-    ] as Record<string, unknown>[];
-    for (const item of payloads) {
-      expect(item).toBeDefined();
-      expect("points" in item).toBe(false);
-      expect(item.condition).toBe("Great book");
-    }
+    expect(ad.type).toBe("inHouse");
+    expect("points" in ad.payload).toBe(false);
+    expect((ad.payload as Record<string, unknown>).condition).toBe(
+      "Great book"
+    );
   });
 });

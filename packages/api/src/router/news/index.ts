@@ -301,6 +301,85 @@ async function trendingFallback(
   return news.docs;
 }
 
+/** The stories in Home's Trending carousel, in order. */
+async function trendingStories(payload: any, limit: number): Promise<News[]> {
+  const { picks } = await curatedPicks(payload, limit);
+  if (picks.length >= limit) {
+    return picks;
+  }
+  const rest = await trendingFallback(
+    payload,
+    limit - picks.length,
+    picks.map((story: News) => story.id)
+  );
+  return [...picks, ...rest];
+}
+
+/** How many stories the app asks for in the carousel. */
+const CAROUSEL_SIZE = 7;
+const RELATED_PER_PAGE = 6;
+const RELATED_POOL_SIZE = 40;
+/**
+ * The ranking behind the row is held this long. It is recomputed every few
+ * minutes, and following it that closely would reshuffle the row under a
+ * reader who had only gone to read a story and come back.
+ */
+const RELATED_POOL_TTL_S = 3 * 60 * 60;
+
+/**
+ * "People are also reading": the most-read stories of the past week, leaving
+ * out those the reader has already met in the carousel or on this page. Each
+ * page of the feed takes the next few, starting over when they run out.
+ */
+async function relatedStories({
+  payload,
+  page,
+  pageIds,
+  forceRefresh,
+}: {
+  payload: any;
+  page: number;
+  pageIds: string[];
+  forceRefresh: boolean;
+}): Promise<News[]> {
+  // Ids only, so a story unpublished meanwhile drops out below.
+  const [rankedIds, carousel] = await Promise.all([
+    withCache<string[]>(
+      "news:related-ids",
+      { ttl: RELATED_POOL_TTL_S, forceRefresh },
+      async () =>
+        (await trendingFallback(payload, RELATED_POOL_SIZE, [])).map(
+          (story) => story.id
+        )
+    ),
+    trendingStories(payload, CAROUSEL_SIZE),
+  ]);
+
+  const met = new Set([...carousel.map((story) => story.id), ...pageIds]);
+  const pool = rankedIds.filter((id) => !met.has(id));
+  if (pool.length === 0) {
+    return [];
+  }
+  const start = ((page - 1) * RELATED_PER_PAGE) % pool.length;
+  const ids = [...pool.slice(start), ...pool.slice(0, start)].slice(
+    0,
+    RELATED_PER_PAGE
+  );
+
+  const found = await payload.find({
+    collection: "news",
+    where: { id: { in: ids }, _status: { equals: "published" } },
+    depth: 1,
+    limit: ids.length,
+    pagination: false,
+    select: { content: false, keyPoints: false },
+  });
+  const byId = new Map<string, News>(
+    found.docs.map((story: News) => [story.id, story])
+  );
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
 const trending = publicProcedure
   .input(
     z
@@ -311,17 +390,7 @@ const trending = publicProcedure
     const { payload } = context;
     const limit = input?.limit ?? 3;
 
-    const { picks } = await curatedPicks(payload, limit);
-    if (picks.length >= limit) {
-      return picks;
-    }
-
-    const rest = await trendingFallback(
-      payload,
-      limit - picks.length,
-      picks.map((d: any) => d.id)
-    );
-    return [...picks, ...rest];
+    return await trendingStories(payload, limit);
   });
 
 const recordView = publicProcedure
@@ -436,17 +505,8 @@ const home = publicProcedure
     const limit = input?.limit || 12;
     const page = input?.page || 1;
 
-    /*
-     * Which related articles appear, in what order, and whether the block
-     * appears at all, all derive from this. Passive refetches (tab switch,
-     * app foreground, article-back) land on the same day bucket and so get
-     * the identical block back even when the 90s composed-feed cache has
-     * expired underneath them — previously that expiry reshuffled "People
-     * are also reading" while the articles around it stayed put, which is
-     * what a returning user actually notices. A deliberate pull-to-refresh
-     * sets forceRefresh and gets genuinely new picks, the same bargain the
-     * ad cache already makes.
-     */
+    // Names the "People are also reading" row, so a passive refetch updates it
+    // in place and only a pull-to-refresh replaces it.
     const relatedSeed = input?.forceRefresh
       ? `fresh:${Date.now()}`
       : `day:${Math.floor(Date.now() / 86_400_000)}:${page}:${limit}`;
@@ -462,8 +522,13 @@ const home = publicProcedure
 
       // 2. Fetch supporting data in parallel (lightweight, randomized per request)
       const [related, promotionMedia] = await Promise.all([
-        fetchRelatedNews({ payload, limit: 3, seed: relatedSeed }),
-        fetchPromoMedia({ payload, limit: 1 }),
+        relatedStories({
+          payload,
+          page,
+          pageIds: news.docs.map((story) => story.id),
+          forceRefresh: input?.forceRefresh ?? false,
+        }),
+        fetchPromoMedia({ payload, limit: 2 }),
       ]);
 
       // 3. Initialize ad manager (pool is cached in Redis for 5 min)
@@ -472,7 +537,7 @@ const home = publicProcedure
       // 4. Compose the feed using the feed composer (synchronous)
       const feedData: FeedComposerData = {
         mainNews: news.docs,
-        relatedNews: related.docs,
+        relatedNews: related,
         promotionMedia: promotionMedia.docs,
         relatedSeed,
       };
