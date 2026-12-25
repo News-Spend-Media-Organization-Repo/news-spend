@@ -151,8 +151,8 @@ async function requestOnce(): Promise<NativeAd> {
     // A video that does serve plays silently: this is a list a reader is
     // scrolling through, often on mobile data, not a player they opened.
     startVideoMuted: true,
-    // A preference, not a filter: only a square picture fits the row, and an ad
-    // with any other shape shows its icon instead.
+    // A preference, not a filter: a square picture fits the row of a story, and
+    // Google may still send a wide one, which gets a taller row of its own.
     aspectRatio: NativeMediaAspectRatio.SQUARE,
   });
 

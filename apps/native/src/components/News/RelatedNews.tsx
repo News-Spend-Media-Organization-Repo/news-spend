@@ -17,7 +17,7 @@ import {
 import { getImageData } from "#/utils/getImageData";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
-import { StoryFoot, storyLabel } from "./StoryFoot";
+import { NarrowStoryFoot, storyLabel } from "./StoryFoot";
 import { useOpenStory } from "./useOpenStory";
 
 const TITLE_LINES = 4;
@@ -57,7 +57,7 @@ const RelatedItem = memo(({ item }: { item: News }) => {
       >
         {item.title}
       </Text>
-      <StoryFoot showTime={false} story={item} />
+      <NarrowStoryFoot story={item} />
     </Pressable>
   );
 });

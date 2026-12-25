@@ -15,6 +15,7 @@ import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
 import { flattenPages } from "#/utils/flattenPages";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
+import { FeedMessage } from "../FeedMessage";
 import NewsItem from "../NewsItem";
 import NewsItemPlaceholder from "../NewsItemPlaceholder";
 import { buildCategoryViewabilityProps } from "./feedViewability";
@@ -46,6 +47,7 @@ const NewsCategory = ({
     data,
     dataUpdatedAt,
     fetchStatus,
+    isError,
     isPending,
     refetch,
     refetchFresh,
@@ -162,7 +164,7 @@ const NewsCategory = ({
   );
 
   // A paused request (offline) never resolves, so it does not earn a
-  // placeholder — the empty list at least lets the reader pull to refresh.
+  // placeholder. The list says why it is empty, and can be pulled to refresh.
   if (isPending && fetchStatus === "fetching") {
     return <NewsItemPlaceholder show />;
   }
@@ -179,6 +181,7 @@ const NewsCategory = ({
       getItemType={(item) => item?.type ?? item?._type}
       ItemSeparatorComponent={MemoizedSeparator}
       keyExtractor={keyExtractor}
+      ListEmptyComponent={<FeedMessage isError={isError} onRetry={refetch} />}
       ListFooterComponent={FooterItem}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}

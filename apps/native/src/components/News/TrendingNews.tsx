@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { useImpressionViewability } from "#/hooks/news/useImpressionViewability";
+import { useMovesByItself } from "#/hooks/useMovesByItself";
 import { getImageData } from "#/utils/getImageData";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
@@ -53,6 +54,7 @@ export default function TrendingNews({
 }) {
   const listRef = useRef<LegendListRef | null>(null);
   const focused = useIsFocused();
+  const movesByItself = useMovesByItself();
   const { fontScale } = useWindowDimensions();
   const height = PHOTO_HEIGHT + Math.ceil(TEXT_HEIGHT * Math.max(1, fontScale));
   const indexRef = useRef(0);
@@ -73,7 +75,7 @@ export default function TrendingNews({
   );
 
   useEffect(() => {
-    if (!focused || count <= 1) {
+    if (!(focused && movesByItself) || count <= 1) {
       return;
     }
 
@@ -118,7 +120,7 @@ export default function TrendingNews({
         // Unmounted: nothing left to restart.
       };
     };
-  }, [focused, count, visibilityRef]);
+  }, [focused, movesByItself, count, visibilityRef]);
 
   const onScrollBeginDrag = useCallback(() => {
     draggingRef.current = true;

@@ -2,7 +2,7 @@ import { View } from "react-native";
 
 import { Text } from "../heroui/text";
 
-/** As big as a story's photo, so an ad lines up with the stories around it. */
+/** As big as a story's photo, for an advertiser's logo standing in for one. */
 export const AD_PHOTO_SIZE = 104;
 
 /**
@@ -28,7 +28,10 @@ export const AD_MEDIA_SIZE = 122;
  */
 export const ASSET_INSET = 1;
 
-/** What a slot shows before anything has filled it, the size of the ad. */
+/**
+ * What a slot shows before anything has filled it. As tall as an ad with a
+ * square picture, the usual kind, so the stories below stay where they are.
+ */
 export function AdPlaceholder() {
   return (
     <View
@@ -38,7 +41,8 @@ export function AdPlaceholder() {
     >
       <View
         className="rounded-xl bg-[#F3F6F8]"
-        style={{ height: AD_PHOTO_SIZE, width: AD_PHOTO_SIZE }}
+        style={{ height: AD_MEDIA_SIZE, width: AD_MEDIA_SIZE }}
+        testID="ad-placeholder-photo"
       />
       <Text className="text-[#5C5C66] text-[13px]">Advertisement</Text>
     </View>
