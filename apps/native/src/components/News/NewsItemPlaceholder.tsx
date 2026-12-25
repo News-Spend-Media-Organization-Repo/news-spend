@@ -24,8 +24,8 @@ export default function NewsItemPlaceholder({
       isLoading={show}
     >
       <View className="gap-2.5">
-        <View className="flex-row gap-4">
-          <SkeletonGroup.Item className="size-[100px] rounded-[10px]" />
+        <View className="flex-row gap-3.5">
+          <SkeletonGroup.Item className="size-26 rounded-xl" />
           <View
             className={`flex-1 ${latest ? "justify-between" : "justify-center gap-4"}`}
           >

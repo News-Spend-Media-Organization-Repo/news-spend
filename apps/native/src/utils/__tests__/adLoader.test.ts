@@ -13,6 +13,7 @@ jest.mock("react-native-google-mobile-ads", () => ({
     createForAdRequest: (...args: unknown[]) => mockCreateForAdRequest(...args),
   },
   NativeAdChoicesPlacement: { BOTTOM_LEFT: 3 },
+  NativeMediaAspectRatio: { SQUARE: 4 },
 }));
 
 jest.mock("#/lib/adsInit", () => ({

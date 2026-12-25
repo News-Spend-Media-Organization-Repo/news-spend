@@ -1,5 +1,9 @@
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { useCallback, useRef, useState } from "react";
+import {
+  type StaticScreenProps,
+  useFocusEffect,
+  useNavigation,
+} from "@react-navigation/native";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { CollapsingTabsRef } from "react-native-collapsible-tab";
 import { Tabs } from "react-native-collapsible-tab";
@@ -54,7 +58,15 @@ function DiscoverHeader() {
   );
 }
 
-function DiscoverHome() {
+type DiscoverHomeParams =
+  | {
+      /** Open on this section, as Home's "See all" does. */
+      section?: "books" | "events";
+    }
+  | undefined;
+
+function DiscoverHome({ route }: StaticScreenProps<DiscoverHomeParams>) {
+  const navigation = useNavigation("DiscoverHome");
   const [tabBarHeight, setTabBarHeight] = useState(0);
   const eventsEnabled = useEventsEnabled();
   const tabsRef = useRef<CollapsingTabsRef>(null);
@@ -68,7 +80,22 @@ function DiscoverHome() {
 
   // Which section is showing, so opening Discover is recorded against the
   // section the person lands on (the last one they used stays selected).
-  const sectionRef = useRef("all");
+  // Only the section asked for when the screen first opens; a later request
+  // jumps there below.
+  const requestedSection = route.params?.section;
+  const [initialSection] = useState(requestedSection ?? "all");
+  const sectionRef = useRef<string>(initialSection);
+
+  useEffect(() => {
+    if (!requestedSection) {
+      return;
+    }
+    if (sectionRef.current !== requestedSection) {
+      tabsRef.current?.jumpToTab(requestedSection);
+    }
+    // Cleared so coming back later does not jump again.
+    navigation.setParams({ section: undefined });
+  }, [requestedSection, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -87,7 +114,7 @@ function DiscoverHome() {
         <Tabs.Container
           containerStyle={{ flex: 1 }}
           headerBackgroundColor="#ffffff"
-          initialTabName="all"
+          initialTabName={initialSection}
           lazy
           onTabChange={handleTabChange}
           ref={tabsRef}

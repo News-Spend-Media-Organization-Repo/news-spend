@@ -21,12 +21,12 @@ import { buildCategoryViewabilityProps } from "./feedViewability";
 
 /** A Google ad row is taller than an article row: see MIN_AD_HEIGHT. */
 const estimateItemSize = (_index: number, item: FeedAdItem) =>
-  item?.type === "gAd" ? 150 : 116;
+  item?.type === "gAd" ? 173 : 133;
 
 /** Stable empty list, so an offline feed keeps one data identity. */
 const EMPTY_NEWS: never[] = [];
 
-const MemoizedSeparator = memo(() => <Separator className="m-3" />);
+const MemoizedSeparator = memo(() => <Separator className="my-3.5" />);
 
 type NewType = React.RefObject<LegendListRef>;
 
@@ -177,7 +177,7 @@ const NewsCategory = ({
       contentContainerStyle={{
         paddingBottom: tabBarHeight + 20,
         paddingTop: 15,
-        paddingHorizontal: 10,
+        paddingHorizontal: 16,
       }}
       data={flattenedNews ?? EMPTY_NEWS}
       getEstimatedItemSize={estimateItemSize}

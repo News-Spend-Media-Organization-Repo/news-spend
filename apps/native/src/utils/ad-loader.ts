@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import {
   NativeAd,
   NativeAdChoicesPlacement,
+  NativeMediaAspectRatio,
 } from "react-native-google-mobile-ads";
 import { initializeAdsWhenPermitted } from "#/lib/adsInit";
 import { adUnits } from "#/lib/adUnits";
@@ -142,14 +143,17 @@ async function requestOnce(): Promise<NativeAd> {
   let settled = false;
 
   const adPromise = NativeAd.createForAdRequest(adUnits.native, {
-    // Bottom-left: the AD badge owns top-right, the Install pill owns
-    // bottom-right, and top-left would sit on the thumbnail image. The row
+    // Bottom-left: the Install pill owns bottom-right and the Ad badge the top
+    // of the text, and top-left would sit on the thumbnail image. The row
     // reserves a strip under the thumbnail for it (ADCHOICES_GUTTER in
     // NewsItemGoogleAd), so the icon never lands on the creative.
     adChoicesPlacement: NativeAdChoicesPlacement.BOTTOM_LEFT,
     // A video that does serve plays silently: this is a list a reader is
     // scrolling through, often on mobile data, not a player they opened.
     startVideoMuted: true,
+    // A preference, not a filter: the row's picture is square, so a square
+    // creative is shown without cropping or bars.
+    aspectRatio: NativeMediaAspectRatio.SQUARE,
   });
 
   return new Promise((resolve, reject) => {

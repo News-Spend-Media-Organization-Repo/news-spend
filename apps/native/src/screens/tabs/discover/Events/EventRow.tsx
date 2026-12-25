@@ -38,28 +38,40 @@ function hasEnded(event: EventRowEvent, now = Date.now()): boolean {
   return Number.isFinite(ends.getTime()) && ends.getTime() < now;
 }
 
+/** "From ₦5,000", "Free", "Ended", or nothing when the price is unknown. */
+export function eventPrice(event: EventRowEvent): string | null {
+  if (hasEnded(event)) {
+    return "Ended";
+  }
+  if (event.free) {
+    return "Free";
+  }
+  return event.fromPriceMinor == null
+    ? null
+    : `From ${formatNaira(event.fromPriceMinor)}`;
+}
+
+/** What a screen reader says for a whole event. */
+export function eventLabel(event: EventRowEvent): string {
+  return [
+    event.title,
+    event.venue,
+    formatEventSpan(event.startsAt, event.endsAt ?? null, LAGOS),
+    eventPrice(event),
+    event.pointsFrom > 0 ? "Earn Dream Points" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function EventRow({ event, onPress, compact = false }: EventRowProps) {
   const stacked = useWindowDimensions().fontScale > STACK_AT_FONT_SCALE;
   const day = formatEventDate(event.startsAt, LAGOS, "day");
   const date = formatEventSpan(event.startsAt, event.endsAt ?? null, LAGOS);
   const subtitle = [event.venue, date].filter(Boolean).join(" · ");
-  const price = hasEnded(event)
-    ? "Ended"
-    : event.free
-      ? "Free"
-      : event.fromPriceMinor == null
-        ? null
-        : `From ${formatNaira(event.fromPriceMinor)}`;
+  const price = eventPrice(event);
   const showPoints = event.pointsFrom > 0;
-  const label = [
-    event.title,
-    event.venue,
-    date,
-    price,
-    showPoints ? "Earn Dream Points" : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const label = eventLabel(event);
 
   if (compact) {
     return (
