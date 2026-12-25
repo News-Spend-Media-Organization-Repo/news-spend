@@ -224,12 +224,12 @@ const Latest = memo(
       }
       // The server leaves events out while they are off. A feed saved before
       // that has them still, and their screens are gone.
-      const rows = (flattenPages(news.pages, (page) => page.docs) ?? []).filter(
+      const rows = flattenPages(news.pages, (page) => page.docs).filter(
         (row) => eventsEnabled || !("_type" in row && row._type === "events")
       );
       return {
         rows,
-        bigIds: new Set(news.pages.flatMap((page) => page.bigIds)),
+        bigIds: new Set(flattenPages(news.pages, (page) => page.bigIds)),
         lineIds: rowsWithLine(rows),
       };
     }, [news, eventsEnabled]);
