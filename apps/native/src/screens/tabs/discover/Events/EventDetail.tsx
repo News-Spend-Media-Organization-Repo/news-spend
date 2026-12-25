@@ -2,12 +2,12 @@ import { useNavigation, useRoute } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Image } from "#/components/heroui/image";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
+import { useHeaderTitle } from "#/hooks/useNavigationHeader";
 import { CalendarIcon, MapPinIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
 import { BottomBar } from "./BottomBar";
@@ -158,6 +158,7 @@ export function EventDetailScreen() {
   });
   const event = eventQuery.data;
   const eventLoading = eventQuery.isPlaceholderData;
+  useHeaderTitle(event?.title ?? "Event");
   usePrefetchSessionInventory(id, eventLoading ? undefined : event?.sessions);
 
   if (!event) {
@@ -166,7 +167,6 @@ export function EventDetailScreen() {
         error={eventQuery.error}
         onRetry={() => eventQuery.refetch()}
         pending={eventQuery.isPending}
-        title="Event"
       />
     );
   }
@@ -176,8 +176,6 @@ export function EventDetailScreen() {
 
   return (
     <Screen screenClassName="bg-background" statusBarStyle="light">
-      <ScreenHeader title={event.title} />
-
       <ScrollView
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 24 }}

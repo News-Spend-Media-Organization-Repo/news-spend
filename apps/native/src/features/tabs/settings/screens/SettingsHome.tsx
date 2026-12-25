@@ -216,9 +216,13 @@ function SettingsHome() {
         // reaches the JS safe-area insets (the app uses
         // react-native-safe-area-context's provider, so RNScreens' interface
         // insets — the bar height — stop at the native side). Clearing only
-        // the inset left this button behind the Android Material bar: 65pt is
-        // the 49pt iOS bar the inset doesn't cover, 80dp is the Android bar.
-        style={{ marginBottom: Platform.OS === "ios" ? 65 : tabBarHeight }}
+        // the inset would leave this button behind the bar: 65pt is the 49pt iOS
+        // bar the inset doesn't cover, and Android's own height includes the
+        // inset the class above has already added.
+        style={{
+          marginBottom:
+            Platform.OS === "ios" ? 65 : tabBarHeight - insets.bottom,
+        }}
       >
         {isLoggingOut ? <Spinner /> : null}
         <Button.Label>{isGuest ? "Sign In" : "Log Out"}</Button.Label>

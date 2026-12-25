@@ -4,7 +4,6 @@ import { format } from "date-fns/format";
 import * as Clipboard from "expo-clipboard";
 import { Card } from "heroui-native/card";
 import { ActivityIndicator, Alert, Linking, View } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
@@ -132,7 +131,6 @@ function PrizeDetails({
   if (isPending) {
     return (
       <Screen>
-        <ScreenHeader title="Prize" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -143,7 +141,6 @@ function PrizeDetails({
   if (isError || !data) {
     return (
       <Screen>
-        <ScreenHeader title="Prize" />
         <View className="flex-1 items-center justify-center gap-2 px-8">
           <Text className="text-center text-subtle-text">
             That prize could not be found.
@@ -159,8 +156,6 @@ function PrizeDetails({
 
   return (
     <Screen className="gap-4 pb-safe">
-      <ScreenHeader title="Prize" />
-
       <View className="gap-4 px-4">
         <View className="items-center gap-2 py-2">
           <Icon color="#00223d" name={PrizeIcon} size={44} weight="fill" />

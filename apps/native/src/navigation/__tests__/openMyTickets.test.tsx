@@ -52,7 +52,6 @@ function MyTicketsScreen() {
 }
 
 function OrderScreen() {
-  discoverNavigation = useNavigation();
   return <Screen label="Order" />;
 }
 
@@ -60,9 +59,7 @@ const DiscoverStack = createNativeStackNavigator({
   screenOptions: { headerShown: false },
   screens: {
     DiscoverHome: { screen: DiscoverHomeScreen },
-    EventDetail: { screen: EventDetailScreen },
     MyTickets: { screen: MyTicketsScreen },
-    Order: { screen: OrderScreen },
   },
   initialRouteName: "DiscoverHome",
 });
@@ -82,6 +79,8 @@ const RootStack = createNativeStackNavigator({
   screens: {
     Tab: { screen: Tabs },
     MoreSheet: { screen: () => <Screen label="More" /> },
+    EventDetail: { screen: EventDetailScreen },
+    Order: { screen: OrderScreen },
   },
   initialRouteName: "Tab",
 });
@@ -119,21 +118,19 @@ const openMyTickets = async () => {
   });
 };
 
-const openDiscover = async (screen: "EventDetail" | "MyTickets") => {
+const openMyTicketsInDiscover = async () => {
   await act(async () => {
     navigationRef.navigate("Tab", {
       screen: "Discover",
-      params:
-        screen === "EventDetail"
-          ? {
-              screen: "EventDetail",
-              params: { id: "evt-1" },
-              initial: false,
-            }
-          : { screen: "MyTickets", initial: false },
+      params: { screen: "MyTickets", initial: false },
     });
   });
 };
+
+const rootNames = () =>
+  (navigationRef.getRootState() as NavigationState).routes.map(
+    ({ name }) => name
+  );
 
 describe("opening My tickets from outside Discover", () => {
   it("keeps Discover home under My tickets when the stack is not mounted", async () => {
@@ -149,28 +146,32 @@ describe("opening My tickets from outside Discover", () => {
     });
   });
 
-  it("does not duplicate My tickets when Discover is on EventDetail", async () => {
+  it("closes the event and order after a purchase", async () => {
     await mount();
-    await openDiscover("EventDetail");
-    await waitFor(() =>
-      expect(
-        discoverState().discover?.routes.map((route) => route.name)
-      ).toEqual(["DiscoverHome", "EventDetail"])
-    );
+    await act(async () => {
+      navigationRef.navigate("Tab", { screen: "Discover" });
+    });
+    await act(async () => {
+      navigationRef.navigate("EventDetail", { id: "evt-1" });
+    });
+    await act(async () => {
+      navigationRef.navigate("Order", { reference: "ref-1" });
+    });
+    expect(rootNames()).toEqual(["Tab", "EventDetail", "Order"]);
 
     await openMyTickets();
 
     await waitFor(() => {
-      const names =
-        discoverState().discover?.routes.map((route) => route.name) ?? [];
-      expect(names.filter((name) => name === "MyTickets")).toHaveLength(1);
-      expect(names.at(-1)).toBe("MyTickets");
+      expect(rootNames()).toEqual(["Tab"]);
+      expect(
+        discoverState().discover?.routes.map((route) => route.name)
+      ).toEqual(["DiscoverHome", "MyTickets"]);
     });
   });
 
   it("does not duplicate My tickets when Discover is on My tickets", async () => {
     await mount();
-    await openDiscover("MyTickets");
+    await openMyTicketsInDiscover();
     await waitFor(() =>
       expect(
         discoverState().discover?.routes.map((route) => route.name)
@@ -187,31 +188,23 @@ describe("opening My tickets from outside Discover", () => {
     });
   });
 
-  it("pops back to My tickets when Discover is deeper on Order", async () => {
+  it("returns to the same My tickets list from an order opened there", async () => {
     await mount();
-    await openDiscover("MyTickets");
-    await waitFor(() =>
-      expect(
-        discoverState().discover?.routes.map((route) => route.name)
-      ).toEqual(["DiscoverHome", "MyTickets"])
-    );
-    expect(discoverNavigation).not.toBeNull();
+    await openMyTicketsInDiscover();
+    await waitFor(() => expect(discoverNavigation).not.toBeNull());
+    // Order is not in this stack: the request has to reach the root stack.
     await act(async () => {
       discoverNavigation?.navigate("Order" as never, { reference: "ref-1" });
     });
-    await waitFor(() =>
-      expect(
-        discoverState().discover?.routes.map((route) => route.name)
-      ).toEqual(["DiscoverHome", "MyTickets", "Order"])
-    );
+    expect(rootNames()).toEqual(["Tab", "Order"]);
 
     await openMyTickets();
 
     await waitFor(() => {
-      const names =
-        discoverState().discover?.routes.map((route) => route.name) ?? [];
-      expect(names.filter((name) => name === "MyTickets")).toHaveLength(1);
-      expect(names).toEqual(["DiscoverHome", "MyTickets"]);
+      expect(rootNames()).toEqual(["Tab"]);
+      expect(
+        discoverState().discover?.routes.map((route) => route.name)
+      ).toEqual(["DiscoverHome", "MyTickets"]);
     });
   });
 });

@@ -117,7 +117,9 @@
   "packageManager": "bun@1.5.0",
   "patchedDependencies": {
     "node-internet-radio@0.2.1": "patches/node-internet-radio@0.2.1.patch",
-    "heroui-native@1.0.11": "patches/heroui-native@1.0.11.patch"
+    "heroui-native@1.0.11": "patches/heroui-native@1.0.11.patch",
+    "expo@58.1.5": "patches/expo@58.1.5.patch",
+    "expo-notifications@58.1.12": "patches/expo-notifications@58.1.12.patch"
   },
   "dependencies": {
     "varlock": "^1.22.0"

@@ -11,7 +11,6 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -88,9 +87,7 @@ function Tickets({
 
 export function GetTicketsScreen(_props: Props) {
   const { params } = useRoute("GetTickets");
-  // Sign-in lives in the root stack; this screen's own navigator has no such
-  // screen.
-  const rootNavigation = useNavigation();
+  const navigation = useNavigation("GetTickets");
   const choice = useTicketChoice(params);
   const { event, eventQuery, session, sessions, quantities, closed } = choice;
   const open = choice.settled && closed === null;
@@ -145,7 +142,6 @@ export function GetTicketsScreen(_props: Props) {
         error={eventQuery.error}
         onRetry={() => eventQuery.refetch()}
         pending={eventQuery.isPending}
-        title="Get tickets"
       />
     );
   }
@@ -165,8 +161,6 @@ export function GetTicketsScreen(_props: Props) {
 
   return (
     <Screen screenClassName="bg-background" statusBarStyle="light">
-      <ScreenHeader title="Get tickets" />
-
       <ScrollView
         className="flex-1"
         contentContainerClassName="gap-4 pt-4"
@@ -269,11 +263,11 @@ export function GetTicketsScreen(_props: Props) {
         onClose={closeStep}
         onCreateAccount={() => {
           closeStep();
-          rootNavigation.navigate("SignUp");
+          navigation.navigate("SignUp");
         }}
         onSignIn={() => {
           closeStep();
-          rootNavigation.navigate("SignIn", { redirect: true });
+          navigation.navigate("SignIn", { redirect: true });
         }}
       />
       <BookingDetailsSheet

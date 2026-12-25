@@ -84,7 +84,6 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 34, left: 0, right: 0 }),
 }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("#/components/heroui/image", () => ({ Image: () => null }));
 jest.mock("#/components/heroui/screen", () => ({
   Screen: ({ children }: { children: ReactNode }) => children,

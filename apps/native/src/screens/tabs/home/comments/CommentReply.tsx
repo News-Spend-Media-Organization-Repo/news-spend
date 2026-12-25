@@ -8,12 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns/formatDistanceToNowStrict";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  type TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, type TextInput, View } from "react-native";
 import {
   KeyboardChatScrollView,
   KeyboardStickyView,
@@ -28,24 +23,19 @@ import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import CommentsMenuSheet from "#/components/sheets/CommentsMenuSheet";
 import { useRefreshByUser } from "#/hooks/useRefreshByUser";
-import {
-  CaretLeftIcon,
-  DotsThreeVerticalIcon,
-  HeartStraightIcon,
-} from "#/lib/icons";
+import { DotsThreeVerticalIcon, HeartStraightIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { queryClient } from "#/lib/tanstackQuery";
-import { useSafeBack } from "#/navigation/useSafeBack";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { startReply } from "#/state/commentState";
 import { flattenPages } from "#/utils/flattenPages";
-import { BackArrow, CommentUnavailable } from "./CommentUnavailable";
+import { CommentUnavailable } from "./CommentUnavailable";
 import { isNotFoundError } from "./isNotFoundError";
 
 const ThreadSeparator = () => <View className="h-px bg-[#ECECEE]" />;
 
 function CommentReplies() {
   const insets = useSafeAreaInsets();
-  const goBack = useSafeBack();
   const navigation = useNavigation("CommentReply");
   const [menuOpen, setMenuOpen] = useState(false);
   const [composerHeight, setComposerHeight] = useState(0);
@@ -179,10 +169,22 @@ function CommentReplies() {
     replies.refetch
   );
 
+  useHeaderAction(
+    data
+      ? {
+          label: "More options",
+          icon: {
+            symbol: "ellipsis",
+            android: DotsThreeVerticalIcon,
+          },
+          onPress: () => setMenuOpen(true),
+        }
+      : null
+  );
+
   if (isPending) {
     return (
       <View className="flex-1 items-center justify-center">
-        <BackArrow onBack={goBack} />
         <ActivityIndicator />
       </View>
     );
@@ -207,7 +209,6 @@ function CommentReplies() {
             : undefined
         }
         message="It may have been removed by its author or a moderator."
-        onBack={goBack}
         title="This comment is no longer available"
       />
     );
@@ -218,7 +219,6 @@ function CommentReplies() {
       <CommentUnavailable
         action={{ label: "Try again", onPress: () => refetch() }}
         message="Check your connection and try again."
-        onBack={goBack}
         title="Something went wrong"
       />
     );
@@ -231,35 +231,9 @@ function CommentReplies() {
   const replyCount = data.totalReplies ?? allPages.length;
 
   return (
-    <Screen
-      contentContainerClassName="pt-safe"
-      disableKeyboardAvoidingView
-      statusBarStyle="auto"
-    >
+    <Screen disableKeyboardAvoidingView statusBarStyle="light">
       <View style={{ flex: 1 }}>
-        <View className="flex-row items-center justify-between px-4 py-1.5">
-          <Pressable
-            accessibilityLabel="Back"
-            accessibilityRole="button"
-            hitSlop={14}
-            onPress={goBack}
-          >
-            <Icon color="#18181B" name={CaretLeftIcon} size={22} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="More options"
-            accessibilityRole="button"
-            hitSlop={14}
-            onPress={() => setMenuOpen(true)}
-          >
-            <Icon color="#18181B" name={DotsThreeVerticalIcon} size={20} />
-          </Pressable>
-        </View>
-
-        <View className="gap-1.5 px-5 pt-1.5 pb-4">
-          <Text className="font-bold text-[30px] text-foreground leading-[34px]">
-            Replies
-          </Text>
+        <View className="gap-1.5 px-5 py-4">
           <Text className="text-[#71717A] text-[13px]">
             to {parentName} · {replyCount}{" "}
             {replyCount === 1 ? "reply" : "replies"}

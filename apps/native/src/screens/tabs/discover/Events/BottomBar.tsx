@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "#/components/heroui/text";
-import { useTabBarClearance } from "#/state/tab-bar-clearance";
 
 /** Text this much larger than usual puts the button on its own line. */
 const STACK_AT_FONT_SCALE = 1.3;
 
 /**
- * Pinned above the tab bar so the main action never scrolls away or sits
- * under the bar.
+ * Pinned to the bottom so the main action never scrolls away. These screens
+ * open over the tabs, so only the phone's own bar needs room.
  */
 export function BottomBar({
   notice = null,
@@ -19,13 +19,13 @@ export function BottomBar({
   summary: ReactNode;
   children: ReactNode;
 }) {
-  const tabBarClearance = useTabBarClearance();
+  const { bottom } = useSafeAreaInsets();
   const stacked = useWindowDimensions().fontScale > STACK_AT_FONT_SCALE;
 
   return (
     <View
       className="gap-2 border-border border-t bg-background px-4 pt-3"
-      style={{ paddingBottom: tabBarClearance + 8 }}
+      style={{ paddingBottom: bottom + 8 }}
       testID="bottom-bar"
     >
       {notice ? (

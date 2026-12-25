@@ -146,6 +146,13 @@
     "typescript": "catalog:"
   },
   "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": [
+          "expo-notifications"
+        ]
+      }
+    },
     "install": {
       "exclude": [
         "react-native-keyboard-controller",

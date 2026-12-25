@@ -8,7 +8,6 @@ import {
   View,
 } from "react-native";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -105,8 +104,8 @@ const TABS: { when: OrdersWhen; label: string }[] = [
 
 export function MyTicketsScreen() {
   const navigation = useNavigation("MyTickets");
-  // Sign-in lives in the root stack; this screen's own navigator has no such
-  // screen.
+  // Sign-in and orders live in the root stack; this screen's own navigator has
+  // neither.
   const rootNavigation = useNavigation();
   const isFocused = useIsFocused();
   const tabBarHeight = useTabBarHeight();
@@ -217,7 +216,7 @@ export function MyTicketsScreen() {
         renderItem={({ item }) => (
           <OrderRow
             onPress={() =>
-              navigation.navigate("Order", { reference: item.reference })
+              rootNavigation.navigate("Order", { reference: item.reference })
             }
             order={item}
           />
@@ -230,7 +229,6 @@ export function MyTicketsScreen() {
 
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title="My tickets" />
       {signedIn ? (
         <View className="flex-row gap-2 px-4 py-3">
           {TABS.map((tab) => {

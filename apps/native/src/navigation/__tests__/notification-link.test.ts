@@ -41,6 +41,16 @@ jest.mock("#/state/feature-flags", () => ({
   featureFlagsState: { events: true },
 }));
 
+// Outlives the module registry, like the phone's storage outlives the app.
+const mockStored = new Map<string, unknown>();
+jest.mock("#/utils/storage", () => ({
+  load: (key: string) => mockStored.get(key) ?? null,
+  save: (key: string, value: unknown) => {
+    mockStored.set(key, value);
+    return true;
+  },
+}));
+
 type Notifications = {
   __state: { lastResponse: unknown };
   __listeners: Set<(response: unknown) => void>;
@@ -81,6 +91,7 @@ let listener: jest.Mock;
 
 beforeEach(() => {
   listener = jest.fn();
+  mockStored.clear();
   notifications().__state.lastResponse = null;
   notifications().__listeners.clear();
   navigation().__state.ready = true;
@@ -137,6 +148,13 @@ describe("notification deep links", () => {
     unsubscribe();
   });
 
+  it("gives the same answer when the start link is read again", async () => {
+    notifications().__state.lastResponse = article("read-twice");
+
+    await expect(linking.getInitialURL?.()).resolves.toBe(ARTICLE_URL);
+    await expect(linking.getInitialURL?.()).resolves.toBe(ARTICLE_URL);
+  });
+
   it("passes an encoded web page address through only once", () => {
     const unsubscribe = subscribe(listener);
 
@@ -179,6 +197,81 @@ describe("notification deep links", () => {
     expect(listener).toHaveBeenCalledWith(ARTICLE_URL);
 
     unsubscribe();
+  });
+});
+
+describe("after Android restarts an app that a notification once opened", () => {
+  // Android hands the rebuilt screen the notification that first started the
+  // app, so the last response is that old one on every later start.
+  const restart = async (
+    lastResponse: unknown,
+    initialUrl: string | null = null
+  ) => {
+    let url: string | null | undefined;
+    const opened = jest.fn();
+    await jest.isolateModulesAsync(async () => {
+      const fresh = require("../linking").linking as typeof linking;
+      notifications().__state.lastResponse = lastResponse;
+      (
+        jest.requireMock("expo-linking") as { getInitialURL: jest.Mock }
+      ).getInitialURL.mockResolvedValue(initialUrl);
+      url = await fresh.getInitialURL?.();
+      fresh.subscribe?.(opened as never)?.();
+    });
+    return { url, opened };
+  };
+
+  it("opens the link without the old article on top", async () => {
+    await restart(article("old"));
+
+    const { url, opened } = await restart(
+      article("old"),
+      "news-spend://discover/events/evt-1"
+    );
+
+    expect(url).toBe("news-spend://discover/events/evt-1");
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("does not reopen the old article when the app is just reopened", async () => {
+    await expect(restart(article("old"))).resolves.toMatchObject({
+      url: ARTICLE_URL,
+    });
+
+    const { url, opened } = await restart(article("old"));
+
+    expect(url).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("remembers a tap that arrived while the app was running", async () => {
+    const unsubscribe = subscribe(listener);
+    for (const callback of notifications().__listeners) {
+      callback(article("live"));
+    }
+    unsubscribe();
+
+    const { url, opened } = await restart(article("live"));
+
+    expect(url).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("opens a new notification", async () => {
+    await restart(article("old"));
+
+    await expect(restart(article("new"))).resolves.toMatchObject({
+      url: ARTICLE_URL,
+    });
+  });
+
+  it("opens a later notification that reuses an identifier", async () => {
+    await restart(article("repeating"));
+
+    const later = article("repeating");
+    later.notification.date = 2;
+
+    await expect(restart(later)).resolves.toMatchObject({ url: ARTICLE_URL });
   });
 });
 
@@ -247,67 +340,20 @@ describe("notificationDataPath", () => {
 });
 
 describe("event order return link", () => {
-  // The Discover stack's paths sit under the tab's own path, but the return
-  // URL Shows sends people to has no tab segment.
   const config = {
-    initialRouteName: "Tab",
-    screens: {
-      Tab: {
-        screens: {
-          Discover: {
-            path: "discover",
-            screens: {
-              Order: { path: EVENTS_PATHS.order },
-            },
-          },
-        },
-      },
-    },
+    screens: { Order: { path: EVENTS_PATHS.order } },
   } as never;
 
-  const orderRoute = (path: string) =>
-    (
-      linking.getStateFromPath?.(path, config) as unknown as {
-        routes: Array<{
-          state?: {
-            routes: Array<{
-              state?: { routes: Array<{ name: string; params?: unknown }> };
-            }>;
-          };
-        }>;
-      }
-    )?.routes[0]?.state?.routes[0]?.state?.routes[0];
-
-  it("resolves under the Discover tab", () => {
-    const state = linking.getStateFromPath?.("events/order/ref-123", config);
-
-    expect(JSON.stringify(state)).toContain('"name":"Order"');
-    expect(state).toMatchObject({
-      routes: [
-        {
-          state: {
-            routes: [
-              {
-                state: {
-                  routes: [{ name: "Order", params: { reference: "ref-123" } }],
-                },
-              },
-            ],
-          },
-        },
-      ],
+  it.each([
+    ["events/order/ref-123", "ref-123"],
+    [
+      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`,
+      "ref/1?x",
+    ],
+  ])("%s resolves to the order", (path, reference) => {
+    expect(linking.getStateFromPath?.(path, config)).toMatchObject({
+      routes: [{ name: "Order", params: { reference } }],
     } as never);
-  });
-
-  it("resolves the registered return link to the order", () => {
-    const route = orderRoute(
-      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`
-    );
-
-    expect(route).toMatchObject({
-      name: "Order",
-      params: { reference: "ref/1?x" },
-    });
   });
 
   it("builds the same order path the navigator declares", () => {

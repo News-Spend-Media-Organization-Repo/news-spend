@@ -1,6 +1,5 @@
 import { isDefinedError, type ORPCError } from "@orpc/client";
 import {
-  CommonActions,
   StackActions,
   useIsFocused,
   useNavigation,
@@ -18,18 +17,19 @@ import {
   type ScrollViewInstance,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { contactSupport } from "#/features/tabs/settings/screens/support/faq/contactSupport";
 import { findListedOrder } from "#/hooks/discover/useTicketOrders";
+import { useHeaderTitle } from "#/hooks/useNavigationHeader";
 import { MapPinIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
+import { openMyTicketsAction } from "#/navigation/openMyTickets";
 import { authState } from "#/state/auth";
-import { useTabBarClearance } from "#/state/tab-bar-clearance";
 import { formatNaira } from "./EventRow";
 import { formatEventDate } from "./eventDate";
 import { openCheckout } from "./openCheckout";
@@ -257,7 +257,7 @@ function OrderActions({
   savedOnly: boolean;
   onAction: (action: OrderAction) => void;
 }) {
-  const tabBarClearance = useTabBarClearance();
+  const { bottom } = useSafeAreaInsets();
   const secondary = view.secondary;
   const busy = busyAction !== null;
   const disabledFor = (action: OrderAction) =>
@@ -271,7 +271,7 @@ function OrderActions({
   return (
     <View
       className="gap-2 border-border border-t bg-background px-4 pt-3"
-      style={{ paddingBottom: tabBarClearance + 8 }}
+      style={{ paddingBottom: bottom + 8 }}
     >
       {notice ? (
         <Text className="text-center text-muted text-sm">{notice}</Text>
@@ -308,9 +308,6 @@ function OrderActions({
 export function OrderScreen() {
   const { reference } = useRoute("Order").params;
   const navigation = useNavigation("Order");
-  // Sign-in lives in the root stack; this screen's own navigator has no such
-  // screen.
-  const rootNavigation = useNavigation();
   const isFocused = useIsFocused();
   const queryClient = useQueryClient();
   const { user } = useSnapshot(authState);
@@ -406,10 +403,11 @@ export function OrderScreen() {
     };
   }, [pending, isFocused, appActive, refetch]);
 
+  useHeaderTitle(order?.eventName ?? "Order");
+
   if (orderQuery.isPending) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Order" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -422,11 +420,10 @@ export function OrderScreen() {
   if (!order) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Order" />
         <OrderLoadFailure
           error={orderQuery.error}
           onRetry={() => orderQuery.refetch()}
-          onSignIn={() => rootNavigation.navigate("SignIn", { redirect: true })}
+          onSignIn={() => navigation.navigate("SignIn", { redirect: true })}
         />
       </Screen>
     );
@@ -523,14 +520,7 @@ export function OrderScreen() {
         contactSupport();
         return;
       case "myTickets":
-        navigation.dispatch((state) => {
-          const existing = state.routes.some(
-            ({ name }) => name === "MyTickets"
-          );
-          return existing
-            ? StackActions.popTo("MyTickets")
-            : CommonActions.navigate("MyTickets");
-        });
+        navigation.dispatch(openMyTicketsAction());
         return;
       default:
         return;
@@ -539,8 +529,6 @@ export function OrderScreen() {
 
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title={order.eventName ?? "Order"} />
-
       <ScrollView
         className="flex-1"
         contentContainerClassName="gap-4 px-4 pt-5"

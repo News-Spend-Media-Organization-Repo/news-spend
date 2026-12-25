@@ -19,7 +19,9 @@ jest.mock("#/lib/orpc", () => ({
   },
 }));
 jest.mock("@react-navigation/native", () => ({
-  useIsFocused: jest.fn(() => true), useNavigation: () => ({}) }));
+  useIsFocused: jest.fn(() => true),
+  useNavigation: () => ({}),
+}));
 jest.mock("valtio", () => ({
   useSnapshot: (state: unknown) => state,
   proxy: (o: unknown) => o,
@@ -34,7 +36,6 @@ jest.mock("#/hooks/useRefreshByUser", () => ({
     refetchByUser: jest.fn(),
   }),
 }));
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("@legendapp/list/react-native", () => {
   const { View } = require("react-native");
   return {

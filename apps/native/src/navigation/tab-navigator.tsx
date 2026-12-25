@@ -10,11 +10,13 @@ import {
   useForYouEnabled,
 } from "#/utils/featureFlags";
 import DiscoverStack from "./discover-stack";
+import { FloatingTabBar } from "./floating-tab-bar";
 import NewsStack from "./home-stack";
 import SettingsStack from "./settings-stack";
 import ShopStack from "./shop-stack";
 
 import { TAB_PATHS } from "./tab-paths";
+import { tabBarLayout, tabScreenLayout } from "./theme";
 
 // Dark navy backing the native bar (matches splash + p-500).
 const TAB_BAR_BACKGROUND = "#00233D";
@@ -27,10 +29,14 @@ const TAB_BAR_BACKGROUND = "#00233D";
  * off also drops its deep-link path, so Shop and Me never register twice.
  */
 export default createBottomTabNavigator({
-  // No `tabBar` prop: with `implementation: "native"` that is what hides the
-  // native UITabBarController / BottomNavigationView and renders a JS bar
-  // instead. Omitting it reveals the platform bar.
-  implementation: "native",
+  // iOS uses the system's own bar, which already floats. Leave `tabBar` out
+  // there: with `implementation: "native"`, passing one hides the system bar.
+  // Android's cannot float, so it gets ours.
+  ...(Platform.OS === "android"
+    ? { implementation: "custom" as const, tabBar: FloatingTabBar }
+    : { implementation: "native" as const }),
+  layout: tabBarLayout,
+  screenLayout: tabScreenLayout,
   backBehavior: "history",
   screens: {
     Home: {
@@ -50,14 +56,10 @@ export default createBottomTabNavigator({
         },
       },
       options: {
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: {
-              type: "sfSymbol",
-              name: focused ? "house.fill" : "house",
-            },
-            android: { type: "materialSymbol", name: "house" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "house.fill" : "house",
+        }),
       },
     },
     Live: {
@@ -65,11 +67,10 @@ export default createBottomTabNavigator({
       screen: LiveScreen,
       linking: FOR_YOU_ENABLED ? { path: "live" } : null,
       options: {
-        tabBarIcon: () =>
-          Platform.select({
-            ios: { type: "sfSymbol", name: "dot.radiowaves.left.and.right" },
-            android: { type: "materialSymbol", name: "live_tv" },
-          }),
+        tabBarIcon: () => ({
+          type: "sfSymbol",
+          name: "dot.radiowaves.left.and.right",
+        }),
       },
     },
     ForYou: {
@@ -78,13 +79,10 @@ export default createBottomTabNavigator({
       linking: FOR_YOU_ENABLED ? { path: "for-you" } : null,
       options: {
         title: "For You",
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: { type: "sfSymbol", name: focused ? "sparkles" : "sparkles" },
-            // `auto_awesome` is a Material Icons name, absent from Material
-            // Symbols: it threw on Android. `star_shine` is the sparkle glyph.
-            android: { type: "materialSymbol", name: "star_shine" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "sparkles" : "sparkles",
+        }),
       },
     },
     Discover: {
@@ -94,16 +92,10 @@ export default createBottomTabNavigator({
       },
       screen: DiscoverStack,
       options: {
-        // NOTE: materialSymbol 'tag' rasterizes as "#" on Android (see
-        // tab-bar '#" report 2026-09-28); 'sell' is the equivalent tag glyph.
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: {
-              type: "sfSymbol",
-              name: focused ? "tag.fill" : "tag",
-            },
-            android: { type: "materialSymbol", name: "sell" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "tag.fill" : "tag",
+        }),
       },
     },
     Shop: {
@@ -116,14 +108,10 @@ export default createBottomTabNavigator({
           },
       screen: ShopStack,
       options: {
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: {
-              type: "sfSymbol",
-              name: focused ? "cart.fill" : "cart",
-            },
-            android: { type: "materialSymbol", name: "shopping_cart" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "cart.fill" : "cart",
+        }),
       },
     },
     Me: {
@@ -137,14 +125,10 @@ export default createBottomTabNavigator({
       screen: SettingsStack,
       options: {
         title: "Me",
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: {
-              type: "sfSymbol",
-              name: focused ? "person.fill" : "person",
-            },
-            android: { type: "materialSymbol", name: "person" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "person.fill" : "person",
+        }),
       },
     },
     More: {
@@ -162,33 +146,24 @@ export default createBottomTabNavigator({
       options: {
         title: "More",
         tabBarSelectionEnabled: false,
-        tabBarIcon: ({ focused }) =>
-          Platform.select({
-            ios: {
-              type: "sfSymbol",
-              name: focused ? "ellipsis.circle.fill" : "ellipsis.circle",
-            },
-            android: { type: "materialSymbol", name: "more_horiz" },
-          }),
+        tabBarIcon: ({ focused }) => ({
+          type: "sfSymbol",
+          name: focused ? "ellipsis.circle.fill" : "ellipsis.circle",
+        }),
       },
     },
   },
   screenOptions: {
     headerShown: false,
+    // The bar options here and each `tabBarIcon` are for iOS. Android's icons and
+    // colours are in `FloatingTabBar`.
     tabBarStyle: {
       backgroundColor: TAB_BAR_BACKGROUND,
     },
     // iOS 26+ renders a light adaptive glass bar: the active tab needs a
-    // dark tint to read on it. Android keeps the solid navy bar, so the
-    // active tab stays white there.
-    tabBarActiveTintColor: Platform.select({
-      ios: TAB_BAR_BACKGROUND,
-      android: "#FFFFFF",
-    }),
+    // dark tint to read on it.
+    tabBarActiveTintColor: TAB_BAR_BACKGROUND,
     tabBarInactiveTintColor: "#9CA3AF",
-    // Android Material 3 pill behind the active icon.
-    tabBarActiveIndicatorColor: "rgba(255,255,255,0.24)",
-    tabBarRippleColor: "rgba(255,255,255,0.32)",
   },
   initialRouteName: "Home",
 });

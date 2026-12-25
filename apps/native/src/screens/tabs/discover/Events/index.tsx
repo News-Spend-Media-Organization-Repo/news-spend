@@ -62,7 +62,7 @@ function Header({ choices, filters, onChange, showFilters }: HeaderProps) {
 }
 
 export function EventsScreen() {
-  const navigation = useNavigation("DiscoverHome");
+  const navigation = useNavigation();
   const tabBarHeight = useTabBarHeight();
   const [filterState, setFilterState] = useState<EventFilterState>(NO_FILTERS);
   const {

@@ -1,0 +1,18 @@
+diff --git a/android/src/main/java/expo/modules/notifications/notifications/NotificationManager.kt b/android/src/main/java/expo/modules/notifications/notifications/NotificationManager.kt
+index bda6f2303f7b4b0d7f10391fcc49e032b3da7f03..c8988d617f4c54ace0e1221495d10294ba8dc854 100644
+--- a/android/src/main/java/expo/modules/notifications/notifications/NotificationManager.kt
++++ b/android/src/main/java/expo/modules/notifications/notifications/NotificationManager.kt
+@@ -121,9 +121,10 @@ object NotificationManager {
+       // Otherwise, the app has been launched from a killed state, and our listeners
+       // haven't yet been setup. We'll add this to a list of pending notifications
+       // for them to process once they've been initialized.
+-      if (pendingNotificationResponsesFromExtras.isEmpty()) {
+-        pendingNotificationResponsesFromExtras.add(extras)
+-      }
++      // The newest tap wins: a restarted activity reports its original launch intent first,
++      // which may be an older notification.
++      pendingNotificationResponsesFromExtras.clear()
++      pendingNotificationResponsesFromExtras.add(extras)
+     }
+   }
+ }

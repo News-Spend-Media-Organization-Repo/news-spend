@@ -20,6 +20,7 @@ import {
 import Latest from "#/components/News/categories/Latest";
 import NewsCategoryComponent from "#/components/News/categories/NewsCategory";
 import { useLoyalReviewPrompt } from "#/lib/reviewPrompt/useLoyalReviewPrompt";
+import { useHomeHeader } from "#/navigation/useHomeHeader";
 import { onHomeTabRepeatPress } from "#/state/home-tab-repeat-press";
 import { setTabName } from "#/state/route-state";
 
@@ -33,6 +34,7 @@ type NewsHomeParams =
 export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
   // Asks an engaged reader for a review when they come back to Home.
   useLoyalReviewPrompt();
+  useHomeHeader();
 
   /**
    * The stack header above this screen is always navy, so the bar is always

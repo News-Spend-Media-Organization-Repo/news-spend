@@ -7,7 +7,6 @@ import { Separator } from "heroui-native/separator";
 import { SkeletonGroup } from "heroui-native/skeleton-group";
 import { useEffect } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
-import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -20,7 +19,8 @@ import usePrefetchComments from "#/hooks/comments/usePrefetchComments";
 import { useNews } from "#/hooks/news";
 import { useMarkInteractive } from "#/hooks/useMarkInteractive";
 import { useRefreshByUser } from "#/hooks/useRefreshByUser";
-import { ArrowLeftIcon, UserIcon } from "#/lib/icons";
+import { UserIcon } from "#/lib/icons";
+import { ArticleBack } from "#/navigation/article-back";
 import { useSafeBack } from "#/navigation/useSafeBack";
 import { getImageData } from "#/utils/getImageData";
 import { toInstant } from "#/utils/toInstant";
@@ -118,13 +118,7 @@ const SingleNews = () => {
         navigationBarButtonStyle="dark"
         statusBarStyle="auto"
       >
-        <Button
-          className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-white/80"
-          onPress={goBack}
-          variant="ghost"
-        >
-          <ArrowLeftIcon color="#00223d" size={20} />
-        </Button>
+        <ArticleBack onPress={goBack} />
         <Text className="text-center">Failed to load news article</Text>
       </Screen>
     );
@@ -136,13 +130,7 @@ const SingleNews = () => {
   );
   return (
     <Screen navigationBarButtonStyle="dark" statusBarStyle="auto">
-      <Button
-        className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-white/80"
-        onPress={goBack}
-        variant="ghost"
-      >
-        <ArrowLeftIcon color="#00223d" size={20} />
-      </Button>
+      <ArticleBack onPress={goBack} />
       <SkeletonGroup className="flex-1" isLoading={!data}>
         <ScrollView
           className="bg-white"

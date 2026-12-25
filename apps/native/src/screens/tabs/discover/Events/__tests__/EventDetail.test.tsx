@@ -86,7 +86,6 @@ jest.mock("valtio", () => ({ useSnapshot: () => ({ user: null }) }));
 jest.mock("expo-web-browser", () => ({}));
 jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("#/components/heroui/image", () => ({ Image: () => null }));
 jest.mock("#/components/heroui/screen", () => ({
   Screen: ({ children }: { children: ReactNode }) => children,
