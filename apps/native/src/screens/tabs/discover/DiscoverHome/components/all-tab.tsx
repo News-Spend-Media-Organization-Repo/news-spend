@@ -32,6 +32,7 @@ import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { orpc, type RouterInputs } from "#/lib/orpc";
 import { navigationRef } from "#/navigation/navigationUtils";
 import { authState } from "#/state/auth";
+import { useEventsEnabled } from "#/state/feature-flags";
 import { useTabBarHeight } from "#/state/route-state";
 import { getImageData } from "#/utils/getImageData";
 import { EventRow, type EventRowEvent } from "../../Events/EventRow";
@@ -443,6 +444,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
 
   // Same walk-the-cursor query as the Events tab, so a page of foreign rows
   // cannot leave this section empty.
+  const eventsEnabled = useEventsEnabled();
   const eventsQuery = useEvents();
   const eventsData = useMemo(
     () =>
@@ -454,13 +456,19 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
 
   const refreshAll = useCallback(() => {
     refetchAll();
-    eventsQuery.refetch();
-  }, [refetchAll, eventsQuery.refetch]);
+    // refetch() runs even a disabled query.
+    if (eventsEnabled) {
+      eventsQuery.refetch();
+    }
+  }, [refetchAll, eventsEnabled, eventsQuery.refetch]);
 
   const sections: SectionItem[] = useMemo(() => {
     const items: SectionItem[] = [];
 
-    if (eventsPending || eventsError || eventsData.length > 0) {
+    if (
+      eventsEnabled &&
+      (eventsPending || eventsError || eventsData.length > 0)
+    ) {
       items.push({
         type: "header",
         title: "Events near you",
@@ -599,6 +607,7 @@ export const AllTab = ({ onSeeAllEvents }: { onSeeAllEvents?: () => void }) => {
     surveysData,
     surveysPending,
     surveysError,
+    eventsEnabled,
     eventsData,
     eventsPending,
     eventsError,

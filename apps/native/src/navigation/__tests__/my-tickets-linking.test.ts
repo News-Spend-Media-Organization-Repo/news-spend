@@ -44,6 +44,7 @@ jest.mock("#/components/ErrorBoundaries/NavigatorErrorBoundary", () => ({
 jest.mock("#/components/heroui/text", () => ({
   Text: require("react-native").Text,
 }));
+jest.mock("#/utils/storage", () => ({ load: () => null, save: () => true }));
 jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 jest.mock("#/lib/icons", () => ({ TicketIcon: () => null }));
 jest.mock("#/screens/tabs/discover/DiscoverHome", () => () => null);
@@ -60,6 +61,7 @@ jest.mock("#/screens/tabs/discover/Events/MyTickets", () => ({
   MyTicketsScreen: () => null,
 }));
 
+import { featureFlagsState } from "#/state/feature-flags";
 import DiscoverStack from "../discover-stack";
 import { linking } from "../linking";
 
@@ -115,6 +117,7 @@ describe("My tickets deep links", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUrlListener = undefined;
+    featureFlagsState.events = true;
     mockExpoLinking.getInitialURL.mockResolvedValue(null);
   });
 
@@ -152,5 +155,20 @@ describe("My tickets deep links", () => {
 
     expect(routes).toContain("MyTickets");
     expect(routes).not.toContain("EventDetail");
+  });
+
+  it.each([
+    "events/evt-1",
+    "events/order/ref-1",
+    "events/my-tickets",
+    "events/return?purchase=ref-1",
+    "discover/events/evt-1",
+  ])("opens Discover for %s while events are off", (path) => {
+    featureFlagsState.events = false;
+
+    const routes = resolved(path);
+
+    expect(routes).toEqual(resolved("discover"));
+    expect(routes).toContain("Discover");
   });
 });

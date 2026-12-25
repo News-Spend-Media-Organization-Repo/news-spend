@@ -7,7 +7,11 @@ import {
 import { call } from "@orpc/server";
 
 import { createFakePayload, mockContext } from "../test-utils";
-import { appSettingsRouter, resetShareMessageCache } from "./appSettings";
+import {
+  appSettingsRouter,
+  resetFeatureFlagsCache,
+  resetShareMessageCache,
+} from "./appSettings";
 
 const DEFAULT = DEFAULT_SHARE_MESSAGE.replace(SHARE_LINK_TOKEN, SHARE_URL);
 
@@ -70,5 +74,45 @@ describe("appSettings.getShareMessage", () => {
     });
 
     expect(result.message).toBe(DEFAULT);
+  });
+});
+
+describe("appSettings.getFeatureFlags", () => {
+  beforeEach(() => resetFeatureFlagsCache());
+
+  const flags = (payload: ReturnType<typeof createFakePayload>) =>
+    call(appSettingsRouter.getFeatureFlags, undefined, {
+      context: mockContext({ payload, user: null as never }),
+    });
+  const withEvents = (events: unknown) =>
+    createFakePayload({
+      globals: { "app-settings": { features: { events } } },
+    });
+  const broken = () => {
+    const payload = createFakePayload({ globals: {} });
+    payload.findGlobal = () => Promise.reject(new Error("db down"));
+    return payload;
+  };
+
+  it("has events off before anyone has saved the global", async () => {
+    expect(await flags(createFakePayload({ globals: {} }))).toEqual({
+      events: false,
+    });
+  });
+
+  it("follows what staff set, with no signed-in user", async () => {
+    expect(await flags(withEvents(true))).toEqual({ events: true });
+    expect(await flags(withEvents(false))).toEqual({ events: false });
+    expect(await flags(withEvents(null))).toEqual({ events: false });
+  });
+
+  it("keeps the last good flags when a read fails", async () => {
+    await flags(withEvents(true));
+
+    expect(await flags(broken())).toEqual({ events: true });
+  });
+
+  it("fails rather than answering off when nothing was ever read", async () => {
+    await expect(flags(broken())).rejects.toThrow();
   });
 });

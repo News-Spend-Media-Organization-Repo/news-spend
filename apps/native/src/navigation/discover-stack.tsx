@@ -8,6 +8,7 @@ import { EventDetailScreen } from "#/screens/tabs/discover/Events/EventDetail";
 import { GetTicketsScreen } from "#/screens/tabs/discover/Events/GetTickets";
 import { MyTicketsScreen } from "#/screens/tabs/discover/Events/MyTickets";
 import { OrderScreen } from "#/screens/tabs/discover/Events/Order";
+import { useEventsEnabled } from "#/state/feature-flags";
 import { EVENTS_PATHS } from "./events-paths";
 
 export function DiscoverHeader() {
@@ -39,7 +40,10 @@ export default createNativeStackNavigator({
         header: DiscoverHeader,
       },
     },
+    // The event screens exist only while events are turned on in the CMS;
+    // `linking.tsx` sends their links to Discover while they are off.
     EventDetail: {
+      if: useEventsEnabled,
       screen: EventDetailScreen,
       linking: {
         path: "events/:id",
@@ -50,12 +54,14 @@ export default createNativeStackNavigator({
     },
     // No link path: it is only reached from the event or an unfinished order.
     GetTickets: {
+      if: useEventsEnabled,
       screen: GetTicketsScreen,
       options: {
         headerShown: false,
       },
     },
     Order: {
+      if: useEventsEnabled,
       screen: OrderScreen,
       linking: {
         path: EVENTS_PATHS.order,
@@ -65,6 +71,7 @@ export default createNativeStackNavigator({
       },
     },
     MyTickets: {
+      if: useEventsEnabled,
       screen: MyTicketsScreen,
       linking: {
         path: EVENTS_PATHS.myTickets,

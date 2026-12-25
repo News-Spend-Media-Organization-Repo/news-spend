@@ -12,6 +12,7 @@ import {
   trackLegacyTabLink,
 } from "#/lib/trackLegacyLink";
 import { trackNotificationOpen } from "#/lib/trackNotificationOpen";
+import { featureFlagsState } from "#/state/feature-flags";
 
 import { withArticleUnderComments } from "./article-under-comments";
 import { EVENTS_PATHS, eventsOrderPath } from "./events-paths";
@@ -21,6 +22,7 @@ import { TAB_PATHS } from "./tab-paths";
 
 const LEADING_SLASHES = /^\/+/;
 const EVENT_ORDER_PATH = /^\/?events\/order\//;
+const EVENT_PATH = /^\/?(?:discover\/)?events\//;
 
 /**
  * The order and My tickets screens live in the Discover stack whose paths are
@@ -34,6 +36,11 @@ function withDiscoverTab(path: string) {
   const [pathname = "", query = ""] = path.split("?");
   const normalized = pathname.replace(LEADING_SLASHES, "");
   const querySuffix = query ? `?${query}` : "";
+
+  // With events off their screens are not registered, so open Discover.
+  if (!featureFlagsState.events && EVENT_PATH.test(path)) {
+    return TAB_PATHS.Discover;
+  }
 
   if (normalized === EVENTS_PATHS.return) {
     const purchase = new URLSearchParams(query).get("purchase");

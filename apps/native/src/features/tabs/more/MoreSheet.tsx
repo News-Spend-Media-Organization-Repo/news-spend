@@ -10,6 +10,7 @@ import {
   UserIcon,
 } from "#/lib/icons";
 import { openMyTicketsAction } from "#/navigation/openMyTickets";
+import { useEventsEnabled } from "#/state/feature-flags";
 
 /**
  * The overflow destinations. The native tab bar holds five items at most
@@ -31,13 +32,17 @@ const DESTINATIONS = [
  */
 export function MoreSheet() {
   const navigation = useNavigation();
+  const eventsEnabled = useEventsEnabled();
+  const destinations = DESTINATIONS.filter(
+    ({ screen }) => eventsEnabled || screen !== "MyTickets"
+  );
 
   return (
     <View className="gap-1 px-2 pt-6 pb-safe-offset-4">
       <Text accessibilityRole="header" className="px-3 pb-2 font-bold text-lg">
         More
       </Text>
-      {DESTINATIONS.map(({ label, screen, icon }) => (
+      {destinations.map(({ label, screen, icon }) => (
         <Pressable
           accessibilityRole="button"
           className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 py-3 active:bg-p-500/10"

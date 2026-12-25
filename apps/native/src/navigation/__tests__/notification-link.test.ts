@@ -37,6 +37,10 @@ jest.mock(
   () => require("../../__mocks__/notification-link").navigationUtils
 );
 
+jest.mock("#/state/feature-flags", () => ({
+  featureFlagsState: { events: true },
+}));
+
 type Notifications = {
   __state: { lastResponse: unknown };
   __listeners: Set<(response: unknown) => void>;

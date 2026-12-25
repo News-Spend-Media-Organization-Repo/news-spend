@@ -5052,6 +5052,15 @@ export interface AppSetting {
    * The invitation people send when they share the app by SMS, email, WhatsApp and the rest. Write {link} where the download link should go; if you leave it out, the link is added at the end. Leave the box empty to use the built-in message.
    */
   shareMessage?: string | null;
+  /**
+   * Turn parts of the app on or off. People see the change the next time they open the app or come back to it.
+   */
+  features?: {
+    /**
+     * Shows the Events tab in Points Mall and My event tickets. Turning this off also hides tickets people have already bought.
+     */
+    events?: boolean | null;
+  };
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -5192,6 +5201,11 @@ export interface SurveySettingsSelect<T extends boolean = true> {
  */
 export interface AppSettingsSelect<T extends boolean = true> {
   shareMessage?: T;
+  features?:
+    | T
+    | {
+        events?: T;
+      };
   createdBy?: T;
   lastModifiedBy?: T;
   updatedAt?: T;

@@ -11,6 +11,7 @@ import { useMarkInteractive } from "#/hooks/useMarkInteractive";
 import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { PlayCircleIcon, SketchLogoIcon } from "#/lib/icons";
 import { EventsScreen } from "#/screens/tabs/discover/Events";
+import { useEventsEnabled } from "#/state/feature-flags";
 
 import { AllTab, AppTab, BooksTab, GamesTab, SurveyTab } from "./components";
 import { AnimatedTabBar } from "./components/animated-tab-bar";
@@ -55,6 +56,7 @@ function DiscoverHeader() {
 
 function DiscoverHome() {
   const [tabBarHeight, setTabBarHeight] = useState(0);
+  const eventsEnabled = useEventsEnabled();
   const tabsRef = useRef<CollapsingTabsRef>(null);
   const handleTabBarLayout = useCallback((height: number) => {
     setTabBarHeight(height);
@@ -118,9 +120,11 @@ function DiscoverHome() {
           <Tabs.Tab label="Surveys" name="surveys">
             <SurveyTab />
           </Tabs.Tab>
-          <Tabs.Tab label="Events" name="events">
-            <EventsScreen />
-          </Tabs.Tab>
+          {eventsEnabled ? (
+            <Tabs.Tab label="Events" name="events">
+              <EventsScreen />
+            </Tabs.Tab>
+          ) : null}
         </Tabs.Container>
       </TabBarHeightProvider>
     </Screen>
