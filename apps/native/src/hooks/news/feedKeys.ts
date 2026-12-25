@@ -17,13 +17,9 @@ import { orpc } from "#/lib/orpc";
  * than building a new one, so a key is only ever stored with `false`.
  */
 export const homeFeedInput = (
-  pageParam: number | undefined,
+  cursor: string | undefined,
   forceRefresh: boolean
-) => ({
-  limit: 10,
-  page: pageParam,
-  forceRefresh,
-});
+) => ({ cursor, forceRefresh });
 
 export const allFeedInput = (
   pageParam: number | undefined,
@@ -44,8 +40,8 @@ export const allFeedInput = (
 
 /** Key under which the Latest feed's pages are cached. */
 export const homeFeedInfiniteKey = () =>
-  orpc.news.home.infiniteKey({
-    input: (pageParam: number | undefined) => homeFeedInput(pageParam, false),
+  orpc.news.feed.infiniteKey({
+    input: (cursor: string | undefined) => homeFeedInput(cursor, false),
     initialPageParam: undefined,
   });
 

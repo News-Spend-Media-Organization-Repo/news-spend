@@ -1,21 +1,19 @@
+import type { News } from "@news-spend-media/payload/types";
 import type { RefObject } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { View } from "react-native";
-import type { RouterOutputs } from "#/lib/orpc";
 import { Text } from "../heroui/text";
 import SpecialCoverage from "./SpecialCoverage";
 import TrendingNews from "./TrendingNews";
 import { FEED_PADDING_TOP, type TrendingVisibility } from "./trendingCarousel";
-
-type NewsType = RouterOutputs["news"]["home"]["docs"];
 
 export default function HomeListHeader({
   news,
   specialCoverage = [],
   trendingVisibility,
 }: {
-  news: NewsType;
-  specialCoverage: NewsType;
+  news: News[];
+  specialCoverage: News[];
   trendingVisibility?: RefObject<TrendingVisibility>;
 }) {
   const onTrendingLayout = (event: LayoutChangeEvent) => {

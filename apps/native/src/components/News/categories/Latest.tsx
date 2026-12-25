@@ -3,9 +3,9 @@ import {
   type LegendListRef,
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
-import type { News, PartnerContent } from "@news-spend-media/payload/types";
+import type { News } from "@news-spend-media/payload/types";
 import { useScrollToTop } from "@react-navigation/native";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Spinner } from "heroui-native/spinner";
 import type { RefObject } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
@@ -16,7 +16,6 @@ import type { AdCarouselRef } from "#/components/Ads/AdCarousel";
 import AdCarousel from "#/components/Ads/AdCarousel";
 import NewsItemAd from "#/components/Ads/NewsItemAd";
 import NewsItemGoogleAds from "#/components/Ads/NewsItemGoogleAd";
-import { useHomeEvents } from "#/hooks/discover/useHomeEvents";
 import {
   NEWS_FEED_REFETCH_INTERVAL_MS,
   NEWS_FEED_STALE_TIME_MS,
@@ -32,7 +31,7 @@ import { usePartnerEvents } from "#/hooks/usePartnerEvents";
 import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { queryClient } from "#/lib/tanstackQuery";
-import type { EventRowEvent } from "#/screens/tabs/discover/Events/EventRow";
+import { useEventsEnabled } from "#/state/feature-flags";
 import { routeState, useTabBarHeight } from "#/state/route-state";
 import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
@@ -51,27 +50,27 @@ import {
   createTrendingVisibility,
   type TrendingVisibility,
 } from "../trendingCarousel";
-import { arrangeHomeFeed, type BandRow, type HomeFeed } from "./feedOrder";
+import { rowsWithLine } from "./feedOrder";
 import { buildLatestViewabilityPairs } from "./feedViewability";
 
-type EventsBand = BandRow<"events", EventRowEvent>;
-type BooksBand = BandRow<"books", PartnerContent>;
-type FeedItem =
-  | RouterOutputs["news"]["home"]["docs"][number]
-  | EventsBand
-  | BooksBand;
+type FeedPage = RouterOutputs["news"]["feed"];
+type FeedItem = FeedPage["docs"][number];
+type HomeFeed = {
+  rows: FeedItem[];
+  /** Stories shown with their photo across the screen. */
+  bigIds: ReadonlySet<string>;
+  /** Rows with a line under them. */
+  lineIds: ReadonlySet<string>;
+};
 
 // Stable empty fallbacks. Inline `?? []` would mint a new identity every
 // render and defeat MemoizedListHeader's memo.
-const EMPTY_DOCS: RouterOutputs["news"]["home"]["docs"] = [];
-const EMPTY_FEED: HomeFeed<FeedItem> = {
+const NO_STORIES: News[] = [];
+const EMPTY_FEED: HomeFeed = {
   rows: [],
   bigIds: new Set(),
   lineIds: new Set(),
 };
-
-/** Rotation belongs to pull-to-refresh, not to the app regaining focus. */
-const BOOKS_STALE_TIME_MS = 5 * 60 * 1000;
 
 const MemoizedListHeader = memo(
   ({
@@ -79,8 +78,8 @@ const MemoizedListHeader = memo(
     specialCoverage,
     trendingVisibility,
   }: {
-    news: RouterOutputs["news"]["home"]["docs"];
-    specialCoverage: RouterOutputs["news"]["home"]["docs"];
+    news: News[];
+    specialCoverage: News[];
     trendingVisibility: RefObject<TrendingVisibility>;
   }) => (
     <HomeListHeader
@@ -193,10 +192,10 @@ const Latest = memo(
       isPending,
       refetch,
     } = useInfiniteQuery(
-      orpc.news.home.infiniteOptions({
-        input: (pageParam: number | undefined) =>
-          homeFeedInput(pageParam, forceRefreshRef.current),
-        getNextPageParam: (lastPage) => lastPage?.nextPage,
+      orpc.news.feed.infiniteOptions({
+        input: (cursor: string | undefined) =>
+          homeFeedInput(cursor, forceRefreshRef.current),
+        getNextPageParam: (lastPage) => lastPage?.nextCursor,
         initialPageParam: undefined,
         staleTime: NEWS_FEED_STALE_TIME_MS,
         // Kept as long as the persisted cache, so a feed that was on disk at
@@ -218,64 +217,26 @@ const Latest = memo(
       }
     }, [refetch]);
 
-    const partnerContent = useQuery({
-      ...orpc.partnerContent.random.queryOptions({
-        input: {
-          placement: [BOOKS_PLACEMENT],
-          type: ["book"],
-          limit: 12,
-        },
-        /**
-         * Without a stale time, every background/foreground cycle marked the
-         * query stale and fetched a new random batch, so the row visibly
-         * reshuffled each time the reader came back. See CustomBannerAd: the
-         * creative should only rotate on a new mount or a deliberate refresh.
-         */
-        staleTime: BOOKS_STALE_TIME_MS,
-      }),
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    });
-
-    const booksBand = useMemo<BooksBand>(
-      () => ({
-        _type: "books",
-        id: "home-books",
-        data: partnerContent.data ?? [],
-      }),
-      [partnerContent.data]
-    );
-
-    const homeEvents = useHomeEvents();
-    const eventsBand = useMemo<EventsBand>(
-      () => ({ _type: "events", id: "home-events", data: homeEvents.events }),
-      [homeEvents.events]
-    );
-
-    const trendingNews = useQuery(
-      orpc.news.trending.queryOptions({ input: { limit: 7 } })
-    );
-
-    // Articles already shown in the trending carousel shouldn't also appear
-    // further down in the Latest list.
-    const trendingIds = useMemo(
-      () => new Set(trendingNews.data?.map((item) => item.id)),
-      [trendingNews.data]
-    );
-
-    const feed = useMemo<HomeFeed<FeedItem>>(() => {
+    const eventsEnabled = useEventsEnabled();
+    const feed = useMemo<HomeFeed>(() => {
       if (!news) {
         return EMPTY_FEED;
       }
-      return arrangeHomeFeed<FeedItem, EventsBand | BooksBand>(
-        flattenPages(news.pages, (page) => page.docs) ?? [],
-        { trendingIds, events: eventsBand, books: booksBand }
+      // The server leaves events out while they are off. A feed saved before
+      // that has them still, and their screens are gone.
+      const rows = (flattenPages(news.pages, (page) => page.docs) ?? []).filter(
+        (row) => eventsEnabled || !("_type" in row && row._type === "events")
       );
-    }, [news, trendingIds, eventsBand, booksBand]);
+      return {
+        rows,
+        bigIds: new Set(news.pages.flatMap((page) => page.bigIds)),
+        lineIds: rowsWithLine(rows),
+      };
+    }, [news, eventsEnabled]);
     feedRowsRef.current = feed.rows;
 
     // Tell the ad cache which ids are this feed's ad slots, in order, so a
-    // rebuilt feed (new random ids) finds the ads it already loaded. Done in
+    // rebuilt feed (new ids) finds the ads it already loaded. Done in
     // render, before any slot mounts, because the slots read the cache as they
     // render; registering is idempotent.
     useMemo(() => {
@@ -316,7 +277,6 @@ const Latest = memo(
     // happened to cache.
     const { isRefetchingByUser, refetchByUser } =
       useRefreshByUser(refetchFresh);
-    const trendingRefetch = useRefreshByUser(trendingNews.refetch);
 
     // Fresh news on return — back from an article, bottom-tab switch, or
     // switching back to this category tab — but only once the 5min staleTime
@@ -357,19 +317,9 @@ const Latest = memo(
     const handleRefresh = useCallback(() => {
       resetInfiniteQueryPagination();
       refetchByUser();
-      trendingRefetch.refetchByUser();
-      // Books and ads re-roll together with the rest of the feed.
-      partnerContent.refetch();
-      homeEvents.refetch();
       markTabAdsStale("latest");
       lastVisibleIndexRef.current = 0;
-    }, [
-      resetInfiniteQueryPagination,
-      refetchByUser,
-      trendingRefetch.refetchByUser,
-      partnerContent.refetch,
-      homeEvents.refetch,
-    ]);
+    }, [resetInfiniteQueryPagination, refetchByUser]);
 
     const onEndReached = useCallback(() => {
       if (hasNextPage && !isFetching) {
@@ -408,7 +358,7 @@ const Latest = memo(
         index,
         extraData,
       }: LegendListRenderItemProps<FeedItem> & {
-        extraData?: HomeFeed<FeedItem>;
+        extraData?: HomeFeed;
       }) => {
         if (!item) {
           return null;
@@ -416,10 +366,10 @@ const Latest = memo(
 
         // These run to the edges of the screen; the rest keep the margin.
         if ("_type" in item && item._type === "events") {
-          return <EventsSection events={(item as EventsBand).data} />;
+          return <EventsSection events={item.data} />;
         }
         if ("_type" in item && item._type === "books") {
-          return <BooksSection books={(item as BooksBand).data} />;
+          return <BooksSection books={item.data} />;
         }
 
         const { bigIds, lineIds } = extraData ?? EMPTY_FEED;
@@ -586,8 +536,6 @@ const Latest = memo(
     // Emits nav_tti for /Tab/Home/NewsHome once the feed has rendered.
     useMarkInteractive(!isPending);
 
-    // Only the main feed gates first paint. The header-only queries (video
-    // news, partner books, trending) stream into their sections when ready.
     // A paused request (offline) never resolves, so it does not earn a
     // skeleton — the empty list at least lets the reader pull to refresh.
     if (isPending && fetchStatus === "fetching") {
@@ -608,7 +556,7 @@ const Latest = memo(
         ListFooterComponent={FooterItem}
         ListHeaderComponent={
           <MemoizedListHeader
-            news={trendingNews.data ?? EMPTY_DOCS}
+            news={news?.pages[0]?.trending ?? NO_STORIES}
             /**
              * Always empty: Special Coverage is video news, and video is
              * switched off server-side — the News collection offers only
@@ -619,7 +567,7 @@ const Latest = memo(
              * when empty. Switch video back on in the News collection and
              * restore that hook to bring the section back.
              */
-            specialCoverage={EMPTY_DOCS}
+            specialCoverage={NO_STORIES}
             trendingVisibility={trendingVisibility}
           />
         }
