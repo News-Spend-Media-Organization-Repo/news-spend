@@ -1,5 +1,4 @@
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { format } from "date-fns/format";
 import { Suspense } from "react";
 import { View } from "react-native";
 
@@ -7,11 +6,7 @@ import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorEr
 import NewsHome from "#/screens/tabs/home/NewsHome";
 import NotificationsInbox from "#/screens/tabs/home/notifications/NotificationsInbox";
 import SearchScreen from "#/screens/tabs/home/search/SearchScreen";
-import {
-  HeaderTitle,
-  nativeHeaderOptions,
-  tabRootHeaderOptions,
-} from "./native-header";
+import { nativeHeaderOptions, tabRootHeaderOptions } from "./native-header";
 
 export default createNativeStackNavigator({
   layout: ({ children }) => (
@@ -29,12 +24,6 @@ export default createNativeStackNavigator({
       options: {
         ...tabRootHeaderOptions(),
         title: "News Spend Media",
-        headerTitle: ({ children }) => (
-          <HeaderTitle
-            subtitle={format(new Date(), "EEEE, d MMMM")}
-            title={children}
-          />
-        ),
         animation: "slide_from_right",
         // The header is always navy, so the bar is always light. Leaving it to
         // `auto` made it follow whichever `Screen` last mounted — dark icons on

@@ -8,6 +8,7 @@ import { getCtaLabel } from "#/utils/index";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
+import { AD_BUTTON, AdHeading } from "./adParts";
 
 function NewsItemAds({
   item,
@@ -62,42 +63,35 @@ function NewsItemAds({
   );
 
   return (
-    <Pressable className="gap-2.5" onPress={onPress}>
-      <View className="flex-row gap-4">
-        <SizedImage
-          className="size-25 rounded-[10px]"
-          contentFit="cover"
-          fallbackSource={fallbackUrl}
-          placeholder={{
-            blurhash,
-          }}
-          placeholderContentFit="cover"
-          recyclingKey={item.id}
-          source={url}
-        />
-        <View className="flex-1 justify-center gap-4">
-          <View className="flex-row justify-between gap-2">
-            <Text
-              className="flex-1 font-bold text-p-500"
-              ellipsizeMode="tail"
-              numberOfLines={2}
-            >
-              {partnerContent.title}
-            </Text>
-            <Text className="shrink-0 self-start rounded-sm border border-gray-50 px-1 text-s-300">
-              Ad
-            </Text>
-          </View>
-          <Text ellipsizeMode="tail" numberOfLines={2}>
-            {partnerContent.condition || ""}
+    <Pressable
+      accessibilityRole="button"
+      className="flex-row gap-3.5"
+      onPress={onPress}
+    >
+      <SizedImage
+        className="size-26 rounded-xl"
+        contentFit="cover"
+        fallbackSource={fallbackUrl}
+        placeholder={{
+          blurhash,
+        }}
+        placeholderContentFit="cover"
+        recyclingKey={item.id}
+        source={url}
+      />
+      <View className="flex-1 gap-1">
+        <AdHeading advertiser={partnerName} />
+        <Text className="font-semibold text-[15px]/[20px]" numberOfLines={2}>
+          {partnerContent.title}
+        </Text>
+        {partnerContent.condition ? (
+          <Text className="text-[#5C5C66]" numberOfLines={3}>
+            {partnerContent.condition}
           </Text>
-          <View className="flex-row items-center justify-between">
-            <Text className="text-p-500">{partnerName}</Text>
-            <Text className="rounded-full bg-s-300 px-2 py-1 text-white text-xs">
-              {ctaLabel}
-            </Text>
-          </View>
-        </View>
+        ) : null}
+        <Text className={`${AD_BUTTON} mt-1 self-end`} numberOfLines={1}>
+          {ctaLabel}
+        </Text>
       </View>
     </Pressable>
   );

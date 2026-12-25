@@ -5,7 +5,6 @@ import { withCache } from "../../lib/cache";
 import { shapeForPlacements } from "../../lib/shapeForPlacements";
 import { type AdItem, buildGoogleAd, buildInHouseAd } from "./content-builders";
 import { fetchPartnerContent } from "./content-fetchers";
-import { createRandom, hashSeed } from "./seeded-random";
 
 export type AdConfig = {
   inHouseAdProbability: number;
@@ -50,8 +49,7 @@ function weightOf(item: PartnerContent): number {
  * Ad Manager class for handling ad decisioning logic.
  *
  * Pre-fetches a pool of partner content during initialization so that
- * subsequent pickAd() and getPartnerContent() calls are synchronous
- * and avoid N+1 database queries.
+ * subsequent pickAd() calls are synchronous and avoid N+1 database queries.
  */
 export class AdManager {
   private readonly config: AdConfig;
@@ -93,8 +91,8 @@ export class AdManager {
       // pool decides nothing. (The previous `sort(() => Math.random() - 0.5)`
       // was not a uniform shuffle either.)
       // The feed is an ad surface: shape once so neither `points` nor the
-      // stored task `condition` reaches reward tasks, related-news tasks or
-      // in-house ads. Shaping after the cache keeps the cached docs raw.
+      // stored task `condition` reaches in-house ads. Shaping after the cache
+      // keeps the cached docs raw.
       this.pool = docs.map((doc) => shapeForPlacements(doc, placements));
       this.resetDraw();
     } catch {
@@ -123,59 +121,6 @@ export class AdManager {
     } catch {
       return buildGoogleAd(this.config.googleAdSlot);
     }
-  }
-
-  /**
-   * Gets a partner content item from the pre-fetched pool.
-   * Used by FeedComposer for reward tasks and related news sections.
-   * Returns undefined if pool is exhausted.
-   */
-  getPartnerContent(): PartnerContent | undefined {
-    return this.nextFromPool();
-  }
-
-  /**
-   * Picks partner content deterministically from a seed.
-   *
-   * The related-news block embeds a reward task, and that task has to be the
-   * same one every time the feed recomposes — otherwise one slot inside an
-   * otherwise-stable block keeps rotating, which is exactly the churn the
-   * seeding is meant to stop.
-   *
-   * Two deliberate differences from `getPartnerContent`:
-   *
-   * - It ignores the without-replacement draw state. `drawn` depends on how
-   *   many unseeded `pickAd` draws happened earlier in this compose, so a
-   *   seeded roll over the surviving candidates would still land somewhere
-   *   different each time. Share of voice still decides the pick, just over
-   *   the full eligible set. The cost is that this one slot can repeat an
-   *   item already used inline on the same page.
-   * - Candidates are ordered by id rather than pool order, so the pick
-   *   survives the pool being refetched (it is cached for only 5 minutes) in
-   *   a different order.
-   */
-  getSeededPartnerContent(seed: string): PartnerContent | undefined {
-    const candidates = this.eligible
-      .map((index) => this.pool[index] as PartnerContent)
-      .filter((item): item is PartnerContent => Boolean(item))
-      .sort((a, b) => a.id.localeCompare(b.id));
-
-    let total = 0;
-    for (const candidate of candidates) {
-      total += weightOf(candidate);
-    }
-    if (total <= 0) {
-      return;
-    }
-
-    let roll = createRandom(hashSeed(`${seed}:task`))() * total;
-    for (const candidate of candidates) {
-      roll -= weightOf(candidate);
-      if (roll <= 0) {
-        return candidate;
-      }
-    }
-    return candidates.at(-1);
   }
 
   /**

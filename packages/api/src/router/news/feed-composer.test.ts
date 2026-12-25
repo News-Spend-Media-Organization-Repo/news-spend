@@ -15,48 +15,77 @@ const CONFIG: AdConfig = {
 
 const article = (id: string) => ({ id, title: id }) as never;
 
+const promo = (id: string) => ({ id, type: "promo-media" }) as never;
+
+/** The default rules, with every promo slot filled rather than 70% of them. */
+const makeComposer = async () => {
+  const payload = createFakePayload({
+    collections: {
+      "partner-content": [
+        { id: "p1", title: "P1", status: "active", placements: [PLACEMENT] },
+      ],
+    },
+  });
+  return new FeedComposer({
+    adManager: await createAdManager(payload as never, CONFIG),
+    config: {
+      rules: DEFAULT_FEED_CONFIG.rules.map((rule) => ({
+        ...rule,
+        probability: 1,
+      })),
+    },
+  });
+};
+
+type Row = {
+  _type?: string;
+  payload?: { id: string };
+  data?: { id: string }[];
+};
+
 describe("FeedComposer", () => {
-  it("never emits a rewardTask row at the top level, but related news may carry the tagged card", async () => {
-    const payload = createFakePayload({
-      collections: {
-        "partner-content": [
-          {
-            id: "p1",
-            title: "P1",
-            status: "active",
-            placements: [PLACEMENT],
-          },
-        ],
-      },
-    });
-    const adManager = await createAdManager(payload as never, CONFIG);
-    const composer = new FeedComposer({
-      adManager,
-      config: DEFAULT_FEED_CONFIG,
+  it("ends with the related stories, in the order given and with no ad among them", async () => {
+    const composer = await makeComposer();
+    const feed = composer.composeFeed({
+      mainNews: Array.from({ length: 12 }, (_, i) => article(`n${i}`)),
+      relatedNews: [article("r2"), article("r0"), article("r1")],
+      promotionMedia: [],
+      relatedSeed: "seed",
     });
 
-    const mainNews = Array.from({ length: 40 }, (_, i) => article(`n${i}`));
-    const relatedNews = Array.from({ length: 4 }, (_, i) => article(`r${i}`));
+    const last = feed.at(-1) as Row;
+    expect(last._type).toBe("relatedNews");
+    expect(last.data?.map((story) => story.id)).toEqual(["r2", "r0", "r1"]);
+  });
 
-    let sawTaggedCard = false;
-    for (let run = 0; run < 25; run++) {
+  it("leaves the related row out when there is nothing to put in it", async () => {
+    const composer = await makeComposer();
+    const feed = composer.composeFeed({
+      mainNews: [article("n0")],
+      relatedNews: [],
+      promotionMedia: [],
+    });
+
+    expect((feed as Row[]).some((row) => row._type === "relatedNews")).toBe(
+      false
+    );
+  });
+
+  it("never places the same promo twice on a page", async () => {
+    const composer = await makeComposer();
+    const mainNews = Array.from({ length: 21 }, (_, i) => article(`n${i}`));
+    const promosIn = (promotionMedia: never[]) => {
       const feed = composer.composeFeed({
         mainNews,
-        relatedNews,
-        promotionMedia: [],
-        relatedSeed: `seed-${run}`,
-      });
+        relatedNews: [],
+        promotionMedia,
+      }) as Row[];
+      return feed.flatMap((row) =>
+        row._type === "promotionMedia" ? [row.payload?.id] : []
+      );
+    };
 
-      for (const item of feed) {
-        const row = item as { type?: string; _type?: string };
-        expect(row.type).not.toBe("rewardTask");
-        expect(row._type).not.toBe("rewardTask");
-        if (row._type === "relatedNews") {
-          const data = (item as { data: { _type?: string }[] }).data;
-          sawTaggedCard ||= data.some((d) => d._type === "rewardTask");
-        }
-      }
-    }
-    expect(sawTaggedCard).toBe(true);
+    expect(promosIn([promo("a")])).toEqual(["a"]);
+    expect(promosIn([promo("a"), promo("b")]).sort()).toEqual(["a", "b"]);
   });
 });

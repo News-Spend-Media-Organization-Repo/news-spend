@@ -10,7 +10,9 @@ import {
 import { getCachedAd, isCachedAdStale } from "#/utils/ad-cache";
 import { ensureNativeAdLoaded } from "#/utils/ad-loader";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
+import { Image } from "../heroui/image";
 import { Text } from "../heroui/text";
+import { AD_BUTTON, AdBadge } from "./adParts";
 import {
   AD_SLOT_HEIGHT,
   AdPlaceholder,
@@ -25,6 +27,13 @@ export type NewsItemGoogleAdProp = {
   tab?: string;
   fromFallback?: boolean;
 };
+
+/**
+ * Google allows an image to lose a tenth of its width to cropping, no more, so
+ * only one close to square fills the frame. The rest are shown whole.
+ */
+const isSquare = (ad: NativeAd) =>
+  Math.abs((ad.mediaContent?.aspectRatio ?? 1) - 1) <= 0.1;
 
 const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
   /**
@@ -115,7 +124,7 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
     >
       <View style={{ padding: ASSET_INSET }} testID="native-ad-inset">
         <View
-          className="flex-row gap-4"
+          className="flex-row gap-3.5"
           onLayout={(e) => {
             const height = Math.ceil(e.nativeEvent.layout.height);
             setContent((prev) =>
@@ -138,46 +147,65 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
           shown" (AdMob console: ~80-90% match rate, ~35-40% show rate).
         */}
           <NativeMediaView
-            resizeMode="cover"
-            style={{ borderRadius: 10, height: MEDIA_SIZE, width: MEDIA_SIZE }}
+            resizeMode={isSquare(nativeAd) ? "cover" : "contain"}
+            style={{
+              backgroundColor: "#F3F6F8",
+              borderRadius: 12,
+              height: MEDIA_SIZE,
+              width: MEDIA_SIZE,
+            }}
           />
 
-          <View className="flex-1 justify-center gap-4">
-            <View className="flex-row justify-between gap-2">
-              <NativeAsset assetType={NativeAssetType.HEADLINE}>
-                <Text
-                  className="flex-1 font-bold text-p-500"
-                  ellipsizeMode="tail"
-                  numberOfLines={2}
-                >
-                  {nativeAd.headline}
-                </Text>
-              </NativeAsset>
-              <Text className="shrink-0 self-start rounded-sm border border-gray-50 px-1 text-s-300 text-xs">
-                AD
-              </Text>
+          <View className="flex-1 gap-1">
+            <View className="flex-row items-center gap-2">
+              <AdBadge />
+              {nativeAd.icon?.url ? (
+                <NativeAsset assetType={NativeAssetType.ICON}>
+                  <Image
+                    contentFit="contain"
+                    source={{ uri: nativeAd.icon.url }}
+                    style={{ borderRadius: 4, height: 20, width: 20 }}
+                  />
+                </NativeAsset>
+              ) : null}
+              {nativeAd.advertiser ? (
+                <NativeAsset assetType={NativeAssetType.ADVERTISER}>
+                  <Text
+                    className="shrink text-[#5C5C66] text-[13px]"
+                    numberOfLines={1}
+                  >
+                    {nativeAd.advertiser}
+                  </Text>
+                </NativeAsset>
+              ) : nativeAd.store ? (
+                <NativeAsset assetType={NativeAssetType.STORE}>
+                  <Text
+                    className="shrink text-[#5C5C66] text-[13px]"
+                    numberOfLines={1}
+                  >
+                    {nativeAd.store}
+                  </Text>
+                </NativeAsset>
+              ) : null}
             </View>
 
-            <NativeAsset assetType={NativeAssetType.BODY}>
-              <Text ellipsizeMode="tail" numberOfLines={2}>
-                {nativeAd.body}
+            <NativeAsset assetType={NativeAssetType.HEADLINE}>
+              <Text className="font-semibold text-[15px]/[20px]">
+                {nativeAd.headline}
               </Text>
             </NativeAsset>
 
-            <View className="flex-row items-center justify-between">
-              {nativeAd.store ? (
-                <NativeAsset assetType={NativeAssetType.STORE}>
-                  <Text className="text-p-500">{nativeAd.store}</Text>
-                </NativeAsset>
-              ) : (
-                <View />
-              )}
-              <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-                <Text className="rounded-full bg-s-300 px-2 py-1 text-white text-xs">
-                  {nativeAd.callToAction}
-                </Text>
-              </NativeAsset>
-            </View>
+            {/* Google does not allow its text to be cut before 90 characters,
+                and sends no more than that, so it is never cut. */}
+            <NativeAsset assetType={NativeAssetType.BODY}>
+              <Text className="text-[#5C5C66]">{nativeAd.body}</Text>
+            </NativeAsset>
+
+            <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
+              <Text className={`${AD_BUTTON} mt-1 self-end`} numberOfLines={1}>
+                {nativeAd.callToAction}
+              </Text>
+            </NativeAsset>
           </View>
         </View>
       </View>

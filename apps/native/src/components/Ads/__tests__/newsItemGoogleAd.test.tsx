@@ -21,6 +21,7 @@ jest.mock("react-native-google-mobile-ads", () => ({
     createForAdRequest: (...args: unknown[]) => mockCreateForAdRequest(...args),
   },
   NativeAdChoicesPlacement: { BOTTOM_LEFT: 3, BOTTOM_RIGHT: 1 },
+  NativeMediaAspectRatio: { SQUARE: 4 },
   NativeAdView: ({
     children,
     onLayout,
@@ -47,6 +48,7 @@ jest.mock("react-native-google-mobile-ads", () => ({
     return <View testID="native-media-view" {...props} />;
   },
   NativeAssetType: {
+    ADVERTISER: "advertiser",
     ICON: "icon",
     HEADLINE: "headline",
     BODY: "body",

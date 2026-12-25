@@ -30,7 +30,7 @@ describe("relatedArticlesSeenOnArrival", () => {
     ]);
   });
 
-  it("skips reward tasks and partner content, keeping the other cards' positions", () => {
+  it("skips an ad left in the row by an older feed, keeping the other positions", () => {
     const data = [{ id: "task", type: undefined }, article("b"), article("c")];
 
     expect(relatedArticlesSeenOnArrival(data, 390)).toEqual([

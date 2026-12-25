@@ -2,184 +2,106 @@ import {
   LegendList,
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
-import type { News, PartnerContent } from "@news-spend-media/payload/types";
-import { useNavigation } from "@react-navigation/native";
-import { Chip } from "heroui-native/chip";
-import { memo, useCallback } from "react";
+import type { News } from "@news-spend-media/payload/types";
+import { memo, useCallback, useMemo } from "react";
 import {
   Pressable,
   type ScrollViewProps,
   useWindowDimensions,
-  View,
 } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
-import { RELATED_ITEM_WIDTH_RATIO } from "#/hooks/news/relatedImpressions";
-import { isAdReady, shouldShowNewsClickAd } from "#/state/adManager";
-import { appOpenAdSheetState } from "#/state/appOpenAdState";
+import {
+  RELATED_ITEM_GAP,
+  RELATED_ITEM_WIDTH_RATIO,
+} from "#/hooks/news/relatedImpressions";
 import { getImageData } from "#/utils/getImageData";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
-import { RelatedItemTask } from "./RelatedItemTask";
+import { StoryFoot, storyLabel } from "./StoryFoot";
+import { useOpenStory } from "./useOpenStory";
 
-type RelatedNewsData = (
-  | News
-  | PartnerContent
-  | (PartnerContent & { _type: string })
-)[];
+const TITLE_LINES = 4;
+const TITLE_LINE_HEIGHT = 20;
 
 const CustomScrollView = (props: ScrollViewProps) => <ScrollView {...props} />;
 
-function isNews(item: unknown): item is News {
-  return typeof item === "object" && item !== null && "type" in item;
-}
+const RelatedItem = memo(({ item }: { item: News }) => {
+  const { width, fontScale } = useWindowDimensions();
+  const { url, fallbackUrl, blurhash } = getImageData(item.image, "mobile");
+  const openStory = useOpenStory();
 
-function isRewardTask(
-  item: unknown
-): item is PartnerContent & { _type: string } {
   return (
-    typeof item === "object" &&
-    item !== null &&
-    "_type" in item &&
-    (item as PartnerContent & { _type: string })._type === "rewardTask"
-  );
-}
-
-const RelatedImage = memo(
-  ({ item, width }: { item: News | PartnerContent; width: number }) => {
-    const mediaSource = isNews(item) ? item.image : item.media;
-    const { url, fallbackUrl, blurhash } = getImageData(mediaSource, "mobile");
-    return (
+    <Pressable
+      accessibilityLabel={storyLabel(item)}
+      accessibilityRole="button"
+      className="gap-2"
+      onPress={() => openStory(item)}
+      style={{ width: width * RELATED_ITEM_WIDTH_RATIO }}
+    >
       <SizedImage
-        className="w-full rounded-[5px]"
+        className="w-full rounded-xl"
         contentFit="cover"
         fallbackSource={fallbackUrl}
-        placeholder={{
-          blurhash,
-        }}
+        placeholder={{ blurhash }}
         placeholderContentFit="cover"
         recyclingKey={item.id}
         source={url}
-        style={{
-          height: width * 0.35,
-        }}
+        style={{ height: width * 0.32 }}
       />
-    );
-  }
-);
-
-const PointsButton = memo(({ points }: { points: number }) => (
-  <Chip className="bg-s-300" size="sm">
-    {points} points
-  </Chip>
-));
-
-const RelatedItem = memo(
-  ({
-    item,
-    width,
-    onPress,
-  }: {
-    item: News | PartnerContent;
-    width: number;
-    onPress: () => void;
-  }) => {
-    const isNewsItem = isNews(item);
-    let title = item.title;
-    if (isNewsItem && item.type !== "article" && item.type !== "video") {
-      title = (item as News & { task?: string }).task ?? item.title;
-    }
-    const points = isNewsItem ? (item.points ?? 0) : 0;
-
-    return (
-      <Pressable
-        className="mr-2.5 gap-2"
-        onPress={onPress}
-        style={{ width: width * RELATED_ITEM_WIDTH_RATIO }}
+      <Text
+        accessible={false}
+        className="font-semibold text-[15px]/[20px]"
+        numberOfLines={TITLE_LINES}
+        // The same height for every title keeps the points in one line across.
+        style={{ minHeight: TITLE_LINES * TITLE_LINE_HEIGHT * fontScale }}
       >
-        <View className="items-center justify-center">
-          <RelatedImage item={item} width={width} />
-        </View>
-        <View className="gap-2">
-          <Text ellipsizeMode="tail" numberOfLines={3}>
-            {title}
-          </Text>
-          {isNewsItem && points > 0 && (
-            <View className="flex-row items-center justify-between">
-              <PointsButton points={points} />
-            </View>
-          )}
-        </View>
-      </Pressable>
-    );
-  }
-);
+        {item.title}
+      </Text>
+      <StoryFoot showTime={false} story={item} />
+    </Pressable>
+  );
+});
 
-function RelatedNews({ news }: { news: RelatedNewsData | undefined }) {
-  const { width } = useWindowDimensions();
-  const navigation = useNavigation();
+const keyExtractor = (item: News) => item.id;
 
-  const handlePress = useCallback(
-    (item: News | PartnerContent) => {
-      const navigateToItem = () => {
-        if (
-          isNews(item) &&
-          (item.type === "article" || item.type === "video")
-        ) {
-          navigation.navigate("News", {
-            id: item.id,
-            slug: item.slug,
-          });
-        }
-      };
-
-      if (
-        shouldShowNewsClickAd() &&
-        (isAdReady("news-click-ads") || appOpenAdSheetState.nativeAdReady)
-      ) {
-        appOpenAdSheetState.open("news-click-ads", navigateToItem);
-      } else {
-        navigateToItem();
-      }
-    },
-    [navigation]
+function RelatedNews({ news }: { news: News[] | undefined }) {
+  // A feed saved by an older version can still hold an ad in this row.
+  const stories = useMemo(
+    () => news?.filter((item) => item.type === "article") ?? [],
+    [news]
   );
 
-  const renderNewsItem = useCallback(
-    ({ item }: LegendListRenderItemProps<RelatedNewsData[number]>) =>
-      isRewardTask(item) ? (
-        <RelatedItemTask item={item} />
-      ) : (
-        <RelatedItem
-          item={item}
-          onPress={() => handlePress(item)}
-          width={width}
-        />
-      ),
-    [width, handlePress]
-  );
-
-  const keyExtractor = useCallback(
-    (item: RelatedNewsData[number]) => item.id,
+  const renderItem = useCallback(
+    ({ item }: LegendListRenderItemProps<News>) => <RelatedItem item={item} />,
     []
   );
 
-  if (!news?.length) {
+  if (stories.length === 0) {
     return null;
   }
 
   return (
-    <View className="gap-3">
-      <Text>People are also reading</Text>
+    <>
+      <Text
+        accessibilityRole="header"
+        className="px-4 pt-2 pb-3 font-bold text-lg"
+      >
+        People are also reading
+      </Text>
       <LegendList
-        data={news}
+        contentContainerStyle={{
+          gap: RELATED_ITEM_GAP,
+          paddingHorizontal: 16,
+        }}
+        data={stories}
         horizontal
         keyExtractor={keyExtractor}
         recycleItems
-        renderItem={renderNewsItem}
+        renderItem={renderItem}
         renderScrollComponent={CustomScrollView}
         showsHorizontalScrollIndicator={false}
       />
-    </View>
+    </>
   );
 }
 

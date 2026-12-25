@@ -1,10 +1,10 @@
 /**
  * Width of a card in the "People are also reading" row, as a share of the
- * window, and the gap after it (`mr-2.5`). Shared so the layout and the
+ * window, and the gap after it. Shared so the layout and the
  * impression count cannot disagree about how many cards are on screen.
  */
 export const RELATED_ITEM_WIDTH_RATIO = 0.42;
-export const RELATED_ITEM_GAP = 10;
+export const RELATED_ITEM_GAP = 12;
 
 type RelatedRowItem = {
   id?: string;
@@ -31,8 +31,8 @@ export function relatedCardsVisibleOnArrival(windowWidth: number): number {
  * the reader has scrolled to it. Cards revealed by swiping sideways are not
  * counted, which under-reports rather than invents.
  *
- * Reward tasks and partner content share the row but are not articles, and the
- * server has no article to attach them to.
+ * A feed saved by an older version can still hold an ad in this row, which is
+ * not an article and is left out.
  */
 export function relatedArticlesSeenOnArrival(
   data: RelatedRowItem[] | undefined,

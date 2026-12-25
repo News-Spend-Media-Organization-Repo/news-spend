@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { News, PartnerContent } from "@news-spend-media/payload/types";
-import { createRandom, hashSeed, shuffleWith } from "./seeded-random";
+import { hashSeed } from "./seeded-random";
 
 export type RelatedNewsItem = {
   _type: "relatedNews";
   type: "relatedNews";
   id: string;
-  data: (News | PartnerContent | (PartnerContent & { _type: string }))[];
+  data: News[];
 };
 
 export type PromotionMediaItem = {
@@ -33,35 +33,11 @@ export type InHouseAdItem = {
 export type AdItem = GoogleAdItem | InHouseAdItem;
 export type FeedItem = News | RelatedNewsItem | PromotionMediaItem | AdItem;
 
-/**
- * Builds a related news section with optional reward task insertion
- */
-export function buildRelatedNews(
-  docs: News[],
-  randomTaskItem?: PartnerContent,
-  seed?: string
-): RelatedNewsItem {
-  const rng = seed ? createRandom(hashSeed(seed)) : Math.random;
-
-  let shuffledDocs: (
-    | News
-    | PartnerContent
-    | (PartnerContent & { _type: string })
-  )[] = shuffleWith(docs, rng);
-
-  if (randomTaskItem) {
-    // Insert randomTaskItem at a random position in the array
-    const insertIndex = Math.floor(rng() * (shuffledDocs.length + 1));
-    shuffledDocs = [
-      ...shuffledDocs.slice(0, insertIndex),
-      // "rewardTask" is a historical tag, kept because old and new clients both render it in the carousel.
-      { _type: "rewardTask", ...randomTaskItem },
-      ...shuffledDocs.slice(insertIndex),
-    ];
-  }
-
+/** Builds the "People are also reading" row, in the order given. */
+export function buildRelatedNews(docs: News[], seed?: string): RelatedNewsItem {
   return {
     _type: "relatedNews",
+    type: "relatedNews",
     /*
      * Derived from the seed, not a fresh UUID. The client keys feed rows by
      * this id, so a new one on every recompose made LegendList tear the row
@@ -72,7 +48,7 @@ export function buildRelatedNews(
     id: seed
       ? `related-${hashSeed(seed).toString(36)}`
       : `related-${randomUUID()}`,
-    data: shuffledDocs,
+    data: docs,
   };
 }
 

@@ -11,18 +11,21 @@ import type {
 } from "@news-spend-media/payload/types";
 import type React from "react";
 import { useCallback, useImperativeHandle, useMemo, useRef } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Pressable, useWindowDimensions, View } from "react-native";
 import Share from "react-native-share";
-import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
 import { toast } from "#/components/heroui/toast";
+import { PointsPill } from "#/components/News/StoryFoot";
 import useAddActivity from "#/hooks/point/useAddActivity";
 import { ShareNetworkIcon } from "#/lib/icons";
 import { authState } from "#/state/auth";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
+import { AdBadge } from "../adParts";
 import CarouselItem, { CustomScrollView } from "./CarouselItem";
 import type { AdCarouselProps, AdCarouselRef, CarouselItemData } from "./types";
+
+const EDGE = 16;
 
 const AdCarousel: React.FC<
   AdCarouselProps & { listRef?: React.Ref<AdCarouselRef> }
@@ -82,6 +85,10 @@ const AdCarousel: React.FC<
     []
   );
 
+  // On its own it fills the row; with others after it, the next one shows.
+  const mainWidth =
+    (item.items?.length ?? 0) > 1 ? width * 0.85 : width - EDGE * 2;
+
   const renderItem = useCallback(
     ({
       index,
@@ -91,10 +98,10 @@ const AdCarousel: React.FC<
         adCarouselRef={adCarouselRef}
         index={index}
         item={listItem}
-        width={width}
+        mainWidth={mainWidth}
       />
     ),
-    [width]
+    [mainWidth]
   );
 
   const onShare = useCallback(async () => {
@@ -146,9 +153,12 @@ const AdCarousel: React.FC<
   const memoizedData = useMemo(() => item.items ?? undefined, [item.items]);
 
   return (
-    <View>
+    <View className="gap-2">
+      <View className="px-4">
+        <AdBadge />
+      </View>
       <LegendList
-        contentContainerStyle={{ gap: 12 }}
+        contentContainerStyle={{ gap: 12, paddingHorizontal: EDGE }}
         data={memoizedData}
         // decelerationRate="fast"
         // getItemType={(listItem) =>
@@ -171,13 +181,29 @@ const AdCarousel: React.FC<
           minimumViewTime: 100,
         }}
       />
-      <View className="flex-row items-center justify-between gap-5">
-        <Text className="flex-1 text-gray-50 text-xs" numberOfLines={2}>
-          {item.title}: {item.condition}
+      <View className="gap-2 px-4">
+        <Text className="font-semibold text-[15px]/[20px]" numberOfLines={2}>
+          {item.title}
         </Text>
-        <Button className="h-auto" onPress={onShare} variant="ghost">
-          <Icon name={ShareNetworkIcon} />
-        </Button>
+        <View className="flex-row items-center justify-between gap-3">
+          <Pressable
+            accessibilityRole="button"
+            className="min-h-9 flex-row items-center gap-2 rounded-full border border-p-500 px-4"
+            hitSlop={6}
+            onPress={onShare}
+          >
+            <Icon color="#00223d" name={ShareNetworkIcon} size={18} />
+            <Text
+              accessible={false}
+              className="font-semibold text-[13px] text-p-500"
+            >
+              {item.points ? "Share to earn" : "Share"}
+            </Text>
+          </Pressable>
+          {item.points ? (
+            <PointsPill label={`${item.points} points`} strong />
+          ) : null}
+        </View>
       </View>
     </View>
   );
