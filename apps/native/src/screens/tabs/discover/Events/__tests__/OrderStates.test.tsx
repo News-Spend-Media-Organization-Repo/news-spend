@@ -234,7 +234,6 @@ jest.mock("expo-web-browser", () => ({
   openBrowserAsync: jest.fn(),
 }));
 
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("#/components/heroui/image", () => ({ Image: () => null }));
 jest.mock("#/components/heroui/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => {

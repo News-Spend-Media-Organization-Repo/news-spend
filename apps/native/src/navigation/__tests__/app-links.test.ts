@@ -34,7 +34,10 @@ jest.mock("#/navigation/navigationUtils", () => ({ navigationRef: {} }));
 jest.mock("#/components/ErrorBoundaries/NavigatorErrorBoundary", () => ({}));
 jest.mock("#/components/heroui/icon", () => ({}));
 jest.mock("#/components/heroui/text", () => ({}));
-jest.mock("#/components/ScreenHeader", () => mockScreen());
+jest.mock("../native-header", () => ({
+  nativeHeaderOptions: { headerShown: true, native: true },
+  tabRootHeaderOptions: () => ({ headerShown: true, native: true }),
+}));
 jest.mock("#/screens/NotFound", () => mockScreen());
 jest.mock("#/screens/tabs/home/NewsHome", () => mockScreen());
 jest.mock("#/screens/tabs/home/notifications/NotificationsInbox", () => ({
@@ -188,5 +191,74 @@ describe.each([
       type: "NAVIGATE",
       payload: { name: "Order", params: { reference: "ref-1" } },
     });
+  });
+});
+
+describe("screens with the phone's own header", () => {
+  it.each([
+    ["Comment", "Comments"],
+    ["CommentReply", "Replies"],
+    ["Profile", "Profile"],
+    ["Notification", "Notification Manager"],
+    ["PlayLottery", "Giveaway"],
+    ["BoostLuck", "Boost Your Luck"],
+    ["ShopDetails", ""],
+    ["IdentityVerification", "Verify Identity"],
+    ["LuckyAppWall", "Featured Offers"],
+    ["MyGiveaways", "My Giveaways"],
+    ["EntryDetails", "Entry"],
+    ["ClaimPrize", "Claim Prize"],
+    ["PrizeDetails", "Prize"],
+    ["LotteryRules", "Giveaway Official Rules"],
+    ["Game", "Games"],
+    ["EventDetail", "Event"],
+    ["GetTickets", "Get tickets"],
+    ["Order", "Order"],
+  ])("%s uses it", (name, title) => {
+    const screens = {
+      ...require("../shared-screens").sharedScreens,
+      ...require("../event-screens").eventScreens,
+    };
+    const { options } = screens[name];
+
+    expect(
+      typeof options === "function" ? options({ route: { name } }) : options
+    ).toMatchObject({ headerShown: true, native: true, title });
+  });
+
+  it.each([
+    "InAppBrowser",
+    "SurveyWebView",
+  ])("%s uses it, except for a full-screen game", (name) => {
+    const { options } = require("../shared-screens").sharedScreens[name];
+
+    expect(options({ route: { params: {} } }).headerShown).toBe(true);
+    expect(options({ route: {} }).headerShown).toBe(true);
+    expect(options({ route: { params: { hideHeader: true } } })).toMatchObject({
+      headerShown: false,
+      gestureEnabled: false,
+    });
+  });
+
+  it.each([
+    "TermsOfUse",
+    "PrivacyPolicy",
+  ])("%s has it in the app, but not while signing up", (name) => {
+    mockCreateStaticNavigation.mockClear();
+    jest.resetModules();
+    require("../index");
+    const tree = mockCreateStaticNavigation.mock.calls[0]?.[0] as {
+      config: {
+        groups: Record<
+          "LoggedIn" | "LoggedOut",
+          { screens: Record<string, { options?: unknown }> }
+        >;
+      };
+    };
+    const { LoggedIn, LoggedOut } = tree.config.groups;
+
+    expect(LoggedIn.screens[name]?.options).toEqual(expect.any(Function));
+    expect(LoggedOut.screens[name]).toBeDefined();
+    expect(LoggedOut.screens[name]?.options).toBeUndefined();
   });
 });

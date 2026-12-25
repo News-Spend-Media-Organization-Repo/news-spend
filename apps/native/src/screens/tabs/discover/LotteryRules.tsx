@@ -1,6 +1,5 @@
 import { useNavigation } from "@react-navigation/native";
 import { ScrollView } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 
@@ -9,8 +8,6 @@ const LotteryRules = () => {
 
   return (
     <Screen className="pb-safe" statusBarStyle="light">
-      <ScreenHeader title="Giveaway Official Rules" />
-
       <ScrollView contentContainerClassName="gap-4 px-4 py-6">
         <Text>
           1. <Text className="font-semibold">Giveaway Participation.</Text>{" "}

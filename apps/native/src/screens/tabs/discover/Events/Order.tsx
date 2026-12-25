@@ -19,13 +19,13 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { contactSupport } from "#/features/tabs/settings/screens/support/faq/contactSupport";
 import { findListedOrder } from "#/hooks/discover/useTicketOrders";
+import { useHeaderTitle } from "#/hooks/useNavigationHeader";
 import { MapPinIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { openMyTicketsAction } from "#/navigation/openMyTickets";
@@ -403,10 +403,11 @@ export function OrderScreen() {
     };
   }, [pending, isFocused, appActive, refetch]);
 
+  useHeaderTitle(order?.eventName ?? "Order");
+
   if (orderQuery.isPending) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Order" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -419,7 +420,6 @@ export function OrderScreen() {
   if (!order) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Order" />
         <OrderLoadFailure
           error={orderQuery.error}
           onRetry={() => orderQuery.refetch()}
@@ -529,8 +529,6 @@ export function OrderScreen() {
 
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title={order.eventName ?? "Order"} />
-
       <ScrollView
         className="flex-1"
         contentContainerClassName="gap-4 px-4 pt-5"

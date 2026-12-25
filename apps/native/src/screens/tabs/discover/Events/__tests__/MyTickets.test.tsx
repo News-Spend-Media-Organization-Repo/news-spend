@@ -97,7 +97,6 @@ jest.mock("valtio", () => ({
   useSnapshot: (state: unknown) => state,
 }));
 jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 83 }));
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("#/components/heroui/screen", () => ({
   Screen: ({ children }: { children: React.ReactNode }) => children,
 }));

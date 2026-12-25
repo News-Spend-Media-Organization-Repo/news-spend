@@ -11,7 +11,6 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -143,7 +142,6 @@ export function GetTicketsScreen(_props: Props) {
         error={eventQuery.error}
         onRetry={() => eventQuery.refetch()}
         pending={eventQuery.isPending}
-        title="Get tickets"
       />
     );
   }
@@ -163,8 +161,6 @@ export function GetTicketsScreen(_props: Props) {
 
   return (
     <Screen screenClassName="bg-background" statusBarStyle="light">
-      <ScreenHeader title="Get tickets" />
-
       <ScrollView
         className="flex-1"
         contentContainerClassName="gap-4 pt-4"

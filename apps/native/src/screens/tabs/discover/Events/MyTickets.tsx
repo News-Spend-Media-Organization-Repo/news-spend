@@ -8,7 +8,6 @@ import {
   View,
 } from "react-native";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -230,7 +229,6 @@ export function MyTicketsScreen() {
 
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title="My tickets" />
       {signedIn ? (
         <View className="flex-row gap-2 px-4 py-3">
           {TABS.map((tab) => {

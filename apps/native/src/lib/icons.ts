@@ -30,6 +30,7 @@ export { BellIcon } from "phosphor-react-native/src/icons/Bell";
 export { BellRingingIcon } from "phosphor-react-native/src/icons/BellRinging";
 export { BookmarkSimpleIcon } from "phosphor-react-native/src/icons/BookmarkSimple";
 export { BookOpenIcon } from "phosphor-react-native/src/icons/BookOpen";
+export { BroadcastIcon } from "phosphor-react-native/src/icons/Broadcast";
 export { CakeIcon } from "phosphor-react-native/src/icons/Cake";
 export { CalendarIcon } from "phosphor-react-native/src/icons/Calendar";
 export { CaretDownIcon } from "phosphor-react-native/src/icons/CaretDown";

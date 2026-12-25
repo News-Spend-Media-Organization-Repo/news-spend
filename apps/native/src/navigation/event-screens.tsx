@@ -9,6 +9,7 @@ import { OrderScreen } from "#/screens/tabs/discover/Events/Order";
 import { useEventsEnabled } from "#/state/feature-flags";
 
 import { EVENTS_PATHS } from "./events-paths";
+import { nativeHeaderOptions } from "./native-header";
 import { TAB_PATHS } from "./tab-paths";
 
 /** A crash while buying a ticket stays on that screen, not the whole app. */
@@ -34,18 +35,14 @@ export const eventScreens = {
     linking: {
       path: `${TAB_PATHS.Discover}/events/:id`,
     },
-    options: {
-      headerShown: false,
-    },
+    options: { ...nativeHeaderOptions, title: "Event" },
   }),
   // No link path: it is only reached from the event or an unfinished order.
   GetTickets: createNativeStackScreen({
     if: useEventsEnabled,
     screen: GetTicketsScreen,
     layout,
-    options: {
-      headerShown: false,
-    },
+    options: { ...nativeHeaderOptions, title: "Get tickets" },
   }),
   Order: createNativeStackScreen({
     if: useEventsEnabled,
@@ -56,8 +53,6 @@ export const eventScreens = {
       // The form that resolved while this screen was in the Discover stack.
       alias: [`${TAB_PATHS.Discover}/${EVENTS_PATHS.order}`],
     },
-    options: {
-      headerShown: false,
-    },
+    options: { ...nativeHeaderOptions, title: "Order" },
   }),
 };

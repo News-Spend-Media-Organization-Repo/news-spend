@@ -39,7 +39,7 @@ jest.mock("#/screens/tabs/discover/Events/MyTickets", () => ({
 
 import { MoreSheet } from "#/features/tabs/more/MoreSheet";
 import { featureFlagsState, useEventsEnabled } from "#/state/feature-flags";
-import DiscoverStack, { DiscoverHeader } from "../discover-stack";
+import DiscoverStack from "../discover-stack";
 import { eventScreens } from "../event-screens";
 import { openMyTicketsAction } from "../openMyTickets";
 
@@ -83,11 +83,36 @@ describe("My tickets navigation", () => {
     expect(Object.keys(eventScreens)).toHaveLength(3);
   });
 
-  it("keeps My tickets out of the Points Mall header, which covers every tab", async () => {
-    await render(<DiscoverHeader />);
+  it("gives My tickets the phone's own header, with a white title and arrow", () => {
+    const { screens } = (
+      DiscoverStack as unknown as {
+        config: { screens: Record<string, { options?: object }> };
+      }
+    ).config;
 
-    expect(screen.getByText("Points Mall")).toBeTruthy();
-    expect(screen.queryByLabelText("My tickets")).toBeNull();
+    expect(screens.MyTickets?.options).toMatchObject({
+      headerShown: true,
+      headerTintColor: "#fff",
+      title: "My tickets",
+    });
+    expect(screens.MyTickets?.options).not.toHaveProperty("header");
+  });
+
+  it("keeps My tickets out of the Points Mall header, which covers every tab", () => {
+    const { screens } = (
+      DiscoverStack as unknown as {
+        config: { screens: Record<string, { options?: object }> };
+      }
+    ).config;
+
+    expect(screens.DiscoverHome?.options).toMatchObject({
+      headerShown: true,
+      title: "Points Mall",
+    });
+    expect(screens.DiscoverHome?.options).not.toHaveProperty("headerRight");
+    expect(screens.DiscoverHome?.options).not.toHaveProperty(
+      "unstable_headerRightItems"
+    );
   });
 
   it("adds My tickets to the More sheet and pops back to the Tab root", async () => {

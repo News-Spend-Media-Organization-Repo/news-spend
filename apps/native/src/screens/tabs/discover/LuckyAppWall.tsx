@@ -9,7 +9,6 @@ import { useCallback, useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useSnapshot } from "valtio";
 
-import { ScreenHeader } from "#/components";
 import { Image } from "#/components/heroui/image";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -140,8 +139,6 @@ function LuckyAppWall() {
 
   return (
     <Screen className="pb-safe" statusBarStyle="light">
-      <ScreenHeader title="Featured Offers" />
-
       <View className="flex-1">
         <LegendList
           data={items ?? []}

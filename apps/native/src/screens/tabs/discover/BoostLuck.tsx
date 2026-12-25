@@ -4,7 +4,6 @@ import { differenceInDays } from "date-fns/differenceInDays";
 import { differenceInHours } from "date-fns/differenceInHours";
 import { Card } from "heroui-native/card";
 import { View } from "react-native";
-import { ScreenHeader } from "#/components";
 import { PartnerAdDialog } from "#/components/discover/PartnerAdDialog";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
@@ -14,9 +13,14 @@ import { useFocusBackHandler } from "#/hooks/useBackHandler";
 import { authClient } from "#/lib/authClient";
 import { CoinsIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 
 const BoostLuck = () => {
   const navigation = useNavigation("BoostLuck");
+  useHeaderAction({
+    label: "Rules",
+    onPress: () => navigation.navigate("LotteryRules"),
+  });
   const queryClient = useQueryClient();
   const { data: session } = authClient.useSession();
   const { data } = useQuery(orpc.giveaway.progress.queryOptions());
@@ -192,18 +196,6 @@ const BoostLuck = () => {
 
   return (
     <Screen className="gap-4 pb-safe" statusBarStyle="light">
-      <ScreenHeader
-        right={
-          <Text
-            className="text-white"
-            onPress={() => navigation.navigate("LotteryRules")}
-          >
-            Rules
-          </Text>
-        }
-        title="Boost Your Luck"
-      />
-
       <View className="gap-5 px-4 pt-2">
         <View className="gap-2">
           <Text className="text-center text-xl">

@@ -89,8 +89,10 @@ const RootStackNavigator = createNativeStackNavigator({
           },
         },
         ...eventScreens,
-        ...sharedScreens,
+        // Both lists have Terms and Privacy. The later one wins: in the app they
+        // get the header, and only sign-up shows them without it.
         ...commonAuthScreens,
+        ...sharedScreens,
       },
     },
     LoggedOut: {
