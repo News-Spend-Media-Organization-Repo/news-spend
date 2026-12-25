@@ -104,8 +104,6 @@ const ROW_HEIGHTS: Record<string, number> = {
   bigStory: 330,
   books: 270,
   events: 205,
-  // The media view plus the AdChoices gutter and insets: AD_SLOT_HEIGHT.
-  gAd: 173,
   inHouse: 160,
   relatedNews: 320,
 };

@@ -19,9 +19,8 @@ import NewsItem from "../NewsItem";
 import NewsItemPlaceholder from "../NewsItemPlaceholder";
 import { buildCategoryViewabilityProps } from "./feedViewability";
 
-/** A Google ad row is taller than an article row: see MIN_AD_HEIGHT. */
-const estimateItemSize = (_index: number, item: FeedAdItem) =>
-  item?.type === "gAd" ? 173 : 133;
+/** Stories and Google ads are rows of one height. */
+const ROW_HEIGHT = 133;
 
 /** Stable empty list, so an offline feed keeps one data identity. */
 const EMPTY_NEWS: never[] = [];
@@ -180,7 +179,7 @@ const NewsCategory = ({
         paddingHorizontal: 16,
       }}
       data={flattenedNews ?? EMPTY_NEWS}
-      getEstimatedItemSize={estimateItemSize}
+      estimatedItemSize={ROW_HEIGHT}
       getItemType={(item) => item?.type ?? item?._type}
       ItemSeparatorComponent={MemoizedSeparator}
       keyExtractor={keyExtractor}

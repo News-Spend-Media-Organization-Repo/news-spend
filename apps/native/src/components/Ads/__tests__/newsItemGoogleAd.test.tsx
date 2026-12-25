@@ -20,7 +20,7 @@ jest.mock("react-native-google-mobile-ads", () => ({
   NativeAd: {
     createForAdRequest: (...args: unknown[]) => mockCreateForAdRequest(...args),
   },
-  NativeAdChoicesPlacement: { BOTTOM_LEFT: 3, BOTTOM_RIGHT: 1 },
+  NativeAdChoicesPlacement: { TOP_RIGHT: 1 },
   NativeMediaAspectRatio: { SQUARE: 4 },
   NativeAdView: ({
     children,
@@ -139,29 +139,30 @@ describe("NewsItemGoogleAds", () => {
     expect(screen.getByText("Buy this")).toBeTruthy();
   });
 
-  it("keeps the media view at Google's 120x120 floor", async () => {
+  it.each([
+    ["fills the frame with a square picture", 1, "cover"],
+    ["shows a wide picture whole", 1.91, "contain"],
+  ])("%s, the size of a story's photo", async (name, aspectRatio, mode) => {
     mockCreateForAdRequest.mockResolvedValue({
       headline: "Buy this",
       body: "Really do",
       store: "Play",
       callToAction: "Install",
       icon: null,
+      mediaContent: { aspectRatio, hasVideoContent: false },
       destroy: mockDestroy,
     });
 
-    mockCurrentItem = { id: "ad-size" };
+    mockCurrentItem = { id: `ad-${name}` };
     await render(
       <NewsItemGoogleAds index={0} item={mockCurrentItem} tab="test" />
     );
     await flush();
 
-    // The floor was originally what let video serve; video ads are now refused
-    // outright (see ad-loader), so it no longer buys that. It is kept because it
-    // is also what sizes the thumbnail within the row — shrinking it would
-    // change the row's layout, which is not what this change set out to do.
-    const media = screen.getByTestId("native-media-view").props.style;
-    expect(media.width).toBeGreaterThan(120);
-    expect(media.height).toBeGreaterThan(120);
+    const media = screen.getByTestId("native-media-view").props;
+    expect(media.resizeMode).toBe(mode);
+    expect(media.style.width).toBe(104);
+    expect(media.style.height).toBe(104);
   });
 
   it("keeps the assets strictly inside the ad view, not flush with its edges", async () => {
@@ -188,30 +189,6 @@ describe("NewsItemGoogleAds", () => {
     expect(adView.padding).toBeUndefined();
     const inset = screen.getByTestId("native-ad-inset").props.style;
     expect(inset.padding).toBeGreaterThanOrEqual(1);
-  });
-
-  it("reserves room under the thumbnail for the AdChoices icon", async () => {
-    mockCreateForAdRequest.mockResolvedValue({
-      headline: "Buy this",
-      body: "Really do",
-      store: "Play",
-      callToAction: "Install",
-      icon: null,
-      destroy: mockDestroy,
-    });
-
-    mockCurrentItem = { id: "ad-gutter" };
-    await render(
-      <NewsItemGoogleAds index={0} item={mockCurrentItem} tab="test" />
-    );
-    await flush();
-
-    // AdChoices is pinned bottom-left of the ad view; with a short text
-    // column the row would otherwise end at the thumbnail and the icon would
-    // sit on the creative.
-    const media = screen.getByTestId("native-media-view").props.style;
-    const adView = screen.getByTestId("native-ad-view").props.style;
-    expect(adView.minHeight - media.height).toBeGreaterThanOrEqual(20);
   });
 
   it("hands the slot to a partner ad instead of stranding an empty placeholder", async () => {
@@ -367,9 +344,7 @@ describe("NewsItemGoogleAds", () => {
     expect(screen.getByText("Compact ad")).toBeTruthy();
     // The previous slot's size is dropped, so the new ad is not left floating
     // in blank space below its content.
-    expect(screen.getByTestId("native-ad-view").props.style.minHeight).toBe(
-      144 // MEDIA_SIZE 122 + AdChoices gutter 20 + 2 inset
-    );
+    expect(screen.getByTestId("native-ad-view").props.style.minHeight).toBe(2);
   });
   it("asks again instead of showing an ad another slot in the tab already shows", async () => {
     const adWith = (headline: string) => ({
