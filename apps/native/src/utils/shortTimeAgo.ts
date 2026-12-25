@@ -6,8 +6,8 @@ const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 const YEAR = 365 * DAY;
 
-/** "now", "5m ago", "3h ago", "2d ago", "3w ago" or "1y ago". */
-export function shortTimeAgo(
+/** "now", "5m", "3h", "2d", "3w" or "1y". */
+export function shortAge(
   value: string | Date | null | undefined,
   now = Date.now()
 ): string {
@@ -25,8 +25,17 @@ export function shortTimeAgo(
     [HOUR, "h"],
   ] as const) {
     if (elapsed >= size) {
-      return `${Math.floor(elapsed / size)}${unit} ago`;
+      return `${Math.floor(elapsed / size)}${unit}`;
     }
   }
-  return `${Math.floor(elapsed / MINUTE)}m ago`;
+  return `${Math.floor(elapsed / MINUTE)}m`;
+}
+
+/** The same in words: "now", "5m ago", "3h ago" or "2d ago". */
+export function shortTimeAgo(
+  value: string | Date | null | undefined,
+  now = Date.now()
+): string {
+  const age = shortAge(value, now);
+  return age && age !== "now" ? `${age} ago` : age;
 }

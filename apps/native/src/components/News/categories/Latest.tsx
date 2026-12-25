@@ -42,6 +42,7 @@ import BigStory from "../BigStory";
 import BooksSection from "../BooksSection";
 import { BOOKS_PLACEMENT, booksSeenOnArrival } from "../booksRow";
 import EventsSection from "../EventsSection";
+import { FeedMessage } from "../FeedMessage";
 import HomeListHeader from "../HomeListHeader";
 import HomeListSkeleton from "../HomeListSkeleton";
 import NewsItem from "../NewsItem";
@@ -104,8 +105,9 @@ const ROW_HEIGHTS: Record<string, number> = {
   bigStory: 330,
   books: 270,
   events: 205,
+  gAd: 153,
   inHouse: 160,
-  relatedNews: 320,
+  relatedNews: 345,
 };
 
 const rowType = (item: FeedItem): string | undefined => {
@@ -186,6 +188,7 @@ const Latest = memo(
       fetchNextPage,
       fetchStatus,
       hasNextPage,
+      isError,
       isFetching,
       isPending,
       refetch,
@@ -526,7 +529,7 @@ const Latest = memo(
     useMarkInteractive(!isPending);
 
     // A paused request (offline) never resolves, so it does not earn a
-    // skeleton — the empty list at least lets the reader pull to refresh.
+    // skeleton. The list says why it is empty, and can be pulled to refresh.
     if (isPending && fetchStatus === "fetching") {
       return <HomeListSkeleton />;
     }
@@ -542,23 +545,27 @@ const Latest = memo(
         getEstimatedItemSize={getEstimatedItemSize}
         getItemType={getItemType}
         keyExtractor={keyExtractor}
+        ListEmptyComponent={<FeedMessage isError={isError} onRetry={refetch} />}
         ListFooterComponent={FooterItem}
         ListHeaderComponent={
-          <MemoizedListHeader
-            news={news?.pages[0]?.trending ?? NO_STORIES}
-            /**
-             * Always empty: Special Coverage is video news, and video is
-             * switched off server-side — the News collection offers only
-             * "article" and its beforeValidate hook refuses anything else, so
-             * the `useAllNews({ type: "video" })` that used to feed this could
-             * only ever return zero rows. It was an infinite query firing on
-             * every mount of the home feed for a section that renders `null`
-             * when empty. Switch video back on in the News collection and
-             * restore that hook to bring the section back.
-             */
-            specialCoverage={NO_STORIES}
-            trendingVisibility={trendingVisibility}
-          />
+          // With nothing loaded, the headings would stand over empty space.
+          news ? (
+            <MemoizedListHeader
+              news={news.pages[0]?.trending ?? NO_STORIES}
+              /**
+               * Always empty: Special Coverage is video news, and video is
+               * switched off server-side — the News collection offers only
+               * "article" and its beforeValidate hook refuses anything else, so
+               * the `useAllNews({ type: "video" })` that used to feed this could
+               * only ever return zero rows. It was an infinite query firing on
+               * every mount of the home feed for a section that renders `null`
+               * when empty. Switch video back on in the News collection and
+               * restore that hook to bring the section back.
+               */
+              specialCoverage={NO_STORIES}
+              trendingVisibility={trendingVisibility}
+            />
+          ) : null
         }
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}

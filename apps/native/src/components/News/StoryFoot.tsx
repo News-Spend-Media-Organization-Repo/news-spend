@@ -1,7 +1,7 @@
 import type { News } from "@news-spend-media/payload/types";
 import { cn } from "heroui-native/utils";
-import { View } from "react-native";
-import { shortTimeAgo } from "#/utils/shortTimeAgo";
+import { useWindowDimensions, View } from "react-native";
+import { shortAge, shortTimeAgo } from "#/utils/shortTimeAgo";
 import { Text } from "../heroui/text";
 
 type Story = Pick<News, "category" | "createdAt" | "points" | "publishedAt">;
@@ -45,50 +45,80 @@ export function PointsPill({
   );
 }
 
-/** Category and age on the left, points on the right. */
+/** One line of the foot, at the usual text size. */
+const LINE = 24;
+
+/**
+ * Category and age on the left, points on the right.
+ *
+ * The category is never cut short. When a line cannot hold everything, the age
+ * gives way: it wraps to a second line, which is out of sight.
+ */
 export function StoryFoot({
   story,
   onNavy = false,
   showCategory = true,
-  showTime = true,
 }: {
   story: Story;
   onNavy?: boolean;
   showCategory?: boolean;
-  showTime?: boolean;
 }) {
+  const { fontScale } = useWindowDimensions();
+  // As tall with points as without, so rows side by side stay level.
+  const height = Math.ceil(LINE * Math.max(1, fontScale));
   const category = showCategory ? categoryOf(story) : undefined;
   return (
-    // As tall with points as without, so rows side by side stay level.
-    <View className="min-h-6 flex-row items-center gap-2">
-      {category ? (
-        <Text
-          accessible={false}
-          className={cn(
-            "shrink font-semibold text-[13px]",
-            onNavy ? "text-white/80" : "text-p-500"
-          )}
-          numberOfLines={1}
-        >
-          {category}
-        </Text>
-      ) : null}
-      {showTime ? (
-        <Text
-          accessible={false}
-          className={cn(
-            "shrink-0 text-[13px]",
-            onNavy ? "text-white/80" : "text-[#5C5C66]"
-          )}
-          numberOfLines={1}
-        >
-          {shortTimeAgo(publishedOn(story))}
-        </Text>
-      ) : null}
-      <View className="flex-1" />
+    <View className="flex-row items-center gap-2">
+      <View
+        className="flex-1 flex-row flex-wrap gap-x-2 overflow-hidden"
+        style={{ height }}
+      >
+        {category ? (
+          <View className="max-w-full justify-center" style={{ height }}>
+            <Text
+              accessible={false}
+              className={cn(
+                "font-semibold text-[13px]",
+                onNavy ? "text-white/80" : "text-p-500"
+              )}
+              numberOfLines={1}
+            >
+              {category}
+            </Text>
+          </View>
+        ) : null}
+        <View className="justify-center" style={{ height }}>
+          <Text
+            accessible={false}
+            className={cn(
+              "text-[13px]",
+              onNavy ? "text-white/80" : "text-[#5C5C66]"
+            )}
+            numberOfLines={1}
+          >
+            {shortAge(publishedOn(story))}
+          </Text>
+        </View>
+      </View>
       {story.points ? (
         <PointsPill label={`${story.points} points`} strong={onNavy} />
       ) : null}
+    </View>
+  );
+}
+
+/** For a card too narrow for one line: the category, with points under it. */
+export function NarrowStoryFoot({ story }: { story: Story }) {
+  return (
+    <View className="items-start gap-1">
+      <Text
+        accessible={false}
+        className="font-semibold text-[13px] text-p-500"
+        numberOfLines={1}
+      >
+        {categoryOf(story)}
+      </Text>
+      {story.points ? <PointsPill label={`${story.points} points`} /> : null}
     </View>
   );
 }

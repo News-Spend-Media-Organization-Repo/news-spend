@@ -28,43 +28,44 @@ export type NewsItemGoogleAdProp = {
   fromFallback?: boolean;
 };
 
-/**
- * Google allows a picture to lose a tenth of its width to cropping, no more,
- * so only one close to square may fill a square frame.
- */
-const isSquare = (ad: NativeAd) =>
-  Math.abs((ad.mediaContent?.aspectRatio || 1) - 1) <= 0.1;
+/** A picture wider than this would leave no room beside it for the badge. */
+const WIDEST = 2;
 
 /**
- * What stands where a story has its photo.
+ * How an ad's picture is laid out.
  *
- * Google measures a picture as it is drawn, and its checker reports any under
- * 120 on a side. A square one passes just over that. A wide one would be 64
- * tall in the same frame, so its ad shows the advertiser's icon and leaves the
- * picture out, which Google allows. With no icon either, the words take the
- * full width.
+ * Google lets a picture lose a tenth of its width to cropping, no more, and
+ * its checker reports any drawn under 120 on a side. So a square one stands
+ * where a story has its photo, a wide one is shown whole with the words under
+ * it, and a tall one, which would tower over the stories, is left out. Google
+ * allows an ad with no picture.
  */
-function AdPhoto({ ad }: { ad: NativeAd }) {
-  if (isSquare(ad)) {
-    return (
-      // Android rounds only the box around Google's view, not the view.
-      <View className="overflow-hidden rounded-xl">
-        <NativeMediaView
-          resizeMode="cover"
-          style={{
-            aspectRatio: 1,
-            height: AD_MEDIA_SIZE,
-            width: AD_MEDIA_SIZE,
-          }}
-        />
-      </View>
-    );
+const pictureOf = (ad: NativeAd): "square" | "wide" | "none" => {
+  const ratio = ad.mediaContent?.aspectRatio || 1;
+  if (Math.abs(ratio - 1) <= 0.1) {
+    return "square";
   }
+  return ratio > 1 && ratio <= WIDEST ? "wide" : "none";
+};
 
-  if (!ad.icon?.url) {
-    return null;
-  }
+function AdPicture({ ratio }: { ratio: number }) {
+  return (
+    // Android rounds only the box around Google's view, not the view.
+    <View className="shrink-0 overflow-hidden rounded-xl">
+      <NativeMediaView
+        resizeMode="cover"
+        style={{
+          aspectRatio: ratio,
+          height: AD_MEDIA_SIZE,
+          width: AD_MEDIA_SIZE * ratio,
+        }}
+      />
+    </View>
+  );
+}
 
+/** Stands in for a picture that is left out, when the advertiser has a logo. */
+function AdLogo({ url }: { url: string }) {
   return (
     <View
       className="items-center justify-center rounded-xl bg-[#F3F6F8]"
@@ -73,10 +74,106 @@ function AdPhoto({ ad }: { ad: NativeAd }) {
       <NativeAsset assetType={NativeAssetType.ICON}>
         <Image
           contentFit="contain"
-          source={{ uri: ad.icon.url }}
+          source={{ uri: url }}
           style={{ borderRadius: 8, height: 72, width: 72 }}
         />
       </NativeAsset>
+    </View>
+  );
+}
+
+/** The badge, the logo beside a picture, and who is advertising. */
+function AdFrom({ ad, stacked = false }: { ad: NativeAd; stacked?: boolean }) {
+  const name = ad.advertiser || ad.store;
+  return (
+    <View
+      className={
+        stacked ? "flex-1 gap-1.5" : "flex-row items-center gap-2 pr-5"
+      }
+    >
+      <View className="flex-row items-center gap-2">
+        <AdBadge />
+        {pictureOf(ad) !== "none" && ad.icon?.url ? (
+          <NativeAsset assetType={NativeAssetType.ICON}>
+            <Image
+              contentFit="contain"
+              source={{ uri: ad.icon.url }}
+              style={{ borderRadius: 4, height: 20, width: 20 }}
+            />
+          </NativeAsset>
+        ) : null}
+      </View>
+      {name ? (
+        <NativeAsset
+          assetType={
+            ad.advertiser ? NativeAssetType.ADVERTISER : NativeAssetType.STORE
+          }
+        >
+          <Text
+            className="shrink text-[#5C5C66] text-[13px]"
+            numberOfLines={stacked ? 3 : 1}
+          >
+            {name}
+          </Text>
+        </NativeAsset>
+      ) : null}
+    </View>
+  );
+}
+
+function AdHeadline({ ad }: { ad: NativeAd }) {
+  return (
+    <NativeAsset assetType={NativeAssetType.HEADLINE}>
+      <Text className="font-semibold text-[15px]/[20px]" numberOfLines={2}>
+        {ad.headline}
+      </Text>
+    </NativeAsset>
+  );
+}
+
+function AdAction({ ad }: { ad: NativeAd }) {
+  return (
+    <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
+      <Text className={`${AD_BUTTON} shrink-0 self-end`} numberOfLines={1}>
+        {ad.callToAction}
+      </Text>
+    </NativeAsset>
+  );
+}
+
+/** A wide picture, with the words under it. */
+function WideAd({ ad }: { ad: NativeAd }) {
+  return (
+    <View className="gap-2.5">
+      <View className="flex-row gap-3">
+        {/* The edge keeps a picture on white from floating in the row. */}
+        <View className="rounded-[13px] border border-border">
+          <AdPicture ratio={ad.mediaContent?.aspectRatio ?? 1} />
+        </View>
+        <AdFrom ad={ad} stacked />
+      </View>
+      <View className="flex-row items-center gap-3">
+        <View className="flex-1">
+          <AdHeadline ad={ad} />
+        </View>
+        <AdAction ad={ad} />
+      </View>
+    </View>
+  );
+}
+
+/** The same row as a story: photo, title, and a line at the foot. */
+function RowAd({ ad }: { ad: NativeAd }) {
+  const square = pictureOf(ad) === "square";
+  return (
+    <View className="flex-row gap-3.5">
+      {square ? <AdPicture ratio={1} /> : null}
+      {!square && ad.icon?.url ? <AdLogo url={ad.icon.url} /> : null}
+      <View className="flex-1 justify-between gap-1.5">
+        <AdFrom ad={ad} />
+        <AdHeadline ad={ad} />
+        <AdAction ad={ad} />
+      </View>
     </View>
   );
 }
@@ -166,9 +263,7 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
       }}
     >
       <View style={{ padding: ASSET_INSET }} testID="native-ad-inset">
-        {/* The same row as a story: photo, title, and a line at the foot. */}
         <View
-          className="min-h-26 flex-row gap-3.5"
           onLayout={(e) => {
             const height = Math.ceil(e.nativeEvent.layout.height);
             setContent((prev) =>
@@ -179,56 +274,11 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
           }}
           testID="native-ad-content"
         >
-          <AdPhoto ad={nativeAd} />
-
-          <View className="flex-1 justify-between gap-1">
-            <View className="flex-row items-center gap-2 pr-5">
-              <AdBadge />
-              {isSquare(nativeAd) && nativeAd.icon?.url ? (
-                <NativeAsset assetType={NativeAssetType.ICON}>
-                  <Image
-                    contentFit="contain"
-                    source={{ uri: nativeAd.icon.url }}
-                    style={{ borderRadius: 4, height: 20, width: 20 }}
-                  />
-                </NativeAsset>
-              ) : null}
-              {nativeAd.advertiser ? (
-                <NativeAsset assetType={NativeAssetType.ADVERTISER}>
-                  <Text
-                    className="shrink text-[#5C5C66] text-[13px]"
-                    numberOfLines={1}
-                  >
-                    {nativeAd.advertiser}
-                  </Text>
-                </NativeAsset>
-              ) : nativeAd.store ? (
-                <NativeAsset assetType={NativeAssetType.STORE}>
-                  <Text
-                    className="shrink text-[#5C5C66] text-[13px]"
-                    numberOfLines={1}
-                  >
-                    {nativeAd.store}
-                  </Text>
-                </NativeAsset>
-              ) : null}
-            </View>
-
-            <NativeAsset assetType={NativeAssetType.HEADLINE}>
-              <Text
-                className="font-semibold text-[15px]/[20px]"
-                numberOfLines={2}
-              >
-                {nativeAd.headline}
-              </Text>
-            </NativeAsset>
-
-            <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-              <Text className={`${AD_BUTTON} self-end`} numberOfLines={1}>
-                {nativeAd.callToAction}
-              </Text>
-            </NativeAsset>
-          </View>
+          {pictureOf(nativeAd) === "wide" ? (
+            <WideAd ad={nativeAd} />
+          ) : (
+            <RowAd ad={nativeAd} />
+          )}
         </View>
       </View>
     </NativeAdView>

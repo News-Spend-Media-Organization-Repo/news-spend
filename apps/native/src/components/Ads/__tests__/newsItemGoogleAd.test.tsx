@@ -141,8 +141,10 @@ describe("NewsItemGoogleAds", () => {
 
   it.each([
     ["shows a square picture above Google's minimum", 1, 122],
-    ["leaves a wide picture out", 1.91, null],
-  ])("%s", async (name, aspectRatio, size) => {
+    // Google lets a picture lose a tenth of its width, never its shape.
+    ["shows a wide picture whole, at the smallest height allowed", 1.91, 233],
+    ["shows a video's shape whole too", 16 / 9, 217],
+  ])("%s", async (name, aspectRatio, width) => {
     mockCreateForAdRequest.mockResolvedValue({
       headline: "Buy this",
       body: "Really do",
@@ -159,9 +161,44 @@ describe("NewsItemGoogleAds", () => {
     );
     await flush();
 
-    const media = screen.queryByTestId("native-media-view");
-    expect(media?.props.style.width ?? null).toBe(size);
-    expect(media?.props.style.height ?? null).toBe(size);
+    const { style } = screen.getByTestId("native-media-view").props;
+    expect(style.height).toBe(122);
+    expect(Math.round(style.width)).toBe(width);
+    expect(screen.getByText("Buy this")).toBeTruthy();
+    expect(screen.getByText("Install")).toBeTruthy();
+  });
+
+  it("leaves a tall picture out, because it would tower over the stories", async () => {
+    mockCreateForAdRequest.mockResolvedValue({
+      headline: "Buy this",
+      callToAction: "Install",
+      icon: null,
+      mediaContent: { aspectRatio: 9 / 16, hasVideoContent: false },
+      destroy: mockDestroy,
+    });
+
+    mockCurrentItem = { id: "ad-tall-picture" };
+    await render(
+      <NewsItemGoogleAds index={0} item={mockCurrentItem} tab="test" />
+    );
+    await flush();
+
+    expect(screen.queryByTestId("native-media-view")).toBeNull();
+    expect(screen.getByText("Buy this")).toBeTruthy();
+  });
+
+  it("holds the height of the ad while it loads, so stories do not jump", async () => {
+    mockCreateForAdRequest.mockReturnValue(new Promise(() => {}));
+
+    mockCurrentItem = { id: "ad-waiting" };
+    await render(
+      <NewsItemGoogleAds index={0} item={mockCurrentItem} tab="test" />
+    );
+    await flush();
+
+    expect(screen.getByTestId("ad-placeholder-photo").props.style.height).toBe(
+      122
+    );
   });
 
   it("keeps the assets strictly inside the ad view, not flush with its edges", async () => {
