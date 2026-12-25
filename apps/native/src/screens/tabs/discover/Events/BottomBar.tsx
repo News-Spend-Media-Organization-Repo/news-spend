@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { Text } from "#/components/heroui/text";
-import { useTabBarHeight } from "#/state/route-state";
+import { useTabBarClearance } from "#/state/tab-bar-clearance";
 
 /** Text this much larger than usual puts the button on its own line. */
 const STACK_AT_FONT_SCALE = 1.3;
 
 /**
  * Pinned above the tab bar so the main action never scrolls away or sits
- * under the bar. iOS draws the native bar over content, so the bar's height
- * is added as clearance there.
+ * under the bar.
  */
 export function BottomBar({
   notice = null,
@@ -20,13 +19,14 @@ export function BottomBar({
   summary: ReactNode;
   children: ReactNode;
 }) {
-  const tabBarHeight = useTabBarHeight();
+  const tabBarClearance = useTabBarClearance();
   const stacked = useWindowDimensions().fontScale > STACK_AT_FONT_SCALE;
 
   return (
     <View
       className="gap-2 border-border border-t bg-background px-4 pt-3"
-      style={{ paddingBottom: Platform.OS === "ios" ? tabBarHeight + 8 : 12 }}
+      style={{ paddingBottom: tabBarClearance + 8 }}
+      testID="bottom-bar"
     >
       {notice ? (
         <Text className="text-center text-muted text-sm">{notice}</Text>

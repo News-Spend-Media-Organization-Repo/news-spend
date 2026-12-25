@@ -29,7 +29,7 @@ import { findListedOrder } from "#/hooks/discover/useTicketOrders";
 import { MapPinIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { authState } from "#/state/auth";
-import { useTabBarHeight } from "#/state/route-state";
+import { useTabBarClearance } from "#/state/tab-bar-clearance";
 import { formatNaira } from "./EventRow";
 import { formatEventDate } from "./eventDate";
 import { openCheckout } from "./openCheckout";
@@ -257,7 +257,7 @@ function OrderActions({
   savedOnly: boolean;
   onAction: (action: OrderAction) => void;
 }) {
-  const tabBarHeight = useTabBarHeight();
+  const tabBarClearance = useTabBarClearance();
   const secondary = view.secondary;
   const busy = busyAction !== null;
   const disabledFor = (action: OrderAction) =>
@@ -271,7 +271,7 @@ function OrderActions({
   return (
     <View
       className="gap-2 border-border border-t bg-background px-4 pt-3"
-      style={{ paddingBottom: Platform.OS === "ios" ? tabBarHeight + 8 : 12 }}
+      style={{ paddingBottom: tabBarClearance + 8 }}
     >
       {notice ? (
         <Text className="text-center text-muted text-sm">{notice}</Text>
