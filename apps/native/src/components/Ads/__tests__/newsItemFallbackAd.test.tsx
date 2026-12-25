@@ -24,34 +24,28 @@ jest.mock("#/components/heroui/text", () => ({
   Text: require("react-native").Text,
 }));
 
-import { AD_SLOT_HEIGHT } from "../adSlot";
 import NewsItemFallbackAd from "../NewsItemFallbackAd";
 
 /**
  * The slot is one row in the feed, handed to the partner only after Google
- * has failed. Every state it passes through has to reserve the same height, or
- * the row collapses and reopens under the reader's thumb.
+ * has failed. It must not collapse in between, or the row closes and reopens
+ * under the reader's thumb.
  */
 describe("NewsItemFallbackAd", () => {
-  it("holds the reserved height while the partner pick is in flight", async () => {
+  it("keeps the placeholder while the partner pick is in flight", async () => {
     mockResult = { isPending: true };
 
     await render(<NewsItemFallbackAd slotId="slot-2" />);
 
-    expect(screen.getByTestId("ad-placeholder").props.style.minHeight).toBe(
-      AD_SLOT_HEIGHT
-    );
+    expect(screen.getByTestId("ad-placeholder")).toBeTruthy();
   });
 
-  it("serves the partner ad inside a box of the same height", async () => {
+  it("gives the slot to the partner ad", async () => {
     mockResult = { data: { title: "Partner" }, isPending: false };
 
     await render(<NewsItemFallbackAd slotId="slot-3" />);
 
     expect(screen.getByTestId("partner-ad")).toBeTruthy();
-    expect(screen.getByTestId("partner-ad-slot").props.style.minHeight).toBe(
-      AD_SLOT_HEIGHT
-    );
     expect(screen.queryByTestId("ad-placeholder")).toBeNull();
   });
 

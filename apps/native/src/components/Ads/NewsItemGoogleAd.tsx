@@ -14,10 +14,10 @@ import { Image } from "../heroui/image";
 import { Text } from "../heroui/text";
 import { AD_BUTTON, AdBadge } from "./adParts";
 import {
-  AD_SLOT_HEIGHT,
+  AD_MEDIA_SIZE,
+  AD_PHOTO_SIZE,
   AdPlaceholder,
   ASSET_INSET,
-  MEDIA_SIZE,
 } from "./adSlot";
 import NewsItemFallbackAd from "./NewsItemFallbackAd";
 
@@ -29,11 +29,57 @@ export type NewsItemGoogleAdProp = {
 };
 
 /**
- * Google allows an image to lose a tenth of its width to cropping, no more, so
- * only one close to square fills the frame. The rest are shown whole.
+ * Google allows a picture to lose a tenth of its width to cropping, no more,
+ * so only one close to square may fill a square frame.
  */
 const isSquare = (ad: NativeAd) =>
-  Math.abs((ad.mediaContent?.aspectRatio ?? 1) - 1) <= 0.1;
+  Math.abs((ad.mediaContent?.aspectRatio || 1) - 1) <= 0.1;
+
+/**
+ * What stands where a story has its photo.
+ *
+ * Google measures a picture as it is drawn, and its checker reports any under
+ * 120 on a side. A square one passes just over that. A wide one would be 64
+ * tall in the same frame, so its ad shows the advertiser's icon and leaves the
+ * picture out, which Google allows. With no icon either, the words take the
+ * full width.
+ */
+function AdPhoto({ ad }: { ad: NativeAd }) {
+  if (isSquare(ad)) {
+    return (
+      // Android rounds only the box around Google's view, not the view.
+      <View className="overflow-hidden rounded-xl">
+        <NativeMediaView
+          resizeMode="cover"
+          style={{
+            aspectRatio: 1,
+            height: AD_MEDIA_SIZE,
+            width: AD_MEDIA_SIZE,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (!ad.icon?.url) {
+    return null;
+  }
+
+  return (
+    <View
+      className="items-center justify-center rounded-xl bg-[#F3F6F8]"
+      style={{ height: AD_PHOTO_SIZE, width: AD_PHOTO_SIZE }}
+    >
+      <NativeAsset assetType={NativeAssetType.ICON}>
+        <Image
+          contentFit="contain"
+          source={{ uri: ad.icon.url }}
+          style={{ borderRadius: 8, height: 72, width: 72 }}
+        />
+      </NativeAsset>
+    </View>
+  );
+}
 
 const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
   /**
@@ -96,10 +142,7 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
   }, [tab, slotId]);
 
   // Google has nothing for this slot. Give it to a partner ad rather than
-  // leaving a hole; if there is no partner ad either, it takes up no space. A
-  // placeholder box reading "Advertisement" with nothing in it is worse than
-  // no box, but the fallback holds this height while its own request is in
-  // flight (see NewsItemFallbackAd), so the slot never collapses mid-load.
+  // leaving a hole; if there is no partner ad either, it takes up no space.
   if (!nativeAd && failedSlotId === slotId) {
     return <NewsItemFallbackAd slotId={slotId} />;
   }
@@ -118,13 +161,14 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
         // fractional text metrics) can read as a hair short of the children.
         // An integer floor at or above the content removes the question,
         // and unlike a pinned height it follows the content up and down.
-        minHeight: Math.max(AD_SLOT_HEIGHT, contentHeight + ASSET_INSET * 2),
+        minHeight: contentHeight + ASSET_INSET * 2,
         width: "100%",
       }}
     >
       <View style={{ padding: ASSET_INSET }} testID="native-ad-inset">
+        {/* The same row as a story: photo, title, and a line at the foot. */}
         <View
-          className="flex-row gap-3.5"
+          className="min-h-26 flex-row gap-3.5"
           onLayout={(e) => {
             const height = Math.ceil(e.nativeEvent.layout.height);
             setContent((prev) =>
@@ -135,31 +179,12 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
           }}
           testID="native-ad-content"
         >
-          {/*
-          Placed like a NewsItem/NewsItemAd thumbnail, but larger: 120 is the
-          smallest media view Google will serve video to (see MEDIA_SIZE). This
-          ad is meant to read as a normal feed row, not stand out with its own
-          banner layout. Media (not icon) is the thumbnail:
-          AdMob requires every native ad to carry a media asset (one of
-          three required assets alongside headline/CTA), so it's the one
-          guaranteed to be there — this layout previously omitted it
-          entirely, which was the dominant cause of "matched but never
-          shown" (AdMob console: ~80-90% match rate, ~35-40% show rate).
-        */}
-          <NativeMediaView
-            resizeMode={isSquare(nativeAd) ? "cover" : "contain"}
-            style={{
-              backgroundColor: "#F3F6F8",
-              borderRadius: 12,
-              height: MEDIA_SIZE,
-              width: MEDIA_SIZE,
-            }}
-          />
+          <AdPhoto ad={nativeAd} />
 
-          <View className="flex-1 gap-1">
-            <View className="flex-row items-center gap-2">
+          <View className="flex-1 justify-between gap-1">
+            <View className="flex-row items-center gap-2 pr-5">
               <AdBadge />
-              {nativeAd.icon?.url ? (
+              {isSquare(nativeAd) && nativeAd.icon?.url ? (
                 <NativeAsset assetType={NativeAssetType.ICON}>
                   <Image
                     contentFit="contain"
@@ -190,19 +215,16 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
             </View>
 
             <NativeAsset assetType={NativeAssetType.HEADLINE}>
-              <Text className="font-semibold text-[15px]/[20px]">
+              <Text
+                className="font-semibold text-[15px]/[20px]"
+                numberOfLines={2}
+              >
                 {nativeAd.headline}
               </Text>
             </NativeAsset>
 
-            {/* Google does not allow its text to be cut before 90 characters,
-                and sends no more than that, so it is never cut. */}
-            <NativeAsset assetType={NativeAssetType.BODY}>
-              <Text className="text-[#5C5C66]">{nativeAd.body}</Text>
-            </NativeAsset>
-
             <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-              <Text className={`${AD_BUTTON} mt-1 self-end`} numberOfLines={1}>
+              <Text className={`${AD_BUTTON} self-end`} numberOfLines={1}>
                 {nativeAd.callToAction}
               </Text>
             </NativeAsset>
