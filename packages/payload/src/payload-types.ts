@@ -126,6 +126,9 @@ export interface Config {
     users: User;
     verifications: Verification;
     'witness-reports': WitnessReport;
+    'live-requests': LiveRequest;
+    'live-request-areas': LiveRequestArea;
+    'live-request-confirmations': LiveRequestConfirmation;
     'audit-logs': AuditLog;
     'payload-kv': PayloadKv;
     'payload-jobs': PayloadJob;
@@ -198,6 +201,9 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     verifications: VerificationsSelect<false> | VerificationsSelect<true>;
     'witness-reports': WitnessReportsSelect<false> | WitnessReportsSelect<true>;
+    'live-requests': LiveRequestsSelect<false> | LiveRequestsSelect<true>;
+    'live-request-areas': LiveRequestAreasSelect<false> | LiveRequestAreasSelect<true>;
+    'live-request-confirmations': LiveRequestConfirmationsSelect<false> | LiveRequestConfirmationsSelect<true>;
     'audit-logs': AuditLogsSelect<false> | AuditLogsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-jobs': PayloadJobsSelect<false> | PayloadJobsSelect<true>;
@@ -2989,6 +2995,161 @@ export interface WitnessReport {
   description?: string | null;
   reportType?: ('shortMessage' | 'video' | 'picture') | null;
   files: (string | Media)[];
+  liveRequest?: (string | null) | LiveRequest;
+  reporter?: (string | null) | User;
+  reviewStatus?: ('pending' | 'checking' | 'verified' | 'rejected') | null;
+  /**
+   * Shown to readers when asking to confirm or once verified. Leave out names, faces and exact locations.
+   */
+  publicSummary?: string | null;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  lastModifiedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-requests".
+ */
+export interface LiveRequest {
+  id: string;
+  title: string;
+  /**
+   * What to send. Never ask for photos of ballot papers or from inside voting cubicles.
+   */
+  instructions: string;
+  state:
+    | 'Nationwide'
+    | 'Abia'
+    | 'Adamawa'
+    | 'Akwa Ibom'
+    | 'Anambra'
+    | 'Bauchi'
+    | 'Bayelsa'
+    | 'Benue'
+    | 'Borno'
+    | 'Cross River'
+    | 'Delta'
+    | 'Ebonyi'
+    | 'Edo'
+    | 'Ekiti'
+    | 'Enugu'
+    | 'FCT Abuja'
+    | 'Gombe'
+    | 'Imo'
+    | 'Jigawa'
+    | 'Kaduna'
+    | 'Kano'
+    | 'Katsina'
+    | 'Kebbi'
+    | 'Kogi'
+    | 'Kwara'
+    | 'Lagos'
+    | 'Nasarawa'
+    | 'Niger'
+    | 'Ogun'
+    | 'Ondo'
+    | 'Osun'
+    | 'Oyo'
+    | 'Plateau'
+    | 'Rivers'
+    | 'Sokoto'
+    | 'Taraba'
+    | 'Yobe'
+    | 'Zamfara';
+  /**
+   * LGA or ward
+   */
+  area?: string | null;
+  /**
+   * Opening a request alerts users who chose this state.
+   */
+  status: 'draft' | 'open' | 'closed';
+  closesAt: string;
+  alertSentAt?: string | null;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  lastModifiedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-request-areas".
+ */
+export interface LiveRequestArea {
+  id: string;
+  user: string | User;
+  state:
+    | 'Abia'
+    | 'Adamawa'
+    | 'Akwa Ibom'
+    | 'Anambra'
+    | 'Bauchi'
+    | 'Bayelsa'
+    | 'Benue'
+    | 'Borno'
+    | 'Cross River'
+    | 'Delta'
+    | 'Ebonyi'
+    | 'Edo'
+    | 'Ekiti'
+    | 'Enugu'
+    | 'FCT Abuja'
+    | 'Gombe'
+    | 'Imo'
+    | 'Jigawa'
+    | 'Kaduna'
+    | 'Kano'
+    | 'Katsina'
+    | 'Kebbi'
+    | 'Kogi'
+    | 'Kwara'
+    | 'Lagos'
+    | 'Nasarawa'
+    | 'Niger'
+    | 'Ogun'
+    | 'Ondo'
+    | 'Osun'
+    | 'Oyo'
+    | 'Plateau'
+    | 'Rivers'
+    | 'Sokoto'
+    | 'Taraba'
+    | 'Yobe'
+    | 'Zamfara';
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  lastModifiedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-request-confirmations".
+ */
+export interface LiveRequestConfirmation {
+  id: string;
+  report: string | WitnessReport;
+  user: string | User;
+  answer: 'seen' | 'not-seen';
+  key: string;
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -3423,6 +3584,18 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'witness-reports';
         value: string | WitnessReport;
+      } | null)
+    | ({
+        relationTo: 'live-requests';
+        value: string | LiveRequest;
+      } | null)
+    | ({
+        relationTo: 'live-request-areas';
+        value: string | LiveRequestArea;
+      } | null)
+    | ({
+        relationTo: 'live-request-confirmations';
+        value: string | LiveRequestConfirmation;
       } | null)
     | ({
         relationTo: 'audit-logs';
@@ -4679,6 +4852,53 @@ export interface WitnessReportsSelect<T extends boolean = true> {
   description?: T;
   reportType?: T;
   files?: T;
+  liveRequest?: T;
+  reporter?: T;
+  reviewStatus?: T;
+  publicSummary?: T;
+  createdBy?: T;
+  lastModifiedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-requests_select".
+ */
+export interface LiveRequestsSelect<T extends boolean = true> {
+  title?: T;
+  instructions?: T;
+  state?: T;
+  area?: T;
+  status?: T;
+  closesAt?: T;
+  alertSentAt?: T;
+  createdBy?: T;
+  lastModifiedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-request-areas_select".
+ */
+export interface LiveRequestAreasSelect<T extends boolean = true> {
+  user?: T;
+  state?: T;
+  createdBy?: T;
+  lastModifiedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "live-request-confirmations_select".
+ */
+export interface LiveRequestConfirmationsSelect<T extends boolean = true> {
+  report?: T;
+  user?: T;
+  answer?: T;
+  key?: T;
   createdBy?: T;
   lastModifiedBy?: T;
   updatedAt?: T;

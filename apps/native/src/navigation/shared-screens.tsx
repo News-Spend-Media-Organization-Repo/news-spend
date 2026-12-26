@@ -93,10 +93,18 @@ const CommentReplies = lazy(
   () => import("#/screens/tabs/home/comments/CommentReply")
 );
 const Comments = lazy(() => import("#/screens/tabs/home/comments/Comments"));
+const LiveRequestsScreen = lazy(
+  () => import("#/features/live-requests/LiveRequestsScreen")
+);
+const LiveRequestScreen = lazy(
+  () => import("#/features/live-requests/LiveRequestScreen")
+);
 const SingleNews = lazy(() => import("#/screens/tabs/home/news"));
 
 const ROUTE_TITLES = {
   Report: "IWitness Report",
+  LiveRequests: "Live Requests",
+  LiveRequest: "Live Request",
   Notification: "Notification Manager",
   DataManager: "Data Manager",
   DeleteAccount: "Delete Account",
@@ -150,6 +158,16 @@ export const sharedScreens = {
     screen: ForYouPreferencesScreen,
     linking: { path: "for-you/preferences" },
     options: { headerShown: false },
+  }),
+  LiveRequests: createNativeStackScreen({
+    screen: LiveRequestsScreen,
+    linking: { path: "live-requests" },
+    options: detailScreenOptions,
+  }),
+  LiveRequest: createNativeStackScreen({
+    screen: LiveRequestScreen,
+    linking: { path: "live-requests/:id" },
+    options: detailScreenOptions,
   }),
   News: createNativeStackScreen({
     screen: SingleNews,

@@ -23,6 +23,7 @@ const SCREEN_DESTINATIONS = [
   { label: "Delete account", value: "delete-account" },
   { label: "Blocked users", value: "blocked-users" },
   { label: "Report (IWitness)", value: "report" },
+  { label: "Live requests", value: "live-requests" },
   { label: "Share app", value: "share-app" },
   { label: "Follow us", value: "socials" },
   { label: "Contact us", value: "support" },
@@ -70,4 +71,6 @@ export const APP_PATH_FAMILIES = [
   "claim-prize/",
   "prize/",
   "games/",
+  "for-you/opportunity/",
+  "live-requests/",
 ];

@@ -473,6 +473,18 @@
       }
     }
   },
+  "liveRequest": {
+    "submit": {
+      "~orpc": {
+        "errorMap": {},
+        "meta": {},
+        "route": {
+          "method": "POST",
+          "path": "/live-request/submit"
+        }
+      }
+    }
+  },
   "report": {
     "create": {
       "~orpc": {

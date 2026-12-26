@@ -78,6 +78,11 @@ const settingsItems: SettingsItem[] = [
     screen: "Report",
   },
   {
+    title: "Live Requests",
+    icon: BellRingingIcon,
+    screen: "LiveRequests",
+  },
+  {
     title: "Share This App",
     icon: ShareIcon,
     screen: "ShareApp",
