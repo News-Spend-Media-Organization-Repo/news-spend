@@ -28,17 +28,20 @@ export type NewsItemGoogleAdProp = {
   fromFallback?: boolean;
 };
 
-/** A picture wider than this would leave no room beside it for the badge. */
-const WIDEST = 2;
+/**
+ * Across a narrow phone's 328 points, a picture wider than this would be drawn
+ * under the 120 Google asks for.
+ */
+const WIDEST = 2.6;
 
 /**
  * How an ad's picture is laid out.
  *
  * Google lets a picture lose a tenth of its width to cropping, no more, and
  * its checker reports any drawn under 120 on a side. So a square one stands
- * where a story has its photo, a wide one is shown whole with the words under
- * it, and a tall one, which would tower over the stories, is left out. Google
- * allows an ad with no picture.
+ * where a story has its photo, a wide one is shown whole, as a big story has
+ * its photo, and a tall one, which would tower over the stories, is left out.
+ * Google allows an ad with no picture.
  */
 const pictureOf = (ad: NativeAd): "square" | "wide" | "none" => {
   const ratio = ad.mediaContent?.aspectRatio || 1;
@@ -83,36 +86,36 @@ function AdLogo({ url }: { url: string }) {
 }
 
 /** The badge, the logo beside a picture, and who is advertising. */
-function AdFrom({ ad, stacked = false }: { ad: NativeAd; stacked?: boolean }) {
+function AdFrom({
+  ad,
+  clearOfMark = true,
+}: {
+  ad: NativeAd;
+  clearOfMark?: boolean;
+}) {
   const name = ad.advertiser || ad.store;
   return (
+    // At the top of an ad, the row stops short of Google's mark in the corner.
     <View
-      className={
-        stacked ? "flex-1 gap-1.5" : "flex-row items-center gap-2 pr-5"
-      }
+      className={`flex-row items-center gap-2 ${clearOfMark ? "pr-5" : ""}`}
     >
-      <View className="flex-row items-center gap-2">
-        <AdBadge />
-        {pictureOf(ad) !== "none" && ad.icon?.url ? (
-          <NativeAsset assetType={NativeAssetType.ICON}>
-            <Image
-              contentFit="contain"
-              source={{ uri: ad.icon.url }}
-              style={{ borderRadius: 4, height: 20, width: 20 }}
-            />
-          </NativeAsset>
-        ) : null}
-      </View>
+      <AdBadge />
+      {pictureOf(ad) !== "none" && ad.icon?.url ? (
+        <NativeAsset assetType={NativeAssetType.ICON}>
+          <Image
+            contentFit="contain"
+            source={{ uri: ad.icon.url }}
+            style={{ borderRadius: 4, height: 20, width: 20 }}
+          />
+        </NativeAsset>
+      ) : null}
       {name ? (
         <NativeAsset
           assetType={
             ad.advertiser ? NativeAssetType.ADVERTISER : NativeAssetType.STORE
           }
         >
-          <Text
-            className="shrink text-[#5C5C66] text-[13px]"
-            numberOfLines={stacked ? 3 : 1}
-          >
+          <Text className="shrink text-[#5C5C66] text-[13px]" numberOfLines={1}>
             {name}
           </Text>
         </NativeAsset>
@@ -134,30 +137,43 @@ function AdHeadline({ ad }: { ad: NativeAd }) {
 function AdAction({ ad }: { ad: NativeAd }) {
   return (
     <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-      <Text className={`${AD_BUTTON} shrink-0 self-end`} numberOfLines={1}>
+      {/* Google wants the button's words whole, so a long one may wrap. */}
+      <Text className={`${AD_BUTTON} shrink-0 self-end`} numberOfLines={2}>
         {ad.callToAction}
       </Text>
     </NativeAsset>
   );
 }
 
-/** A wide picture, with the words under it. */
+/** The last line of an ad, laid out as a story's: who it is from, then a pill. */
+function AdFoot({ ad }: { ad: NativeAd }) {
+  return (
+    <View className="flex-row items-center gap-2">
+      <View className="flex-1">
+        <AdFrom ad={ad} clearOfMark={false} />
+      </View>
+      <AdAction ad={ad} />
+    </View>
+  );
+}
+
+/** A wide picture, whole and across the screen, as a big story has its photo. */
 function WideAd({ ad }: { ad: NativeAd }) {
   return (
-    <View className="gap-2.5">
-      <View className="flex-row gap-3">
-        {/* The edge keeps a picture on white from floating in the row. */}
-        <View className="rounded-[13px] border border-border">
-          <AdPicture ratio={ad.mediaContent?.aspectRatio ?? 1} />
-        </View>
-        <AdFrom ad={ad} stacked />
+    <View className="gap-2">
+      {/* Android rounds only the box around Google's view, not the view. */}
+      <View className="mb-0.5 overflow-hidden rounded-xl">
+        <NativeMediaView
+          resizeMode="cover"
+          style={{ aspectRatio: ad.mediaContent?.aspectRatio, width: "100%" }}
+        />
       </View>
-      <View className="flex-row items-center gap-3">
-        <View className="flex-1">
-          <AdHeadline ad={ad} />
-        </View>
-        <AdAction ad={ad} />
-      </View>
+      <NativeAsset assetType={NativeAssetType.HEADLINE}>
+        <Text className="font-bold text-[18px]/[24px]" numberOfLines={3}>
+          {ad.headline}
+        </Text>
+      </NativeAsset>
+      <AdFoot ad={ad} />
     </View>
   );
 }

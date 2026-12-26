@@ -139,12 +139,7 @@ describe("NewsItemGoogleAds", () => {
     expect(screen.getByText("Buy this")).toBeTruthy();
   });
 
-  it.each([
-    ["shows a square picture above Google's minimum", 1, 122],
-    // Google lets a picture lose a tenth of its width, never its shape.
-    ["shows a wide picture whole, at the smallest height allowed", 1.91, 233],
-    ["shows a video's shape whole too", 16 / 9, 217],
-  ])("%s", async (name, aspectRatio, width) => {
+  const showPicture = async (id: string, aspectRatio: number) => {
     mockCreateForAdRequest.mockResolvedValue({
       headline: "Buy this",
       body: "Really do",
@@ -155,17 +150,42 @@ describe("NewsItemGoogleAds", () => {
       destroy: mockDestroy,
     });
 
-    mockCurrentItem = { id: `ad-${name}` };
+    mockCurrentItem = { id };
     await render(
       <NewsItemGoogleAds index={0} item={mockCurrentItem} tab="test" />
     );
     await flush();
+  };
+
+  it("shows a square picture above Google's minimum", async () => {
+    await showPicture("ad-square", 1);
 
     const { style } = screen.getByTestId("native-media-view").props;
-    expect(style.height).toBe(122);
-    expect(Math.round(style.width)).toBe(width);
+    expect(style).toMatchObject({ height: 122, width: 122 });
     expect(screen.getByText("Buy this")).toBeTruthy();
     expect(screen.getByText("Install")).toBeTruthy();
+  });
+
+  it.each([
+    1.5,
+    16 / 9,
+    1.91,
+    2.32,
+  ])("shows a picture %f times as wide as it is tall whole, across the screen", async (aspectRatio) => {
+    await showPicture(`ad-wide-${aspectRatio}`, aspectRatio);
+
+    const { style } = screen.getByTestId("native-media-view").props;
+    // Its own shape, so nothing is cropped off it.
+    expect(style).toEqual({ aspectRatio, width: "100%" });
+    expect(screen.getByText("Buy this")).toBeTruthy();
+    expect(screen.getByText("Install")).toBeTruthy();
+  });
+
+  it("leaves out a picture so wide that Google would find it too short", async () => {
+    await showPicture("ad-too-wide", 3);
+
+    expect(screen.queryByTestId("native-media-view")).toBeNull();
+    expect(screen.getByText("Buy this")).toBeTruthy();
   });
 
   it("leaves a tall picture out, because it would tower over the stories", async () => {
