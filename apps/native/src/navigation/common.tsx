@@ -2,6 +2,7 @@ import { createNativeStackScreen } from "@react-navigation/native-stack";
 
 import ResetPassword from "#/features/auth/screens/change-password";
 import ForgotPassword from "#/features/auth/screens/forgot-password";
+import IntroVideo from "#/features/auth/screens/intro-video";
 import Onboarding from "#/features/auth/screens/onboarding";
 import PrivacyPolicy from "#/features/auth/screens/privacy-policy";
 import RegSuccess from "#/features/auth/screens/reg-success";
@@ -19,6 +20,10 @@ import { authState, isAnonymous } from "#/state/auth";
  * and Welcome has to stay the fallback entry for the signed-out stack.
  */
 export const onboardingScreens = {
+  // Listed first, so a new reader sees the welcome video before the pages.
+  IntroVideo: createNativeStackScreen({
+    screen: IntroVideo,
+  }),
   Onboarding: createNativeStackScreen({
     linking: {
       path: "onboarding",
