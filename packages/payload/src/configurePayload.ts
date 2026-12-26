@@ -104,6 +104,10 @@ import { guardInternalWrites, roleGuardPlugin } from "./plugins/role-guard";
 import { checkPushReceiptsTask } from "./tasks/checkPushReceipts";
 import { cleanupAnonymousUsersTask } from "./tasks/cleanupAnonymousUsers";
 import { deleteVideoThumbTempTask } from "./tasks/deleteVideoThumbTemp";
+import {
+  DISCOVERY_QUEUE,
+  discoverOpportunitiesTask,
+} from "./tasks/discoverOpportunities";
 import { generateVideoThumbnailTask } from "./tasks/generateVideoThumbnail";
 import { processGiveawayTask } from "./tasks/processGiveaway";
 import { processOpportunitiesTask } from "./tasks/processOpportunities";
@@ -271,6 +275,7 @@ const baseConfig: Config = {
       checkPushReceiptsTask,
       processGiveawayTask,
       processOpportunitiesTask,
+      discoverOpportunitiesTask,
       cleanupAnonymousUsersTask,
       pruneNewsAnalyticsTask,
       prunePartnerContentEventsTask,
@@ -302,6 +307,7 @@ const baseConfig: Config = {
               queue: PUSH_QUEUE,
               limit: 5,
             },
+            { cron: "*/10 * * * *", queue: DISCOVERY_QUEUE, limit: 1 },
           ],
         }),
     jobsCollectionOverrides: ({ defaultJobsCollection }) => {

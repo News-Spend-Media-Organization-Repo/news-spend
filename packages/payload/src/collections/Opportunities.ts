@@ -1,4 +1,9 @@
-import type { Access, CollectionConfig, Field } from "payload";
+import {
+  type Access,
+  type CollectionConfig,
+  type Field,
+  ValidationError,
+} from "payload";
 import { adminOnly } from "../access/hasRole";
 import { guardReferencedDelete } from "../hooks/guardReferencedDelete";
 import { canonicalize, duplicateIdentity } from "../opportunities/engine";
@@ -76,6 +81,16 @@ export const opportunityCollections: CollectionConfig[] = [
         },
       },
       {
+        name: "sourceType",
+        type: "select",
+        options: ["feed", "website"],
+        defaultValue: "feed",
+        admin: {
+          description:
+            "Feed: an RSS, Atom or JSON feed. Website: a page whose same-site links are read by AI discovery.",
+        },
+      },
+      {
         name: "status",
         type: "select",
         options: ["pending", "approved", "rejected", "paused"],
@@ -144,7 +159,38 @@ export const opportunityCollections: CollectionConfig[] = [
     hooks: {
       beforeDelete: [guardReferencedDelete("opportunities")],
       beforeValidate: [
-        ({ data, originalDoc }) => {
+        async ({ data, originalDoc, req }) => {
+          if (
+            data?.reviewStatus === "approved" &&
+            originalDoc &&
+            originalDoc.reviewStatus !== "approved"
+          ) {
+            const sourceId = data.source ?? originalDoc.source;
+            const source = await req.payload.findByID({
+              collection: "opportunity-sources",
+              id: typeof sourceId === "object" ? sourceId.id : sourceId,
+              depth: 0,
+              req,
+            });
+            if (source.status !== "approved") {
+              throw new ValidationError({
+                errors: [
+                  {
+                    path: "reviewStatus",
+                    message: "Approve this item's source first.",
+                  },
+                ],
+              });
+            }
+            // First publication counts as new for the feed and alerts.
+            if (originalDoc.status === "draft") {
+              data.status = "published";
+              data.publishedAt = new Date().toISOString();
+            }
+          }
+          if (data?.reviewStatus === "rejected") {
+            data.status = "draft";
+          }
           if (!data) {
             return data;
           }
@@ -180,7 +226,14 @@ export const opportunityCollections: CollectionConfig[] = [
     admin: {
       group,
       useAsTitle: "title",
-      defaultColumns: ["title", "category", "status", "deadline", "source"],
+      defaultColumns: [
+        "title",
+        "category",
+        "status",
+        "reviewStatus",
+        "deadline",
+        "source",
+      ],
     },
     access: staffAccess,
     fields: [
@@ -252,6 +305,34 @@ export const opportunityCollections: CollectionConfig[] = [
       { name: "publishedAt", type: "date", required: true, index: true },
       { name: "popularity", type: "number", defaultValue: 0 },
       { name: "featured", type: "checkbox", defaultValue: false },
+      {
+        name: "reviewStatus",
+        type: "select",
+        options: ["not-required", "pending", "approved", "rejected"],
+        defaultValue: "not-required",
+        index: true,
+        admin: {
+          description:
+            "AI-found items wait here. Choose approved to publish, after approving the source.",
+        },
+      },
+      {
+        name: "extraction",
+        type: "json",
+        admin: {
+          readOnly: true,
+          description:
+            "What AI read from the page, including missing and uncertain fields.",
+        },
+      },
+      {
+        name: "alternateUrls",
+        type: "json",
+        defaultValue: [],
+        admin: { description: "Other pages announcing the same opportunity." },
+      },
+      { name: "contentHash", type: "text", admin: { hidden: true } },
+      { name: "lastCheckedAt", type: "date", admin: { readOnly: true } },
     ],
   },
   {

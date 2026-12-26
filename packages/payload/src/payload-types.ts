@@ -255,6 +255,7 @@ export interface Config {
       checkPushReceipts: TaskCheckPushReceipts;
       processGiveaway: TaskProcessGiveaway;
       processOpportunities: TaskProcessOpportunities;
+      discoverOpportunities: TaskDiscoverOpportunities;
       cleanupAnonymousUsers: TaskCleanupAnonymousUsers;
       pruneNewsAnalytics: TaskPruneNewsAnalytics;
       prunePartnerContentEvents: TaskPrunePartnerContentEvents;
@@ -556,6 +557,10 @@ export interface OpportunitySource {
   id: string;
   title: string;
   feedUrl: string;
+  /**
+   * Feed: an RSS, Atom or JSON feed. Website: a page whose same-site links are read by AI discovery.
+   */
+  sourceType?: ('feed' | 'website') | null;
   status: 'pending' | 'approved' | 'rejected' | 'paused';
   trust: 'official' | 'verified' | 'unverified';
   category: string;
@@ -641,6 +646,36 @@ export interface Opportunity {
   publishedAt: string;
   popularity?: number | null;
   featured?: boolean | null;
+  /**
+   * AI-found items wait here. Choose approved to publish, after approving the source.
+   */
+  reviewStatus?: ('not-required' | 'pending' | 'approved' | 'rejected') | null;
+  /**
+   * What AI read from the page, including missing and uncertain fields.
+   */
+  extraction?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  /**
+   * Other pages announcing the same opportunity.
+   */
+  alternateUrls?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  contentHash?: string | null;
+  lastCheckedAt?: string | null;
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -3124,6 +3159,7 @@ export interface PayloadJob {
           | 'checkPushReceipts'
           | 'processGiveaway'
           | 'processOpportunities'
+          | 'discoverOpportunities'
           | 'cleanupAnonymousUsers'
           | 'pruneNewsAnalytics'
           | 'prunePartnerContentEvents'
@@ -3173,6 +3209,7 @@ export interface PayloadJob {
         | 'checkPushReceipts'
         | 'processGiveaway'
         | 'processOpportunities'
+        | 'discoverOpportunities'
         | 'cleanupAnonymousUsers'
         | 'pruneNewsAnalytics'
         | 'prunePartnerContentEvents'
@@ -3491,6 +3528,7 @@ export interface OpportunityInterestsSelect<T extends boolean = true> {
 export interface OpportunitySourcesSelect<T extends boolean = true> {
   title?: T;
   feedUrl?: T;
+  sourceType?: T;
   status?: T;
   trust?: T;
   category?: T;
@@ -3530,6 +3568,11 @@ export interface OpportunitiesSelect<T extends boolean = true> {
   publishedAt?: T;
   popularity?: T;
   featured?: T;
+  reviewStatus?: T;
+  extraction?: T;
+  alternateUrls?: T;
+  contentHash?: T;
+  lastCheckedAt?: T;
   createdBy?: T;
   lastModifiedBy?: T;
   updatedAt?: T;
@@ -4965,6 +5008,29 @@ export interface OpportunitySetting {
   minimumSourceQuality: number;
   dailyDigestEnabled?: boolean | null;
   digestIntervalHours: number;
+  /**
+   * Uses Tavily, Firecrawl and Gemini calls, which count against plan limits. Server secrets are required.
+   */
+  aiDiscoveryEnabled?: boolean | null;
+  discoveryIntervalHours: number;
+  maxPagesPerRun: number;
+  /**
+   * Publish without review only from approved official sources with no uncertain fields.
+   */
+  autoPublishOfficial?: boolean | null;
+  /**
+   * Leave empty to use the built-in searches for every category.
+   */
+  discoveryQueries?:
+    | {
+        category: string;
+        query: string;
+        id?: string | null;
+      }[]
+    | null;
+  lastDiscoveryAt?: string | null;
+  lastDiscoveryReport?: string | null;
+  discoveryCursor?: number | null;
   liveEnabled?: boolean | null;
   liveTitle: string;
   liveDescription?: string | null;
@@ -5090,6 +5156,20 @@ export interface OpportunitySettingsSelect<T extends boolean = true> {
   minimumSourceQuality?: T;
   dailyDigestEnabled?: T;
   digestIntervalHours?: T;
+  aiDiscoveryEnabled?: T;
+  discoveryIntervalHours?: T;
+  maxPagesPerRun?: T;
+  autoPublishOfficial?: T;
+  discoveryQueries?:
+    | T
+    | {
+        category?: T;
+        query?: T;
+        id?: T;
+      };
+  lastDiscoveryAt?: T;
+  lastDiscoveryReport?: T;
+  discoveryCursor?: T;
   liveEnabled?: T;
   liveTitle?: T;
   liveDescription?: T;
@@ -5357,6 +5437,14 @@ export interface TaskProcessGiveaway {
  * via the `definition` "TaskProcessOpportunities".
  */
 export interface TaskProcessOpportunities {
+  input?: unknown;
+  output?: unknown;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "TaskDiscoverOpportunities".
+ */
+export interface TaskDiscoverOpportunities {
   input?: unknown;
   output?: unknown;
 }

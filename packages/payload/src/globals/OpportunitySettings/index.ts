@@ -84,6 +84,72 @@ export const OpportunitySettings: GlobalConfig = {
           ],
         },
         {
+          label: "AI discovery",
+          fields: [
+            {
+              name: "aiDiscoveryEnabled",
+              type: "checkbox",
+              defaultValue: false,
+              admin: {
+                description:
+                  "Uses Tavily, Firecrawl and Gemini calls, which count against plan limits. Server secrets are required.",
+              },
+            },
+            {
+              name: "discoveryIntervalHours",
+              type: "number",
+              defaultValue: 6,
+              min: 1,
+              max: 168,
+              required: true,
+            },
+            {
+              name: "maxPagesPerRun",
+              type: "number",
+              defaultValue: 10,
+              min: 1,
+              max: 30,
+              required: true,
+            },
+            {
+              name: "autoPublishOfficial",
+              type: "checkbox",
+              defaultValue: false,
+              admin: {
+                description:
+                  "Publish without review only from approved official sources with no uncertain fields.",
+              },
+            },
+            {
+              name: "discoveryQueries",
+              type: "array",
+              admin: {
+                description:
+                  "Leave empty to use the built-in searches for every category.",
+              },
+              fields: [
+                { name: "category", type: "text", required: true },
+                { name: "query", type: "text", required: true },
+              ],
+            },
+            {
+              name: "lastDiscoveryAt",
+              type: "date",
+              admin: { readOnly: true },
+            },
+            {
+              name: "lastDiscoveryReport",
+              type: "textarea",
+              admin: { readOnly: true },
+            },
+            {
+              name: "discoveryCursor",
+              type: "number",
+              admin: { hidden: true },
+            },
+          ],
+        },
+        {
           label: "Live",
           fields: [
             { name: "liveEnabled", type: "checkbox", defaultValue: false },

@@ -460,6 +460,27 @@ const save = protectedNoGuestProcedure
   .input(idInput.extend({ saved: z.boolean() }))
   .handler(async ({ context, input }) => {
     const saveKey = `${context.user.id}:${input.id}`;
+    const existing = await context.payload.find({
+      collection: "saved-opportunities",
+      where: { saveKey: { equals: saveKey } },
+      limit: 1,
+    });
+    // Popularity is the number of readers saving an item; it drives Trending.
+    const countSave = async (step: number) => {
+      const doc = await context.payload.findByID({
+        collection: "opportunities",
+        id: input.id,
+        depth: 0,
+        disableErrors: true,
+      });
+      if (doc) {
+        await context.payload.update({
+          collection: "opportunities",
+          id: input.id,
+          data: { popularity: Math.max(0, (doc.popularity ?? 0) + step) },
+        });
+      }
+    };
     if (!input.saved) {
       await context.payload.delete({
         collection: "saved-opportunities",
@@ -470,14 +491,12 @@ const save = protectedNoGuestProcedure
           ],
         },
       });
+      if (existing.docs.length) {
+        await countSave(-1);
+      }
       return { saved: false };
     }
     await opportunityDoc(context.payload, input.id);
-    const existing = await context.payload.find({
-      collection: "saved-opportunities",
-      where: { saveKey: { equals: saveKey } },
-      limit: 1,
-    });
     if (!existing.docs.length) {
       await context.payload.create({
         collection: "saved-opportunities",
@@ -488,6 +507,7 @@ const save = protectedNoGuestProcedure
           status: "Interested",
         },
       });
+      await countSave(1);
     }
     return { saved: true };
   });

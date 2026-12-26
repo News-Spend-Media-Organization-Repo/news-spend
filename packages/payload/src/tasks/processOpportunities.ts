@@ -208,7 +208,10 @@ export const processOpportunitiesTask: TaskConfig = {
     // Bounded work per run; cold sources are processed before recently polled ones.
     const sources = await payload.find({
       collection: "opportunity-sources",
-      where: { status: { equals: "approved" } },
+      where: {
+        status: { equals: "approved" },
+        sourceType: { not_equals: "website" },
+      },
       sort: "lastFetchedAt",
       limit: 10,
     });

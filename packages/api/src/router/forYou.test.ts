@@ -258,12 +258,14 @@ describe("forYou API", () => {
       { context }
     );
     expect(payload.docs("saved-opportunities")).toHaveLength(1);
+    expect(payload.docs("opportunities")[0]?.popularity).toBe(1);
     await call(
       forYouRouter.save,
       { id: opportunityId, saved: false },
       { context }
     );
     expect(payload.docs("saved-opportunities")).toHaveLength(0);
+    expect(payload.docs("opportunities")[0]?.popularity).toBe(0);
   });
   it("does not let users remove somebody else's save", async () => {
     const { context, payload } = fixture();
