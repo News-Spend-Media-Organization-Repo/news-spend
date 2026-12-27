@@ -87,8 +87,11 @@ export const commonAuthScreens = {
       path: "/tos/:goto",
     },
     options: {
-      animation: "slide_from_bottom",
-      presentation: "modal",
+      // A pop-up card over the screen that opened it.
+      animation: "fade",
+      contentStyle: { backgroundColor: "transparent" },
+      headerShown: false,
+      presentation: "transparentModal",
     },
   }),
   TermsOfUse: createNativeStackScreen({
