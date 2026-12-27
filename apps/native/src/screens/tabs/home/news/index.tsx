@@ -123,7 +123,7 @@ const SingleNews = () => {
           onPress={goBack}
           variant="ghost"
         >
-          <ArrowLeftIcon color="#00223d" size={20} />
+          <ArrowLeftIcon color="#111827" size={20} />
         </Button>
         <Text className="text-center">Failed to load news article</Text>
       </Screen>
@@ -141,7 +141,7 @@ const SingleNews = () => {
         onPress={goBack}
         variant="ghost"
       >
-        <ArrowLeftIcon color="#00223d" size={20} />
+        <ArrowLeftIcon color="#111827" size={20} />
       </Button>
       <SkeletonGroup className="flex-1" isLoading={!data}>
         <ScrollView

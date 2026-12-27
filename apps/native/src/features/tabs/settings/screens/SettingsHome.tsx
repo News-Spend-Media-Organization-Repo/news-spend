@@ -175,7 +175,7 @@ function SettingsHome() {
   const buildNumber = Application.nativeBuildVersion ?? "1";
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScrollView
         contentContainerStyle={{
           // Clear the floating Sign In / Log Out CTA, which sits above the

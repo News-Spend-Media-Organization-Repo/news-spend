@@ -53,8 +53,8 @@ const VideoNewsItem = ({ videoNews }: { videoNews: News }) => {
             source={url}
           />
         </Card.Header>
-        <Card.Footer className="absolute inset-be-0 inset-x-0 bg-p-500 px-5 py-3">
-          <Text className="font-bold text-s-50" numberOfLines={2}>
+        <Card.Footer className="absolute inset-be-0 inset-x-0 bg-s-75 px-5 py-3">
+          <Text className="font-bold text-p-500" numberOfLines={2}>
             {videoNews?.title}
           </Text>
         </Card.Footer>

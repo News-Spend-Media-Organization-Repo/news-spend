@@ -77,7 +77,7 @@ function DiscoverHome() {
   }, []);
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <TabBarHeightProvider value={tabBarHeight}>
         <Tabs.Container
           containerStyle={{ flex: 1 }}

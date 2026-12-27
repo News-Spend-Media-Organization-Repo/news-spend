@@ -191,11 +191,11 @@ const BoostLuck = () => {
         : `${hoursUntilStart} hour${hoursUntilStart === 1 ? "" : "s"}`;
 
   return (
-    <Screen className="gap-4 pb-safe" statusBarStyle="light">
+    <Screen className="gap-4 pb-safe" statusBarStyle="dark">
       <ScreenHeader
         right={
           <Text
-            className="text-white"
+            className="text-p-500"
             onPress={() => navigation.navigate("LotteryRules")}
           >
             Rules
@@ -282,7 +282,7 @@ const BoostLuck = () => {
           */}
           {boostsComplete ? (
             <Button
-              className="w-full flex-row items-center justify-center gap-2 rounded-lg bg-p-400 px-4 py-3"
+              className="w-full flex-row items-center justify-center gap-2 rounded-lg bg-accent px-4 py-3"
               onPress={() => {
                 toast.info("Your boosts are in", {
                   description:
@@ -291,8 +291,8 @@ const BoostLuck = () => {
                 navigation.navigate("LuckyAppWall");
               }}
             >
-              <CoinsIcon color="white" size={20} />
-              <Button.Label className="font-semibold text-white">
+              <CoinsIcon color="#111827" size={20} />
+              <Button.Label className="font-semibold text-accent-foreground">
                 Find Featured Offers
               </Button.Label>
             </Button>
@@ -323,9 +323,9 @@ const BoostLuck = () => {
               onUnavailable={onAdsUnavailable}
               surface="connect-brand-video"
             >
-              <Button className="w-full flex-row items-center justify-center gap-2 rounded-lg bg-p-400 px-4 py-3">
-                <CoinsIcon color="white" size={20} />
-                <Button.Label className="font-semibold text-white">
+              <Button className="w-full flex-row items-center justify-center gap-2 rounded-lg bg-accent px-4 py-3">
+                <CoinsIcon color="#111827" size={20} />
+                <Button.Label className="font-semibold text-accent-foreground">
                   Boost Your Luck
                 </Button.Label>
               </Button>

@@ -1,7 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Spinner } from "heroui-native/spinner";
-import { StarIcon } from "#/lib/icons";
 import { FormProvider, useForm } from "react-hook-form";
 import { View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
@@ -13,6 +12,7 @@ import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import FormTextInput from "#/components/heroui/text-input";
 import { toast } from "#/components/heroui/toast";
+import { StarIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
 
@@ -80,7 +80,7 @@ const Feedback = () => {
   const currentRating = watch("rating") ?? 0;
 
   return (
-    <Screen safeAreaEdges={["bottom"]} statusBarStyle="light">
+    <Screen safeAreaEdges={["bottom"]} statusBarStyle="dark">
       <KeyboardAwareScrollView
         bottomOffset={100}
         contentContainerClassName="gap-6 px-5 pt-5 pb-12"

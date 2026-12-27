@@ -120,7 +120,7 @@ function NewsItem({
               </Text>
             </View>
             <Chip className="bg-s-300" size="sm">
-              <Chip.Label className="text-white">
+              <Chip.Label className="text-accent-foreground">
                 {news?.points} points
               </Chip.Label>
             </Chip>

@@ -160,7 +160,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         bounces
         inactiveColor="gray"
         indicatorStyle={{
-          backgroundColor: "#fff",
+          backgroundColor: "#D97706",
         }}
         pressColor="transparent"
         renderIndicator={(indicatorProps) => {
@@ -169,7 +169,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         }}
         scrollEnabled
         style={{
-          backgroundColor: "#00223d",
+          backgroundColor: "#FEF3C7",
           height: 35,
         }}
         tabStyle={{
@@ -183,11 +183,11 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
 
   return (
     <>
-      {isFocused && <StatusBar style="light" />}
+      {isFocused && <StatusBar style="dark" />}
       <TabView
         commonOptions={{
           labelStyle: {
-            color: "#fff",
+            color: "#111827",
             fontSize: 14,
             fontFamily: "Inter-SemiBold",
             textTransform: "capitalize",

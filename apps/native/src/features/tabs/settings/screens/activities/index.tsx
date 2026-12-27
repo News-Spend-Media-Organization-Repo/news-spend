@@ -149,7 +149,7 @@ export default function Activities() {
   );
 
   return (
-    <Screen navigationBarButtonStyle="dark" statusBarStyle="light">
+    <Screen navigationBarButtonStyle="dark" statusBarStyle="dark">
       <DateRangePicker
         endDate={endDate}
         label="Custom date range"

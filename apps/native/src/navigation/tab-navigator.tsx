@@ -10,7 +10,7 @@ import NewsStack from "./home-stack";
 import { TAB_PATHS } from "./tab-paths";
 
 // Dark navy backing the native bar (matches splash + p-500).
-const TAB_BAR_BACKGROUND = "#00233D";
+const TAB_BAR_BACKGROUND = "#FFFFFF";
 
 export default createBottomTabNavigator({
   // No `tabBar` prop: with `implementation: "native"` that is what hides the
@@ -120,17 +120,17 @@ export default createBottomTabNavigator({
     tabBarStyle: {
       backgroundColor: TAB_BAR_BACKGROUND,
     },
-    // iOS 26+ renders a light adaptive glass bar: the active tab needs a
-    // dark tint to read on it. Android keeps the solid navy bar, so the
-    // active tab stays white there.
+    // iOS 26+ renders a light adaptive glass bar, so the active tab needs
+    // the darker amber there. Android uses a solid white bar.
     tabBarActiveTintColor: Platform.select({
-      ios: TAB_BAR_BACKGROUND,
-      android: "#FFFFFF",
+      ios: "#B45309",
+      android: "#B45309",
+      default: "#B45309",
     }),
-    tabBarInactiveTintColor: "#9CA3AF",
+    tabBarInactiveTintColor: "#6B7280",
     // Android Material 3 pill behind the active icon.
-    tabBarActiveIndicatorColor: "rgba(255,255,255,0.24)",
-    tabBarRippleColor: "rgba(255,255,255,0.32)",
+    tabBarActiveIndicatorColor: "rgba(245,158,11,0.25)",
+    tabBarRippleColor: "rgba(245,158,11,0.3)",
   },
   initialRouteName: "Home",
 });

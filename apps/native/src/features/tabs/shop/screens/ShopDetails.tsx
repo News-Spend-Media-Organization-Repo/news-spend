@@ -11,16 +11,15 @@ import {
 } from "@tanstack/react-query";
 import { Separator } from "heroui-native/separator";
 import { Spinner } from "heroui-native/spinner";
-import { ArrowLeftIcon, HeartIcon } from "#/lib/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import WebView from "react-native-webview";
-
 import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
+import { ArrowLeftIcon, HeartIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { useFavoriteStores } from "#/state/favoriteStoreState";
 
@@ -123,7 +122,7 @@ const ShopDetails = () => {
 
   const headerLeft = (
     <Button isIconOnly onPress={() => navigation.goBack()} variant="ghost">
-      <Icon color="#fff" name={ArrowLeftIcon} size={24} />
+      <Icon color="#111827" name={ArrowLeftIcon} size={24} />
     </Button>
   );
 
@@ -143,7 +142,7 @@ const ShopDetails = () => {
 
   if (openShop) {
     return (
-      <Screen preset="fixed" safeAreaEdges={["bottom"]} statusBarStyle="light">
+      <Screen preset="fixed" safeAreaEdges={["bottom"]} statusBarStyle="dark">
         <ScreenHeader
           left={headerLeft}
           right={headerRight}
@@ -183,7 +182,7 @@ const ShopDetails = () => {
   }
 
   return (
-    <Screen preset="scroll" statusBarStyle="light">
+    <Screen preset="scroll" statusBarStyle="dark">
       <ScreenHeader
         left={headerLeft}
         right={headerRight}

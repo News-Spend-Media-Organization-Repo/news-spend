@@ -219,7 +219,7 @@ export default function SignUp() {
                           onPress={() => navigation.navigate("TermsOfUse")}
                           size="sm"
                         >
-                          <LinkButton.Label className="text-accent text-sm underline">
+                          <LinkButton.Label className="text-s-500 text-sm underline">
                             Terms of Use
                           </LinkButton.Label>
                         </LinkButton>
@@ -228,7 +228,7 @@ export default function SignUp() {
                           onPress={() => navigation.navigate("PrivacyPolicy")}
                           size="sm"
                         >
-                          <LinkButton.Label className="text-accent text-sm underline">
+                          <LinkButton.Label className="text-s-500 text-sm underline">
                             Privacy Policy
                           </LinkButton.Label>
                         </LinkButton>

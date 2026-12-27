@@ -49,7 +49,7 @@ const EntryDetails = () => {
 
   if (isPending) {
     return (
-      <Screen statusBarStyle="light">
+      <Screen statusBarStyle="dark">
         <ScreenHeader title="Entry" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
@@ -60,7 +60,7 @@ const EntryDetails = () => {
 
   if (!data) {
     return (
-      <Screen statusBarStyle="light">
+      <Screen statusBarStyle="dark">
         <ScreenHeader title="Entry" />
         <View className="flex-1 items-center gap-2 px-6 py-16">
           <Icon color="#94a3b8" name={TicketIcon} size={40} />
@@ -78,7 +78,7 @@ const EntryDetails = () => {
   const { giveaway, purchases, boosts, featuredOffers, won } = data;
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScreenHeader title="Entry" />
 
       {/* Padding belongs to the body, not the Screen: Screen wraps the header

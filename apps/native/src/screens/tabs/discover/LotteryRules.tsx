@@ -8,7 +8,7 @@ const LotteryRules = () => {
   const _navigation = useNavigation("LotteryRules");
 
   return (
-    <Screen className="pb-safe" statusBarStyle="light">
+    <Screen className="pb-safe" statusBarStyle="dark">
       <ScreenHeader title="Giveaway Official Rules" />
 
       <ScrollView contentContainerClassName="gap-4 px-4 py-6">

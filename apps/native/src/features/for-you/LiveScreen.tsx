@@ -58,10 +58,10 @@ function LiveState({
         </Text>
         <Pressable
           accessibilityRole="button"
-          className="self-start rounded-xl bg-p-500 px-4 py-3"
+          className="self-start rounded-xl bg-accent px-4 py-3"
           onPress={retry}
         >
-          <Text className="font-bold text-white">Try again</Text>
+          <Text className="font-bold text-accent-foreground">Try again</Text>
         </Pressable>
       </View>
     );
@@ -97,10 +97,10 @@ function LiveState({
         </Text>
         <Pressable
           accessibilityRole="button"
-          className="self-start rounded-xl bg-p-500 px-4 py-3"
+          className="self-start rounded-xl bg-accent px-4 py-3"
           onPress={retry}
         >
-          <Text className="font-bold text-white">Retry stream</Text>
+          <Text className="font-bold text-accent-foreground">Retry stream</Text>
         </Pressable>
       </View>
     );
@@ -156,9 +156,9 @@ export default function LiveScreen() {
   }, [live.data?.enabled, player, streamUrl]);
 
   return (
-    <Screen statusBarStyle="light">
-      <View className="flex-row items-center bg-p-500 px-4 py-2 pt-safe-offset-1">
-        <Text className="font-bold text-lg text-white">Live</Text>
+    <Screen statusBarStyle="dark">
+      <View className="flex-row items-center bg-s-75 px-4 py-2 pt-safe-offset-1">
+        <Text className="font-bold text-lg text-p-500">Live</Text>
       </View>
       <View className="flex-1 gap-5 px-4 py-5">
         <Text className="text-muted">

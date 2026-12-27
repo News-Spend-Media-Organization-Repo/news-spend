@@ -324,7 +324,7 @@ export default function DataManager() {
   ];
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <View className="gap-4">
         <ListGroup variant="transparent">
           {notificationOptions.map((option, index) => (

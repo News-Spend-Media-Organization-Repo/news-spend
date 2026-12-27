@@ -32,7 +32,7 @@ export const ArticleUnavailable = ({
       onPress={onBack}
       variant="ghost"
     >
-      <ArrowLeftIcon color="#00223d" size={20} />
+      <ArrowLeftIcon color="#111827" size={20} />
     </Button>
     <View className="items-center gap-2">
       <Text className="text-center" variant="HeadingLarge">

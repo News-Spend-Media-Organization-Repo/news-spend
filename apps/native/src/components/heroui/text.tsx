@@ -19,7 +19,7 @@ const textVariants = tv({
       subtitle: "font-semibold text-[19px]",
       body: "font-normal text-sm/[19.6px]",
       caption: "text-sm text-subtle-text",
-      link: "font-medium text-accent text-sm underline",
+      link: "font-medium text-s-500 text-sm underline",
     },
   },
   defaultVariants: {

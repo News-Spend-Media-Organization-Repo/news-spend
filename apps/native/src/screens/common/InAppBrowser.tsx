@@ -299,10 +299,10 @@ export default function InAppBrowser({
     <Screen
       preset="fixed"
       safeAreaEdges={hideHeader ? [] : ["bottom"]}
-      statusBarStyle="light"
+      statusBarStyle="dark"
     >
       {hideHeader ? null : (
-        <View className="bg-p-500 pt-safe-offset-1">
+        <View className="bg-s-75 pt-safe-offset-1">
           <View className="relative w-full flex-row items-center px-3 py-2">
             <PressableFeedback
               accessibilityLabel={canGoBack ? "Go back" : "Close browser"}
@@ -312,7 +312,7 @@ export default function InAppBrowser({
               onPress={onLeftPress}
             >
               <Icon
-                color="white"
+                color="#111827"
                 name={canGoBack ? ArrowLeftIcon : XIcon}
                 size={24}
               />
@@ -320,13 +320,13 @@ export default function InAppBrowser({
 
             <View className="flex-1 items-center justify-center">
               <Text
-                className="font-medium text-base text-white"
+                className="font-medium text-base text-p-500"
                 numberOfLines={1}
               >
                 {title ?? domain}
               </Text>
               {title && domain ? (
-                <Text className="text-white/70 text-xs" numberOfLines={1}>
+                <Text className="text-gray-600 text-xs" numberOfLines={1}>
                   {domain}
                 </Text>
               ) : null}
@@ -341,7 +341,7 @@ export default function InAppBrowser({
                   hitSlop={20}
                   onPress={onClosePress}
                 >
-                  <Icon color="white" name={XIcon} size={22} />
+                  <Icon color="#111827" name={XIcon} size={22} />
                 </PressableFeedback>
               ) : null}
 
@@ -353,7 +353,7 @@ export default function InAppBrowser({
                 onPress={() => setMenuOpen(true)}
               >
                 <Icon
-                  color="white"
+                  color="#111827"
                   name={DotsThreeOutlineVerticalIcon}
                   size={20}
                 />

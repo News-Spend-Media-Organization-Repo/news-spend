@@ -1,9 +1,9 @@
 import { Linking, Pressable, View } from "react-native";
+import { Screen } from "#/components/heroui/screen";
+import { Text } from "#/components/heroui/text";
 import { FacebookIcon } from "#/components/icons/FacebookIcon";
 import { InstagramIcon } from "#/components/icons/InstagramIcon";
 import { YouTubeIcon } from "#/components/icons/YouTubeIcon";
-import { Screen } from "#/components/heroui/screen";
-import { Text } from "#/components/heroui/text";
 
 const socials = [
   {
@@ -25,7 +25,7 @@ const socials = [
 
 export default function Socials() {
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <View className="gap-3 px-3 pt-2">
         <Text className="text-center" variant="subtitle">
           Follow us on social media

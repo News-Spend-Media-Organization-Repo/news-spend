@@ -139,7 +139,7 @@ function LuckyAppWall() {
   }
 
   return (
-    <Screen className="pb-safe" statusBarStyle="light">
+    <Screen className="pb-safe" statusBarStyle="dark">
       <ScreenHeader title="Featured Offers" />
 
       <View className="flex-1">

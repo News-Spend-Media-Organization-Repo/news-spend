@@ -47,7 +47,9 @@ export function AppItem({ item, onPress, loading }: AppItemProps) {
             </View>
           ) : (
             <View className="flex-row self-end rounded-full bg-s-300 px-2 py-1">
-              <Text className="text-white text-xs">{item.points} points</Text>
+              <Text className="text-accent-foreground text-xs">
+                {item.points} points
+              </Text>
             </View>
           )}
         </View>

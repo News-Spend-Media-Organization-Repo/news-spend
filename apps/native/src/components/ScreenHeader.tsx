@@ -20,7 +20,7 @@ const ScreenHeader = ({ title, left, right, className }: ScreenHeaderProps) => {
   return (
     <View
       className={cn(
-        "relative w-full flex-row items-center justify-center bg-p-500 px-3 py-2 pt-safe-offset-1",
+        "relative w-full flex-row items-center justify-center bg-s-75 px-3 py-2 pt-safe-offset-1",
         className
       )}
     >
@@ -31,7 +31,7 @@ const ScreenHeader = ({ title, left, right, className }: ScreenHeaderProps) => {
         onPress={goBack}
       >
         {left === undefined ? (
-          <Icon color="white" name={ArrowLeftIcon} size={24} />
+          <Icon color="#111827" name={ArrowLeftIcon} size={24} />
         ) : (
           left
         )}
@@ -42,7 +42,7 @@ const ScreenHeader = ({ title, left, right, className }: ScreenHeaderProps) => {
             control — a giveaway, an article — and without this a long one wraps
             and grows the bar, pushing the screen down with it. */}
         <Text
-          className="font-medium text-base text-white capitalize"
+          className="font-medium text-base text-p-500 capitalize"
           numberOfLines={1}
         >
           {title}

@@ -5,6 +5,7 @@ import {
 } from "@react-navigation/native-stack";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns/format";
+import { Image } from "expo-image";
 import { Suspense, useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSnapshot } from "valtio";
@@ -40,12 +41,15 @@ const Header = ({ navigation }: NativeStackHeaderProps) => {
   );
 
   return (
-    <View className="flex-row items-center justify-between bg-p-500 px-2 pt-safe pb-2">
+    <View className="flex-row items-center justify-between bg-s-75 px-2 pt-safe pb-2">
       <View>
-        <Text className="font-bold text-background text-base uppercase">
-          News Spend Media
-        </Text>
-        <Text className="text-white/60 text-xs">
+        <Image
+          accessibilityLabel="News Spend Media"
+          contentFit="contain"
+          source={require("#/images/welcome-logo.png")}
+          style={{ width: 48, height: 48 }}
+        />
+        <Text className="text-gray-600 text-xs">
           {format(new Date(), "EEEE, d MMMM")}
         </Text>
       </View>
@@ -53,22 +57,22 @@ const Header = ({ navigation }: NativeStackHeaderProps) => {
         <Pressable
           accessibilityLabel="Search"
           accessibilityRole="button"
-          className="size-[38px] items-center justify-center rounded-full bg-white/10"
+          className="size-[38px] items-center justify-center rounded-full bg-accent"
           hitSlop={8}
           onPress={() => navigation.navigate("Search")}
         >
-          <Icon color="#fff" name={MagnifyingGlassIcon} size={20} />
+          <Icon color="#111827" name={MagnifyingGlassIcon} size={20} />
         </Pressable>
         <Pressable
           accessibilityLabel={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
           accessibilityRole="button"
-          className="relative size-[38px] items-center justify-center rounded-full bg-white/10"
+          className="relative size-[38px] items-center justify-center rounded-full bg-accent"
           hitSlop={8}
           onPress={() => navigation.navigate("NotificationsInbox")}
         >
-          <Icon color="#fff" name={BellIcon} size={20} />
+          <Icon color="#111827" name={BellIcon} size={20} />
           {unreadCount > 0 ? (
-            <View className="absolute -top-1 -right-1 size-4 items-center justify-center rounded-full border-2 border-p-500 bg-orange-500">
+            <View className="absolute -top-1 -right-1 size-4 items-center justify-center rounded-full border-2 border-white bg-orange-600">
               <Text className="font-bold text-[9px] text-white">
                 {unreadCount > 9 ? "9+" : unreadCount}
               </Text>
@@ -100,7 +104,7 @@ export default createNativeStackNavigator({
         // The header is always navy, so the bar is always light. Leaving it to
         // `auto` made it follow whichever `Screen` last mounted — dark icons on
         // a dark bar after a light screen.
-        statusBarStyle: "light",
+        statusBarStyle: "dark",
       },
     },
     Search: {

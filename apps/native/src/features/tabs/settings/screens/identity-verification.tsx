@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { cn } from "heroui-native/utils";
-import { CheckCircleIcon, ShieldCheckIcon } from "#/lib/icons";
 import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { ScreenHeader } from "#/components";
@@ -11,6 +10,7 @@ import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { toast } from "#/components/heroui/toast";
+import { CheckCircleIcon, ShieldCheckIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
 
 /**
@@ -121,7 +121,7 @@ export default function IdentityVerification() {
   }, [start, queryClient, pollForDecision]);
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScreenHeader title="Verify Identity" />
       <View className="flex-1 items-center justify-center gap-4 px-5 pb-8">
         <View

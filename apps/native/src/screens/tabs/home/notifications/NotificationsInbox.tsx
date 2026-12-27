@@ -37,7 +37,7 @@ function InboxHeader({ onMarkAllRead }: { onMarkAllRead: () => void }) {
   const goBack = useSafeBack();
 
   return (
-    <View className="flex-row items-center gap-2 bg-p-500 px-3 pt-safe pb-2">
+    <View className="flex-row items-center gap-2 bg-s-75 px-3 pt-safe pb-2">
       <Pressable
         accessibilityLabel="Go back"
         accessibilityRole="button"
@@ -45,10 +45,10 @@ function InboxHeader({ onMarkAllRead }: { onMarkAllRead: () => void }) {
         hitSlop={8}
         onPress={goBack}
       >
-        <Icon color="#fff" name={CaretLeftIcon} size={24} />
+        <Icon color="#111827" name={CaretLeftIcon} size={24} />
       </Pressable>
 
-      <Text className="flex-1 font-bold text-white text-xl">Notifications</Text>
+      <Text className="flex-1 font-bold text-p-500 text-xl">Notifications</Text>
 
       <Pressable
         accessibilityRole="button"
@@ -80,7 +80,7 @@ function Filters({
             accessibilityState={{ selected }}
             className={cn(
               "rounded-full border px-3 py-1.5",
-              selected ? "border-p-500 bg-p-500" : "border-gray-300 bg-white"
+              selected ? "border-accent bg-accent" : "border-gray-300 bg-white"
             )}
             key={value}
             onPress={() => onChange(value)}
@@ -88,7 +88,7 @@ function Filters({
             <Text
               className={cn(
                 "font-medium text-sm",
-                selected ? "text-white" : "text-gray-600"
+                selected ? "text-accent-foreground" : "text-gray-600"
               )}
             >
               {label}

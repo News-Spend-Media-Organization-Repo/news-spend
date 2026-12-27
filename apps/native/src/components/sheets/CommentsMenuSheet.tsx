@@ -28,7 +28,7 @@ function Row({
       onPress={onPress}
     >
       <View className="size-9 items-center justify-center rounded-full bg-background">
-        <Icon color="#00223D" name={icon} size={17} />
+        <Icon color="#111827" name={icon} size={17} />
       </View>
       <View className="flex-1 gap-0.5">
         <Text className="font-semibold text-[15px] text-foreground">

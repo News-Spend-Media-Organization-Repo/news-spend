@@ -44,7 +44,7 @@ type RateAppSheetProps = {
 
 type Notice = "offline" | "unavailable" | null;
 
-const NAVY = "#00223d";
+const INK = "#111827";
 const STAR_ON = "#FFB800";
 const STAR_OFF = "#CBD5E1";
 
@@ -115,7 +115,7 @@ function ActionButton({
   primary: boolean;
   onPress: () => void;
 }) {
-  const color = primary ? "#FFFFFF" : NAVY;
+  const color = primary ? "#111827" : INK;
   return (
     <Button
       className="h-14 w-full rounded-2xl"

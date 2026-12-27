@@ -79,7 +79,7 @@ export default function DateOfBirthDialog({
           <Dialog.Close className="absolute top-1 right-2" variant="ghost" />
 
           <View className="items-center gap-2">
-            <Icon color="#00223d" name={CakeIcon} size={40} weight="fill" />
+            <Icon color="#111827" name={CakeIcon} size={40} weight="fill" />
             <Text className="text-center font-semibold text-lg">
               One thing first
             </Text>

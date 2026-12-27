@@ -7,8 +7,8 @@ import Discover from "#/screens/tabs/discover/DiscoverHome";
 
 function DiscoverHeader() {
   return (
-    <View className="bg-p-500 px-2 pt-safe-offset-1 pb-2">
-      <Text className="font-bold text-background text-base uppercase">
+    <View className="bg-s-75 px-2 pt-safe-offset-1 pb-2">
+      <Text className="font-bold text-base text-p-500 uppercase">
         Points Mall
       </Text>
     </View>

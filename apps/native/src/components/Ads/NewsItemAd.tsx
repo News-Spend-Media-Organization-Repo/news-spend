@@ -93,7 +93,7 @@ function NewsItemAds({
           </Text>
           <View className="flex-row items-center justify-between">
             <Text className="text-p-500">{partnerName}</Text>
-            <Text className="rounded-full bg-s-300 px-2 py-1 text-white text-xs">
+            <Text className="rounded-full bg-s-300 px-2 py-1 text-accent-foreground text-xs">
               {ctaLabel}
             </Text>
           </View>

@@ -205,7 +205,7 @@ export default function Notifications() {
   }
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ListGroup variant="transparent">
         {NOTIFICATION_CONFIGS.map((config, index) => (
           <View key={config.type}>

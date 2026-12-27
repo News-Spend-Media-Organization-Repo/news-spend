@@ -126,7 +126,7 @@ export default function GameLauncher({
   const message = MESSAGES[gate];
 
   return (
-    <Screen preset="fixed" statusBarStyle="light">
+    <Screen preset="fixed" statusBarStyle="dark">
       <ScreenHeader title="Games" />
       <View className="flex-1 items-center justify-center gap-4 px-6">
         {message ? (

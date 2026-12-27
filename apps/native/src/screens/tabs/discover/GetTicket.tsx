@@ -94,12 +94,12 @@ const GetTicket = () => {
   };
 
   return (
-    <Screen className="bg-p-300" statusBarStyle="light">
+    <Screen className="bg-s-75" statusBarStyle="dark">
       <ScreenHeader
-        className="bg-p-300"
+        className="bg-s-75"
         right={
           <Text
-            className="text-white"
+            className="text-p-500"
             onPress={() => navigation.navigate("LotteryRules")}
           >
             Rules
@@ -110,7 +110,7 @@ const GetTicket = () => {
 
       <View className="gap-5 px-4">
         <View className="gap-4">
-          <Text className="text-center text-s-50 text-xl">
+          <Text className="text-center text-p-500 text-xl">
             Win Dream Points, airtime, data bundles, and other prizes
           </Text>
 
@@ -222,7 +222,7 @@ const GetTicket = () => {
             read rather than stated: the copy said 50 while the giveaway
             charged 100, which is the sort of thing people notice only after
             their points have gone. */}
-        <Text className="mt-2 text-[15px] text-p-50">
+        <Text className="mt-2 text-[15px] text-p-500">
           Each Giveaway Ticket costs {currentLottery?.ticketPrice ?? 0} Dream
           Points. The more tickets you hold, the greater your chance of winning.
         </Text>

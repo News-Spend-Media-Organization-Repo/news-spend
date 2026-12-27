@@ -23,7 +23,7 @@ export function StandardItem({
     >
       {IconComponent && (
         <Icon
-          className={isSelected ? "text-accent" : "text-subtlest"}
+          className={isSelected ? "text-s-500" : "text-subtlest"}
           name={IconComponent}
           size={20}
         />
@@ -31,7 +31,7 @@ export function StandardItem({
       <Text
         className={cn(
           "flex-1",
-          isSelected ? "font-medium text-accent" : "text-subtlest"
+          isSelected ? "font-medium text-s-500" : "text-subtlest"
         )}
       >
         {label}
@@ -62,13 +62,13 @@ export function CheckboxItem({
     >
       {IconComponent && (
         <IconComponent
-          className={isSelected ? "text-accent" : "text-gray-500"}
+          className={isSelected ? "text-s-500" : "text-gray-500"}
         />
       )}
       <Text
         className={cn(
           "flex-1",
-          isSelected ? "font-medium text-accent" : "text-gray-500"
+          isSelected ? "font-medium text-s-500" : "text-gray-500"
         )}
       >
         {label}

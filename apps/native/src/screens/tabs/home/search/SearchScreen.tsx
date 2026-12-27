@@ -60,7 +60,7 @@ function SearchHeader({
   onCancel: () => void;
 }) {
   return (
-    <View className="flex-row items-center gap-2 bg-p-500 px-3 pt-safe pb-2">
+    <View className="flex-row items-center gap-2 bg-s-75 px-3 pt-safe pb-2">
       {/* heroui-native SearchField: icon placement, padding and the clear
           button's visibility come from the component. Restyled as the white
           pill on the navy header. */}
@@ -89,7 +89,7 @@ function SearchHeader({
         hitSlop={8}
         onPress={onCancel}
       >
-        <Text className="font-semibold text-base text-white">Cancel</Text>
+        <Text className="font-semibold text-base text-p-500">Cancel</Text>
       </Pressable>
     </View>
   );
@@ -129,7 +129,7 @@ function CategoryChips({
               accessibilityState={{ selected: active }}
               className={
                 active
-                  ? "rounded-full bg-p-500 px-4 py-1.5"
+                  ? "rounded-full bg-accent px-4 py-1.5"
                   : "rounded-full border border-gray-300 bg-white px-4 py-1.5"
               }
               key={id ?? "all"}
@@ -138,7 +138,7 @@ function CategoryChips({
               <Text
                 className={
                   active
-                    ? "font-semibold text-sm text-white"
+                    ? "font-semibold text-accent-foreground text-sm"
                     : "font-semibold text-gray-600 text-sm"
                 }
               >
@@ -225,14 +225,17 @@ function BrowseCategories({
         {categories.map((category) => (
           <Pressable
             accessibilityRole="button"
-            className="h-[52px] w-[48%] flex-row items-center justify-between rounded-lg bg-p-500 px-4"
+            className="h-[52px] w-[48%] flex-row items-center justify-between rounded-lg bg-accent px-4"
             key={category.id}
             onPress={() => onSelect(category)}
           >
-            <Text className="flex-1 font-bold text-white" numberOfLines={1}>
+            <Text
+              className="flex-1 font-bold text-accent-foreground"
+              numberOfLines={1}
+            >
               {category.title}
             </Text>
-            <Icon color="#fff" name={CaretRightIcon} size={16} />
+            <Icon color="#111827" name={CaretRightIcon} size={16} />
           </Pressable>
         ))}
       </View>
@@ -390,10 +393,12 @@ export default function SearchScreen() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                className="rounded-full bg-p-500 px-5 py-2"
+                className="rounded-full bg-accent px-5 py-2"
                 onPress={() => refetch()}
               >
-                <Text className="font-semibold text-white">Retry</Text>
+                <Text className="font-semibold text-accent-foreground">
+                  Retry
+                </Text>
               </Pressable>
             </View>
           ) : (

@@ -3,7 +3,6 @@ import { useNavigation } from "@react-navigation/native";
 import { Checkbox } from "heroui-native/checkbox";
 import { ControlField } from "heroui-native/control-field";
 import { Spinner } from "heroui-native/spinner";
-import { WarningCircleIcon } from "#/lib/icons";
 import { useState } from "react";
 import { FormProvider, type SubmitHandler, useForm } from "react-hook-form";
 import { Alert, Keyboard, View } from "react-native";
@@ -16,6 +15,7 @@ import { Text } from "#/components/heroui/text";
 import FormTextInput from "#/components/heroui/text-input";
 import { toast } from "#/components/heroui/toast";
 import { useDeleteAccount } from "#/hooks/auth";
+import { WarningCircleIcon } from "#/lib/icons";
 import { logout } from "#/state/auth";
 
 const deleteAccountSchema = z.object({
@@ -134,7 +134,7 @@ function DeleteAccount() {
   };
 
   return (
-    <Screen safeAreaEdges={["bottom"]} statusBarStyle="light">
+    <Screen safeAreaEdges={["bottom"]} statusBarStyle="dark">
       <KeyboardAwareScrollView
         bottomOffset={40}
         contentContainerClassName="gap-6 px-5 pt-5 pb-12"

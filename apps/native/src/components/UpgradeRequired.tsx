@@ -1,10 +1,9 @@
-import { ArrowClockwiseIcon } from "#/lib/icons";
 import { Linking, Platform, View } from "react-native";
 import { useSnapshot } from "valtio";
-
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
+import { ArrowClockwiseIcon } from "#/lib/icons";
 import { upgradeState } from "#/state/upgrade";
 
 /**
@@ -38,7 +37,7 @@ export function UpgradeRequired() {
 
   return (
     <View className="absolute inset-0 z-50 items-center justify-center gap-5 bg-background px-8">
-      <Icon color="#00223d" name={ArrowClockwiseIcon} size={52} weight="fill" />
+      <Icon color="#111827" name={ArrowClockwiseIcon} size={52} weight="fill" />
 
       <View className="gap-2">
         <Text className="text-center font-semibold text-xl">

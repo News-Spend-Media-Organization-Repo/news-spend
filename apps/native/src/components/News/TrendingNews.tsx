@@ -190,8 +190,8 @@ const TrendingNewsItem = ({ item }: { item: News }) => {
           marginHorizontal: SPACING,
         }}
       >
-        <Card.Footer className="absolute inset-x-0 bottom-0 z-10 flex-1 bg-p-500">
-          <Text className="px-5 py-3 font-bold text-s-50" numberOfLines={2}>
+        <Card.Footer className="absolute inset-x-0 bottom-0 z-10 flex-1 bg-s-75">
+          <Text className="px-5 py-3 font-bold text-p-500" numberOfLines={2}>
             {item.title}
           </Text>
         </Card.Footer>

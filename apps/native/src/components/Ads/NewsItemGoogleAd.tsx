@@ -173,7 +173,7 @@ const NewsItemGoogleAds = memo(({ item, tab }: NewsItemGoogleAdProp) => {
                 <View />
               )}
               <NativeAsset assetType={NativeAssetType.CALL_TO_ACTION}>
-                <Text className="rounded-full bg-s-300 px-2 py-1 text-white text-xs">
+                <Text className="rounded-full bg-s-300 px-2 py-1 text-accent-foreground text-xs">
                   {nativeAd.callToAction}
                 </Text>
               </NativeAsset>

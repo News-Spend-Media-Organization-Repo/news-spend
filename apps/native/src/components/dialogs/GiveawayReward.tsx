@@ -190,7 +190,7 @@ export default memo(function GiveawayReward() {
             <View className="gap-4 px-5 pt-2 pb-8">
               <View className="items-center gap-2">
                 <Icon
-                  color="#00223d"
+                  color="#111827"
                   name={TrophyIcon}
                   size={48}
                   weight="fill"
@@ -255,7 +255,7 @@ export default memo(function GiveawayReward() {
               {phase === "sealed" ? (
                 <View className="items-center gap-2">
                   <Icon
-                    color="#00223d"
+                    color="#111827"
                     name={SealQuestionIcon}
                     size={48}
                     weight="fill"
@@ -270,7 +270,7 @@ export default memo(function GiveawayReward() {
               ) : (
                 <View className="items-center gap-2">
                   <Icon
-                    color="#00223d"
+                    color="#111827"
                     name={won ? TrophyIcon : TicketIcon}
                     size={48}
                     weight="fill"

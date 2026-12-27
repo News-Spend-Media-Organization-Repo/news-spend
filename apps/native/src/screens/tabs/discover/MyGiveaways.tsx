@@ -233,7 +233,9 @@ function PrizeCard({
               rest open their record, so every card carries an affordance. */}
           {prize.claimable ? (
             <View className="rounded-full bg-s-400 px-3 py-1">
-              <Text className="font-semibold text-white text-xs">Claim</Text>
+              <Text className="font-semibold text-accent-foreground text-xs">
+                Claim
+              </Text>
             </View>
           ) : (
             <Icon
@@ -359,7 +361,7 @@ const MyGiveaways = () => {
   const isEmpty = actionablePrizes.length === 0 && history.length === 0;
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScreenHeader title="My Giveaways" />
 
       <Tabs

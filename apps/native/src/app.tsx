@@ -85,7 +85,7 @@ const myCustomTheme: Theme = {
   colors: {
     ...DefaultTheme.colors,
     background: "#fff",
-    card: "#00223D",
+    card: "#FFFBEB",
   },
 };
 

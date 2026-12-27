@@ -163,10 +163,10 @@ const ShareApp = () => {
   );
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScrollView showsVerticalScrollIndicator={false}>
         <Text className="px-4 py-2">
-          Earn <Text className="font-semibold text-accent">20</Text> credits for
+          Earn <Text className="font-semibold text-s-500">20</Text> credits for
           every friend you invite
         </Text>
 
