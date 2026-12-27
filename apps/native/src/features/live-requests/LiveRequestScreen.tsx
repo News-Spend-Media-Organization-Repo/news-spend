@@ -106,7 +106,7 @@ export default function LiveRequestScreen({
 
   const request = detail.data;
   return (
-    <Screen className="bg-white" statusBarStyle="light">
+    <Screen className="bg-white" statusBarStyle="dark">
       <KeyboardAwareScrollView contentContainerClassName="gap-4 px-4 pt-3 pb-safe-4">
         {detail.isPending ? <ActivityIndicator /> : null}
         {detail.isError ? (

@@ -36,7 +36,7 @@ export default function LiveRequestsScreen() {
   }
 
   return (
-    <Screen className="bg-white" statusBarStyle="light">
+    <Screen className="bg-white" statusBarStyle="dark">
       <ScrollView contentContainerClassName="gap-4 px-4 pt-3 pb-safe-4">
         <Text>
           Our editors ask what is happening near you. Send what you have seen,
