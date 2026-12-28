@@ -21,14 +21,22 @@ describe("partner-content-events collection", () => {
     expect(await update?.({} as never)).toBe(false);
   });
 
-  test("event is exactly impression or click", () => {
+  test("event covers impressions, clicks and video playback", () => {
     const event = find("event");
     expect(event?.type).toBe("select");
     const options =
       event?.type === "select"
         ? event.options.map((o) => (typeof o === "string" ? o : o.value))
         : [];
-    expect(options).toEqual(["impression", "click"]);
+    expect(options).toEqual([
+      "impression",
+      "click",
+      "video_start",
+      "video_25",
+      "video_50",
+      "video_75",
+      "video_complete",
+    ]);
   });
 
   test("dedupe indexes", () => {
