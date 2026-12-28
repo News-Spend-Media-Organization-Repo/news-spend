@@ -18,6 +18,8 @@ export type AllStoreInput = z.infer<typeof allStoreInput>;
 const trackEventInput = z.object({
   storeId: z.string(),
   userId: z.string().optional(),
+  /** Absent from app versions that predate unique counts. */
+  sessionId: z.string().min(1).max(200).optional(),
   device: z
     .enum(["mobile", "tablet", "desktop", "unknown"])
     .optional()
@@ -66,6 +68,7 @@ const trackView = publicProcedure
         store: input.storeId,
         type: "view",
         userId: input.userId,
+        sessionId: input.sessionId,
         device: input.device,
         platform: input.platform,
         timestamp: new Date().toISOString(),
@@ -88,6 +91,7 @@ const trackClick = publicProcedure
         store: input.storeId,
         type: "click",
         userId: input.userId,
+        sessionId: input.sessionId,
         device: input.device,
         platform: input.platform,
         timestamp: new Date().toISOString(),

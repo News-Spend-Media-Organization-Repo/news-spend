@@ -211,7 +211,7 @@ describe("storeRouter.trackView", () => {
     });
   });
 
-  it("passes userId, device and platform", async () => {
+  it("passes userId, sessionId, device and platform", async () => {
     const payload = createFakePayload({
       collections: { partners: [store()] },
     });
@@ -219,13 +219,20 @@ describe("storeRouter.trackView", () => {
 
     await call(
       storeRouter.trackView,
-      { storeId: "s1", userId: "u1", device: "mobile", platform: "ios" },
+      {
+        storeId: "s1",
+        userId: "u1",
+        sessionId: "session-1",
+        device: "mobile",
+        platform: "ios",
+      },
       { context: ctx }
     );
 
     const analyticsDoc = payload.docs("shop-analytics")[0];
     expect(analyticsDoc).toMatchObject({
       userId: "u1",
+      sessionId: "session-1",
       device: "mobile",
       platform: "ios",
     });
@@ -273,6 +280,24 @@ describe("storeRouter.trackClick", () => {
       type: "click",
       device: "unknown",
       platform: "web",
+    });
+  });
+
+  it("passes the session on", async () => {
+    const payload = createFakePayload({
+      collections: { partners: [store()] },
+    });
+    const ctx = mockContext({ payload });
+
+    await call(
+      storeRouter.trackClick,
+      { storeId: "s1", sessionId: "session-1" },
+      { context: ctx }
+    );
+
+    expect(payload.docs("shop-analytics")[0]).toMatchObject({
+      type: "click",
+      sessionId: "session-1",
     });
   });
 

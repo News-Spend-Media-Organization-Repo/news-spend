@@ -100,6 +100,7 @@ export type {
   PartnerIntegration,
   PostbackHealth,
   RecentConversion,
+  ShopTotals,
 } from "./partner";
 export {
   OUTLIER_MIN_SESSIONS,
