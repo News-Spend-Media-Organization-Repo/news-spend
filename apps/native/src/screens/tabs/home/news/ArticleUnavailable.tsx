@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
-import { ArrowLeftIcon } from "#/lib/icons";
+import { ArticleBack } from "#/navigation/article-back";
 
 type ArticleUnavailableProps = {
   onBack: () => void;
@@ -26,14 +26,7 @@ export const ArticleUnavailable = ({
     navigationBarButtonStyle="dark"
     statusBarStyle="auto"
   >
-    <Button
-      accessibilityLabel="Go back"
-      className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-surface/80"
-      onPress={onBack}
-      variant="ghost"
-    >
-      <ArrowLeftIcon className="text-foreground" size={20} />
-    </Button>
+    <ArticleBack onPress={onBack} />
     <View className="items-center gap-2">
       <Text className="text-center" variant="HeadingLarge">
         This article is no longer available

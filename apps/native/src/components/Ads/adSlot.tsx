@@ -2,22 +2,15 @@ import { View } from "react-native";
 
 import { Text } from "../heroui/text";
 
+/** As big as a story's photo, for an advertiser's logo standing in for one. */
+export const AD_PHOTO_SIZE = 104;
+
 /**
- * Google will not serve video to a media view smaller than 120 in either
- * dimension (dp on Android, points on iOS), and the SDK warns that smaller
- * slots "will be demonetized". At 100 this placement was shutting out every
- * video creative, and the native ad validator flagged it on each ad. The size
- * is a policy floor, not a styling choice, so it applies to every ad rather
- * than only those that turn out to carry video.
- *
- * Two points over the floor, not on it. Measured on an iPhone 17 Pro the media
- * view was exactly 120 and the validator still said it was too small, while an
- * iPhone X with the same layout passed. Native frames are floats, so a value
- * that is nominally 120 can land a hair under, and a check that compares
- * strictly then fails on some devices and not others. A margin removes the
- * question.
+ * Google's own picture view, two over the 120 its checker asks for on each
+ * side. At exactly 120 an iPhone 17 Pro still failed: frames are floats and can
+ * land a hair under.
  */
-export const MEDIA_SIZE = 122;
+export const AD_MEDIA_SIZE = 122;
 
 /**
  * Keeps every asset strictly inside the ad view instead of flush against its
@@ -36,35 +29,22 @@ export const MEDIA_SIZE = 122;
 export const ASSET_INSET = 1;
 
 /**
- * Space kept clear beneath the thumbnail for the SDK's AdChoices icon, which
- * ad-loader pins to the bottom-left corner of the ad view. Google's guidance
- * is to leave room in the chosen corner instead of letting the icon land on
- * the creative, where it can be hard to see. Reserving it as a minimum height
- * means a tall text column still gets its own height for free.
+ * What a slot shows before anything has filled it. As tall as an ad with a
+ * square picture, the usual kind, so the stories below stay where they are.
  */
-export const ADCHOICES_GUTTER = 20;
-
-/**
- * The height every state of a Google ad slot reserves.
- *
- * A slot is in one of four states — waiting on Google, filled by Google,
- * waiting on the partner fallback, filled by the partner — and each of them is
- * a different component. Any difference between their heights is a layout
- * shift in the middle of the feed: the row shrinks to nothing while the
- * partner ad loads, then grows back when it arrives, and everything below it
- * jumps twice. One reserved height removes that.
- */
-export const AD_SLOT_HEIGHT = MEDIA_SIZE + ADCHOICES_GUTTER + ASSET_INSET * 2;
-
-/** What a slot shows before anything has filled it. */
 export function AdPlaceholder() {
   return (
     <View
-      className="items-center justify-center bg-background px-2.5 opacity-60"
-      style={{ minHeight: AD_SLOT_HEIGHT }}
+      className="flex-row items-center gap-3.5"
+      style={{ padding: ASSET_INSET }}
       testID="ad-placeholder"
     >
-      <Text className="font-bold text-p-500">Advertisement</Text>
+      <View
+        className="rounded-xl bg-[#F3F6F8]"
+        style={{ height: AD_MEDIA_SIZE, width: AD_MEDIA_SIZE }}
+        testID="ad-placeholder-photo"
+      />
+      <Text className="text-[#5C5C66] text-[13px]">Advertisement</Text>
     </View>
   );
 }

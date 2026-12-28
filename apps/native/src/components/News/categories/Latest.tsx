@@ -3,12 +3,11 @@ import {
   type LegendListRef,
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
-import type { PartnerContent } from "@news-spend-media/payload/types";
+import type { News } from "@news-spend-media/payload/types";
 import { useScrollToTop } from "@react-navigation/native";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Separator } from "heroui-native/separator";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Spinner } from "heroui-native/spinner";
-import type { JSX, RefObject } from "react";
+import type { RefObject } from "react";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { Dimensions, View } from "react-native";
@@ -28,13 +27,22 @@ import { useNewsAnalytics } from "#/hooks/news/useNewsAnalytics";
 import { usePartnerImpressionViewability } from "#/hooks/news/usePartnerImpressionViewability";
 import { useRefetchOnReturn } from "#/hooks/news/useRefetchOnReturn";
 import { useMarkInteractive } from "#/hooks/useMarkInteractive";
+import { usePartnerEvents } from "#/hooks/usePartnerEvents";
 import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
 import { queryClient } from "#/lib/tanstackQuery";
+import { useEventsEnabled } from "#/state/feature-flags";
 import { routeState, useTabBarHeight } from "#/state/route-state";
 import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
 import { PERSISTED_QUERY_MAX_AGE_MS } from "#/utils/clientPersister";
+import { flattenPages } from "#/utils/flattenPages";
+import { AdRow } from "../AdRow";
+import BigStory from "../BigStory";
+import BooksSection from "../BooksSection";
+import { BOOKS_PLACEMENT, booksSeenOnArrival } from "../booksRow";
+import EventsSection from "../EventsSection";
+import { FeedMessage } from "../FeedMessage";
 import HomeListHeader from "../HomeListHeader";
 import HomeListSkeleton from "../HomeListSkeleton";
 import NewsItem from "../NewsItem";
@@ -43,33 +51,39 @@ import {
   createTrendingVisibility,
   type TrendingVisibility,
 } from "../trendingCarousel";
-import { dropTrendingAndAdjacentAds } from "./feedOrder";
+import { rowsWithLine } from "./feedOrder";
 import { buildLatestViewabilityPairs } from "./feedViewability";
 
-type ItemType = RouterOutputs["news"]["home"]["docs"][number];
+type FeedPage = RouterOutputs["news"]["feed"];
+type FeedItem = FeedPage["docs"][number];
+type HomeFeed = {
+  rows: FeedItem[];
+  /** Stories shown with their photo across the screen. */
+  bigIds: ReadonlySet<string>;
+  /** Rows with a line under them. */
+  lineIds: ReadonlySet<string>;
+};
 
 // Stable empty fallbacks. Inline `?? []` would mint a new identity every
 // render and defeat MemoizedListHeader's memo.
-const EMPTY_DOCS: RouterOutputs["news"]["home"]["docs"] = [];
-const EMPTY_BOOKS: PartnerContent[] = [];
-
-/** Rotation belongs to pull-to-refresh, not to the app regaining focus. */
-const TRENDING_BOOKS_STALE_TIME_MS = 5 * 60 * 1000;
+const NO_STORIES: News[] = [];
+const EMPTY_FEED: HomeFeed = {
+  rows: [],
+  bigIds: new Set(),
+  lineIds: new Set(),
+};
 
 const MemoizedListHeader = memo(
   ({
     news,
     specialCoverage,
-    books,
     trendingVisibility,
   }: {
-    news: RouterOutputs["news"]["home"]["docs"];
-    specialCoverage: RouterOutputs["news"]["home"]["docs"];
-    books: PartnerContent[];
+    news: News[];
+    specialCoverage: News[];
     trendingVisibility: RefObject<TrendingVisibility>;
   }) => (
     <HomeListHeader
-      books={books}
       news={news}
       specialCoverage={specialCoverage}
       trendingVisibility={trendingVisibility}
@@ -77,7 +91,31 @@ const MemoizedListHeader = memo(
   )
 );
 
-const MemoizedSeparator = memo(() => <Separator className="m-3" />);
+/**
+ * Rough heights per row type, in px.
+ *
+ * The feed mixes rows whose heights differ by several multiples. Without an
+ * estimate LegendList guesses one size for all of them, which is what produces
+ * the scroll-position jumps and blank frames during a fast scroll. These do not
+ * need to be exact, only in the right range.
+ */
+const STORY_HEIGHT = 133;
+const ROW_HEIGHTS: Record<string, number> = {
+  adCarousel: 350,
+  bigStory: 330,
+  books: 270,
+  events: 205,
+  gAd: 153,
+  inHouse: 160,
+  relatedNews: 345,
+};
+
+const rowType = (item: FeedItem): string | undefined => {
+  if (!item) {
+    return;
+  }
+  return ("type" in item && item.type) || ("_type" in item && item._type) || "";
+};
 
 const Latest = memo(
   ({
@@ -111,6 +149,7 @@ const Latest = memo(
 
     const tabBarHeight = useTabBarHeight();
     const { trackImpression } = useNewsAnalytics();
+    const { trackImpression: trackBookSeen } = usePartnerEvents();
     const trackImpressionRef = useRef(trackImpression);
     useEffect(() => {
       trackImpressionRef.current = trackImpression;
@@ -118,9 +157,7 @@ const Latest = memo(
 
     // Stable ref to feed data for use inside onViewableItemsChanged without
     // needing to re-create the callback on every render.
-    const flattenedNewsRef = useRef<
-      RouterOutputs["news"]["home"]["docs"] | undefined
-    >(undefined);
+    const feedRowsRef = useRef<FeedItem[]>([]);
     const previousTabName = useRef(routeState.tabName);
     useEffect(() => {
       const unsubscribe = subscribeKey(routeState, "tabName", (v) => {
@@ -151,14 +188,15 @@ const Latest = memo(
       fetchNextPage,
       fetchStatus,
       hasNextPage,
+      isError,
       isFetching,
       isPending,
       refetch,
     } = useInfiniteQuery(
-      orpc.news.home.infiniteOptions({
-        input: (pageParam: number | undefined) =>
-          homeFeedInput(pageParam, forceRefreshRef.current),
-        getNextPageParam: (lastPage) => lastPage?.nextPage,
+      orpc.news.feed.infiniteOptions({
+        input: (cursor: string | undefined) =>
+          homeFeedInput(cursor, forceRefreshRef.current),
+        getNextPageParam: (lastPage) => lastPage?.nextCursor,
         initialPageParam: undefined,
         staleTime: NEWS_FEED_STALE_TIME_MS,
         // Kept as long as the persisted cache, so a feed that was on disk at
@@ -180,54 +218,32 @@ const Latest = memo(
       }
     }, [refetch]);
 
-    const partnerContent = useQuery({
-      ...orpc.partnerContent.random.queryOptions({
-        input: {
-          placement: ["homepage-trending-books"],
-          limit: 12,
-        },
-        /**
-         * Without a stale time, every background/foreground cycle marked the
-         * query stale and fetched a new random batch, so the row visibly
-         * reshuffled each time the reader came back. See CustomBannerAd: the
-         * creative should only rotate on a new mount or a deliberate refresh.
-         */
-        staleTime: TRENDING_BOOKS_STALE_TIME_MS,
-      }),
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    });
-
-    const flattenedPartnerContent = partnerContent?.data;
-
-    const trendingNews = useQuery(
-      orpc.news.trending.queryOptions({ input: { limit: 7 } })
-    );
-
-    // Articles already shown in the trending carousel shouldn't also appear
-    // further down in the Latest list.
-    const trendingIds = useMemo(
-      () => new Set(trendingNews.data?.map((item) => item.id)),
-      [trendingNews.data]
-    );
-
-    const flattenedNews = useMemo(() => {
-      const docs = news?.pages.flatMap((page) => page.docs);
-      if (!docs) {
-        return docs;
+    const eventsEnabled = useEventsEnabled();
+    const feed = useMemo<HomeFeed>(() => {
+      if (!news) {
+        return EMPTY_FEED;
       }
-      return dropTrendingAndAdjacentAds(docs, trendingIds);
-    }, [news, trendingIds]);
-    flattenedNewsRef.current = flattenedNews;
+      // The server leaves events out while they are off. A feed saved before
+      // that has them still, and their screens are gone.
+      const rows = flattenPages(news.pages, (page) => page.docs).filter(
+        (row) => eventsEnabled || !("_type" in row && row._type === "events")
+      );
+      return {
+        rows,
+        bigIds: new Set(flattenPages(news.pages, (page) => page.bigIds)),
+        lineIds: rowsWithLine(rows),
+      };
+    }, [news, eventsEnabled]);
+    feedRowsRef.current = feed.rows;
 
     // Tell the ad cache which ids are this feed's ad slots, in order, so a
-    // rebuilt feed (new random ids) finds the ads it already loaded. Done in
+    // rebuilt feed (new ids) finds the ads it already loaded. Done in
     // render, before any slot mounts, because the slots read the cache as they
     // render; registering is idempotent.
     useMemo(() => {
       registerAdSlots(
         "latest",
-        (flattenedNews ?? []).flatMap((item) =>
+        feed.rows.flatMap((item) =>
           item &&
           "_type" in item &&
           item._type === "ad" &&
@@ -239,22 +255,13 @@ const Latest = memo(
             : []
         )
       );
-    }, [flattenedNews]);
+    }, [feed.rows]);
 
-    // Eagerly preload every gAd slot already loaded into the feed, as soon
-    // as its page arrives — independent of scroll position or whether that
-    // row has even mounted yet. Matches Google's own guidance for ad
-    // preloading in a list (a pool populated ahead of need, not tied to
-    // visibility): a viewability-driven "preload the next 2 ahead" walk can
-    // only ever reach a slot that has already mounted (its ref exists),
-    // which for a virtualized list is rarely more than one screen away —
-    // in practice that made ads start loading only once scrolled into
-    // view. ensureNativeAdLoaded is cache/in-flight-aware, so calling it
-    // repeatedly for ids already loaded or in progress is a cheap no-op.
+    // The first ads load as the page arrives; the rest as the reader nears them.
     const lastVisibleIndexRef = useRef(0);
     useEffect(() => {
-      preloadAdsAhead("latest", flattenedNews, lastVisibleIndexRef.current);
-    }, [flattenedNews]);
+      preloadAdsAhead("latest", feed.rows, lastVisibleIndexRef.current);
+    }, [feed.rows]);
 
     // Pull-to-refresh is a deliberate user action, unlike the passive
     // refetches below — it always bypasses the server's composed-feed cache
@@ -262,7 +269,6 @@ const Latest = memo(
     // happened to cache.
     const { isRefetchingByUser, refetchByUser } =
       useRefreshByUser(refetchFresh);
-    const trendingRefetch = useRefreshByUser(trendingNews.refetch);
 
     // Fresh news on return — back from an article, bottom-tab switch, or
     // switching back to this category tab — but only once the 5min staleTime
@@ -293,7 +299,7 @@ const Latest = memo(
     }, []);
 
     const keyExtractor = useCallback(
-      (item: RouterOutputs["news"]["home"]["docs"][0], index: number) =>
+      (item: FeedItem, index: number) =>
         // Never fall back to a shared constant key; with recycleItems, duplicate
         // keys make recycled cells bleed state between items.
         item?.id ?? `${item && "_type" in item ? item._type : "item"}-${index}`,
@@ -303,17 +309,9 @@ const Latest = memo(
     const handleRefresh = useCallback(() => {
       resetInfiniteQueryPagination();
       refetchByUser();
-      trendingRefetch.refetchByUser();
-      // Books and ads re-roll together with the rest of the feed.
-      partnerContent.refetch();
       markTabAdsStale("latest");
       lastVisibleIndexRef.current = 0;
-    }, [
-      resetInfiniteQueryPagination,
-      refetchByUser,
-      trendingRefetch.refetchByUser,
-      partnerContent.refetch,
-    ]);
+    }, [resetInfiniteQueryPagination, refetchByUser]);
 
     const onEndReached = useCallback(() => {
       if (hasNextPage && !isFetching) {
@@ -330,76 +328,95 @@ const Latest = memo(
      * produces the scroll-position jumps and blank frames during a fast scroll.
      * These do not need to be exact — they need to be in the right range.
      */
-    const getEstimatedItemSize = useCallback(
-      (_index: number, item: ItemType) => {
-        const type = item && "type" in item ? item.type : undefined;
-        const kind = item && "_type" in item ? item._type : undefined;
-
-        if (type === "adCarousel") {
-          return 260;
+    const getItemType = useCallback(
+      (item: FeedItem) => {
+        if (item && "id" in item && item.id && feed.bigIds.has(item.id)) {
+          return "bigStory";
         }
-        if (type === "gAd") {
-          // The media view alone is 122, plus the AdChoices gutter and insets
-          // (AD_SLOT_HEIGHT in components/Ads/adSlot). Estimating this as a
-          // 116px article row made the list re-flow every time an ad measured.
-          return 150;
-        }
-        if (kind === "relatedNews") {
-          return 220;
-        }
-        // Article and video rows: a 100px thumbnail plus padding.
-        return 116;
+        return rowType(item);
       },
-      []
+      [feed.bigIds]
     );
 
-    const getItemType = useCallback(
-      (item) =>
-        item?._type === "ad" && item?.type === "adCarousel"
-          ? `adCarousel-${item?.videoSource}`
-          : (item?.type ?? item?._type),
-      []
+    const getEstimatedItemSize = useCallback(
+      (_index: number, item: FeedItem) =>
+        ROW_HEIGHTS[getItemType(item) ?? ""] ?? STORY_HEIGHT,
+      [getItemType]
     );
 
     const renderItem = useCallback(
       ({
         item,
         index,
-      }: LegendListRenderItemProps<
-        RouterOutputs["news"]["home"]["docs"][number]
-      >) => {
-        let content: JSX.Element | null = null;
-
-        if (
-          item &&
-          "type" in item &&
-          (item.type === "article" || item.type === "video")
-        ) {
-          content = <NewsItem latest news={item} />;
-        } else if (item && "_type" in item && item._type === "relatedNews") {
-          content = (
-            <RelatedNews news={"data" in item ? item.data : undefined} />
-          );
-        } else if (item && "type" in item && item.type === "adCarousel") {
-          content = (
-            <AdCarousel
-              item={"payload" in item ? item.payload : undefined}
-              listRef={getMediaRefCallback(index)}
-            />
-          );
-        } else if (item && "_type" in item && item._type === "ad") {
-          if ("type" in item && item.type === "gAd") {
-            content = (
-              <NewsItemGoogleAds index={index} item={item} tab="latest" />
-            );
-          } else {
-            content = <NewsItemAd index={index} item={item} />;
-          }
-        } else {
-          content = null;
+        extraData,
+      }: LegendListRenderItemProps<FeedItem> & {
+        extraData?: HomeFeed;
+      }) => {
+        if (!item) {
+          return null;
         }
 
-        return <View className="px-3">{content}</View>;
+        // These run to the edges of the screen; the rest keep the margin.
+        if ("_type" in item && item._type === "events") {
+          return <EventsSection events={item.data} />;
+        }
+        if ("_type" in item && item._type === "books") {
+          return <BooksSection books={item.data} />;
+        }
+
+        const { bigIds, lineIds } = extraData ?? EMPTY_FEED;
+        const line =
+          item.id && lineIds.has(item.id) ? (
+            <View className="mx-4 h-px bg-border" />
+          ) : null;
+
+        if ("type" in item && item.type === "article") {
+          return (
+            <>
+              <View className="px-4 py-3.5">
+                {bigIds.has(item.id) ? (
+                  <BigStory news={item as News} />
+                ) : (
+                  <NewsItem latest news={item as News} />
+                )}
+              </View>
+              {line}
+            </>
+          );
+        }
+        if ("_type" in item && item._type === "relatedNews") {
+          return (
+            <View className="py-3.5">
+              <RelatedNews news={"data" in item ? item.data : undefined} />
+              {line}
+            </View>
+          );
+        }
+        if ("type" in item && item.type === "adCarousel") {
+          return (
+            <>
+              <View className="py-3.5">
+                <AdCarousel
+                  item={"payload" in item ? item.payload : undefined}
+                  listRef={getMediaRefCallback(index)}
+                />
+              </View>
+              {line}
+            </>
+          );
+        }
+        if ("_type" in item && item._type === "ad") {
+          return (
+            <AdRow line={line}>
+              {"type" in item && item.type === "gAd" ? (
+                <NewsItemGoogleAds index={index} item={item} tab="latest" />
+              ) : (
+                <NewsItemAd index={index} item={item} />
+              )}
+            </AdRow>
+          );
+        }
+        return null;
       },
       [getMediaRefCallback]
     );
@@ -423,7 +440,7 @@ const Latest = memo(
       }
       preloadAdsAhead(
         "latest",
-        flattenedNewsRef.current,
+        feedRowsRef.current,
         lastVisibleIndexRef.current
       );
       for (const item of changed) {
@@ -468,6 +485,14 @@ const Latest = memo(
                 "HomeRelated"
               );
             }
+          } else if (item.item._type === "books") {
+            const books = booksSeenOnArrival(
+              item.item.data,
+              Dimensions.get("window").width
+            );
+            for (const [position, book] of books.entries()) {
+              trackBookSeen(book.id, BOOKS_PLACEMENT, position);
+            }
           }
         }
       }
@@ -503,10 +528,8 @@ const Latest = memo(
     // Emits nav_tti for /Tab/Home/NewsHome once the feed has rendered.
     useMarkInteractive(!isPending);
 
-    // Only the main feed gates first paint. The header-only queries (video
-    // news, partner books, trending) stream into their sections when ready.
     // A paused request (offline) never resolves, so it does not earn a
-    // skeleton — the empty list at least lets the reader pull to refresh.
+    // skeleton. The list says why it is empty, and can be pulled to refresh.
     if (isPending && fetchStatus === "fetching") {
       return <HomeListSkeleton />;
     }
@@ -517,29 +540,32 @@ const Latest = memo(
           paddingBottom: tabBarHeight + 20,
           paddingTop: 15,
         }}
-        data={flattenedNews ?? EMPTY_DOCS}
+        data={feed.rows}
+        extraData={feed}
         getEstimatedItemSize={getEstimatedItemSize}
         getItemType={getItemType}
-        ItemSeparatorComponent={MemoizedSeparator}
         keyExtractor={keyExtractor}
+        ListEmptyComponent={<FeedMessage isError={isError} onRetry={refetch} />}
         ListFooterComponent={FooterItem}
         ListHeaderComponent={
-          <MemoizedListHeader
-            books={flattenedPartnerContent ?? EMPTY_BOOKS}
-            news={trendingNews.data ?? EMPTY_DOCS}
-            /**
-             * Always empty: Special Coverage is video news, and video is
-             * switched off server-side — the News collection offers only
-             * "article" and its beforeValidate hook refuses anything else, so
-             * the `useAllNews({ type: "video" })` that used to feed this could
-             * only ever return zero rows. It was an infinite query firing on
-             * every mount of the home feed for a section that renders `null`
-             * when empty. Switch video back on in the News collection and
-             * restore that hook to bring the section back.
-             */
-            specialCoverage={EMPTY_DOCS}
-            trendingVisibility={trendingVisibility}
-          />
+          // With nothing loaded, the headings would stand over empty space.
+          news ? (
+            <MemoizedListHeader
+              news={news.pages[0]?.trending ?? NO_STORIES}
+              /**
+               * Always empty: Special Coverage is video news, and video is
+               * switched off server-side — the News collection offers only
+               * "article" and its beforeValidate hook refuses anything else, so
+               * the `useAllNews({ type: "video" })` that used to feed this could
+               * only ever return zero rows. It was an infinite query firing on
+               * every mount of the home feed for a section that renders `null`
+               * when empty. Switch video back on in the News collection and
+               * restore that hook to bring the section back.
+               */
+              specialCoverage={NO_STORIES}
+              trendingVisibility={trendingVisibility}
+            />
+          ) : null
         }
         onEndReached={onEndReached}
         onEndReachedThreshold={0.5}
@@ -551,7 +577,6 @@ const Latest = memo(
         renderItem={renderItem}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
-        // suggestEstimatedItemSize
         viewabilityConfigCallbackPairs={viewabilityConfigCallbackPairs.current}
       />
     );

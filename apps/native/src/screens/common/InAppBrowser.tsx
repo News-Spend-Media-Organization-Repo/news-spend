@@ -6,8 +6,6 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { BottomSheet } from "heroui-native/bottom-sheet";
-import { useThemeColor } from "heroui-native/hooks";
-import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { cn } from "heroui-native/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -38,6 +36,7 @@ import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import GameReportSheet from "#/components/sheets/GameReportSheet";
+import { useHeaderTitle } from "#/hooks/useNavigationHeader";
 import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
@@ -48,6 +47,7 @@ import {
   ShareNetworkIcon,
   XIcon,
 } from "#/lib/icons";
+import { useHeaderButtons } from "#/navigation/useHeaderAction";
 
 export type InAppBrowserParams = {
   url: string;
@@ -111,7 +111,6 @@ export default function InAppBrowser({
 }: StaticScreenProps<InAppBrowserParams>) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const themeColor = useThemeColor("foreground");
   const {
     url: initialUrl,
     title,
@@ -292,6 +291,36 @@ export default function InAppBrowser({
     });
   }, [currentUrl]);
 
+  useHeaderTitle(title ?? domain, title ? domain : undefined);
+  const close = {
+    label: "Close browser",
+    icon: { symbol: "xmark", android: XIcon },
+    onPress: onClosePress,
+  };
+  useHeaderButtons({
+    left: [
+      canGoBack
+        ? {
+            label: "Go back",
+            icon: { symbol: "chevron.left", android: ArrowLeftIcon },
+            onPress: onLeftPress,
+          }
+        : close,
+    ],
+    right: [
+      ...(canGoBack ? [close] : []),
+      {
+        label: "Browser menu",
+        icon: { symbol: "ellipsis", android: DotsThreeOutlineVerticalIcon },
+        onPress: () => setMenuOpen(true),
+      },
+    ],
+  });
+
+  // Like Safari: the page runs behind the home bar, and iOS leaves room to
+  // scroll its last lines clear of it. Android can't, so it keeps the padding.
+  const pageReachesBottom = Platform.OS === "ios" && !hideHeader;
+
   const progressStyle = useAnimatedStyle(() => ({
     width: `${progress.value * 100}%`,
     opacity: progress.value >= 1 ? 0 : 1,
@@ -300,72 +329,12 @@ export default function InAppBrowser({
   return (
     <Screen
       preset="fixed"
-      safeAreaEdges={hideHeader ? [] : ["bottom"]}
-      statusBarStyle="dark"
+      safeAreaEdges={hideHeader || pageReachesBottom ? [] : ["bottom"]}
+      statusBarStyle="light"
     >
       {hideHeader ? null : (
-        <View className="bg-s-75 pt-safe-offset-1">
-          <View className="relative w-full flex-row items-center px-3 py-2">
-            <PressableFeedback
-              accessibilityLabel={canGoBack ? "Go back" : "Close browser"}
-              accessibilityRole="button"
-              className="min-w-10 items-center justify-center px-2"
-              hitSlop={20}
-              onPress={onLeftPress}
-            >
-              <Icon
-                color={themeColor}
-                name={canGoBack ? ArrowLeftIcon : XIcon}
-                size={24}
-              />
-            </PressableFeedback>
-
-            <View className="flex-1 items-center justify-center">
-              <Text
-                className="font-medium text-base text-p-500"
-                numberOfLines={1}
-              >
-                {title ?? domain}
-              </Text>
-              {title && domain ? (
-                <Text className="text-muted text-xs" numberOfLines={1}>
-                  {domain}
-                </Text>
-              ) : null}
-            </View>
-
-            <View className="flex-row items-center">
-              {canGoBack ? (
-                <PressableFeedback
-                  accessibilityLabel="Close browser"
-                  accessibilityRole="button"
-                  className="min-w-10 items-center justify-center px-2"
-                  hitSlop={20}
-                  onPress={onClosePress}
-                >
-                  <Icon color={themeColor} name={XIcon} size={22} />
-                </PressableFeedback>
-              ) : null}
-
-              <PressableFeedback
-                accessibilityLabel="Browser menu"
-                accessibilityRole="button"
-                className="min-w-10 items-center justify-center px-2"
-                hitSlop={20}
-                onPress={() => setMenuOpen(true)}
-              >
-                <Icon
-                  color={themeColor}
-                  name={DotsThreeOutlineVerticalIcon}
-                  size={20}
-                />
-              </PressableFeedback>
-            </View>
-          </View>
-
-          <View className="h-0.5 w-full bg-transparent">
-            <Animated.View className="h-full bg-accent" style={progressStyle} />
-          </View>
+        <View className="h-0.5 w-full bg-p-500">
+          <Animated.View className="h-full bg-white" style={progressStyle} />
         </View>
       )}
 
@@ -374,6 +343,9 @@ export default function InAppBrowser({
         // so WKWebView's own swipe-back can drive page history instead.
         allowsBackForwardNavigationGestures
         allowsInlineMediaPlayback
+        contentInsetAdjustmentBehavior={
+          pageReachesBottom ? "automatic" : "never"
+        }
         mediaPlaybackRequiresUserAction={false}
         onError={() => {
           setIsLoading(false);

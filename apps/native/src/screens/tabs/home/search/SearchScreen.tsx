@@ -5,7 +5,6 @@ import {
 import type { NewsCategory } from "@news-spend-media/payload/types";
 import { useNavigation } from "@react-navigation/native";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { SearchField } from "heroui-native/search-field";
 import { Separator } from "heroui-native/separator";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Keyboard, Pressable, ScrollView, View } from "react-native";
@@ -21,7 +20,9 @@ import {
   XCircleIcon,
 } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
-import { useSafeBack } from "#/navigation/useSafeBack";
+import { useHeaderSearch } from "#/navigation/useHeaderSearch";
+import { useTabBarHeight } from "#/state/route-state";
+import { flattenPages } from "#/utils/flattenPages";
 import {
   addRecentSearch,
   RECENT_SEARCHES_KEY,
@@ -47,53 +48,6 @@ const categoryOptionsOf = (
       ? [{ id: category, title: category }]
       : [{ id: category.id, title: category.title }];
   });
-
-function SearchHeader({
-  query,
-  onChangeQuery,
-  onSubmit,
-  onCancel,
-}: {
-  query: string;
-  onChangeQuery: (query: string) => void;
-  onSubmit: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <View className="flex-row items-center gap-2 bg-s-75 px-3 pt-safe pb-2">
-      {/* heroui-native SearchField: icon placement, padding and the clear
-          button's visibility come from the component. Restyled as the white
-          pill on the navy header. */}
-      <SearchField className="flex-1" onChange={onChangeQuery} value={query}>
-        <SearchField.Group>
-          <SearchField.SearchIcon iconProps={{ color: "#737373", size: 18 }} />
-          <SearchField.Input
-            accessibilityLabel="Search news"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus
-            className="h-[42px] rounded-full border-0 bg-surface text-[16px] text-foreground"
-            onSubmitEditing={onSubmit}
-            placeholder="Search news"
-          />
-          <SearchField.ClearButton
-            accessibilityLabel="Clear search"
-            iconProps={{ color: "#737373" }}
-          />
-        </SearchField.Group>
-      </SearchField>
-      <Pressable
-        accessibilityLabel="Cancel search"
-        accessibilityRole="button"
-        className="min-h-10 justify-center"
-        hitSlop={8}
-        onPress={onCancel}
-      >
-        <Text className="font-semibold text-base text-p-500">Cancel</Text>
-      </Pressable>
-    </View>
-  );
-}
 
 function CategoryChips({
   categories,
@@ -267,7 +221,7 @@ function SearchResultsSkeleton() {
 }
 
 export default function SearchScreen() {
-  const goBack = useSafeBack();
+  const tabBarHeight = useTabBarHeight();
   // The home stack's navigation (v8: useNavigation takes this screen's name),
   // so navigate("NewsHome", …) is typed and stays inside the stack.
   const navigation = useNavigation("Search");
@@ -329,7 +283,7 @@ export default function SearchScreen() {
   } = useInfiniteQuery(queryOptions);
 
   const docs = useMemo(
-    () => (data?.pages.flatMap((page) => page.docs) ?? []) as NewsDoc[],
+    () => flattenPages(data?.pages, (page) => page.docs) as NewsDoc[],
     [data]
   );
   const totalDocs = data?.pages[0]?.totalDocs ?? 0;
@@ -341,6 +295,12 @@ export default function SearchScreen() {
       Keyboard.dismiss();
     }
   };
+
+  const setSearchText = useHeaderSearch({
+    placeholder: "Search news",
+    onChange: setQuery,
+    onSubmit,
+  });
 
   const onSelectCategory = (selected: string | undefined) => {
     setCategory(selected);
@@ -369,13 +329,6 @@ export default function SearchScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <SearchHeader
-        onCancel={goBack}
-        onChangeQuery={setQuery}
-        onSubmit={onSubmit}
-        query={query}
-      />
-
       {showResults ? (
         <View className="flex-1">
           <CategoryChips
@@ -405,7 +358,7 @@ export default function SearchScreen() {
             <>
               <Text className="px-4 pb-1 text-gray-500 text-sm">{`${totalDocs} results for “${activeQuery}”`}</Text>
               <LegendList
-                contentContainerStyle={{ paddingBottom: 24 }}
+                contentContainerStyle={{ paddingBottom: tabBarHeight + 24 }}
                 data={docs}
                 ItemSeparatorComponent={ListSeparator}
                 keyboardDismissMode="on-drag"
@@ -431,7 +384,7 @@ export default function SearchScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerClassName="pb-6"
+          contentContainerStyle={{ paddingBottom: tabBarHeight + 24 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -441,6 +394,7 @@ export default function SearchScreen() {
               setRecentSearches(removeRecentSearch(recent, item))
             }
             onSelect={(item) => {
+              setSearchText(item);
               setQuery(item);
               saveRecent(item);
             }}

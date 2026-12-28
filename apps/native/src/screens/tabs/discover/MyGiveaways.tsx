@@ -9,7 +9,6 @@ import { Tabs } from "heroui-native/tabs";
 import { cn } from "heroui-native/utils";
 import { useState } from "react";
 import { ActivityIndicator, RefreshControl, View } from "react-native";
-import { ScreenHeader } from "#/components";
 import { EntryCard, type Participation } from "#/components/discover/EntryCard";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
@@ -309,7 +308,6 @@ const MyGiveaways = () => {
   if (isPending) {
     return (
       <Screen>
-        <ScreenHeader title="My Giveaways" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -361,9 +359,7 @@ const MyGiveaways = () => {
   const isEmpty = actionablePrizes.length === 0 && history.length === 0;
 
   return (
-    <Screen statusBarStyle="dark">
-      <ScreenHeader title="My Giveaways" />
-
+    <Screen statusBarStyle="light">
       <Tabs
         className="flex-1 gap-3 pt-3"
         onValueChange={setTab}

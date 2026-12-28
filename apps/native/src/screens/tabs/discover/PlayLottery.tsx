@@ -11,12 +11,12 @@ import { LinkButton } from "heroui-native/link-button";
 import { useCallback, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Image } from "#/components/heroui/image";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import { orpc } from "#/lib/orpc";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { authState } from "#/state/auth";
 
 const MAX_PARTICIPANTS_SHOWN = 20;
@@ -42,6 +42,10 @@ const prizes = [
 
 const PlayLottery = () => {
   const navigation = useNavigation("PlayLottery");
+  useHeaderAction({
+    label: "My Giveaways",
+    onPress: () => navigation.navigate("MyGiveaways"),
+  });
   const isFocused = useIsFocused();
   const { user } = useSnapshot(authState);
   const isLoggedInNonGuest = !!user && !user.isAnonymous;
@@ -153,19 +157,7 @@ const PlayLottery = () => {
   };
 
   return (
-    <Screen className="" navigationBarButtonStyle="dark" statusBarStyle="dark">
-      <ScreenHeader
-        right={
-          <Text
-            className="text-p-500"
-            onPress={() => navigation.navigate("MyGiveaways")}
-          >
-            My Giveaways
-          </Text>
-        }
-        title="Giveaway"
-      />
-
+    <Screen className="" navigationBarButtonStyle="dark" statusBarStyle="light">
       <View className="mb-4 gap-4">
         <View className="gap-2 bg-s-75 px-2 py-2">
           <Text className="text-center text-lg text-p-500">

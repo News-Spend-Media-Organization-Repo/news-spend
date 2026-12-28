@@ -71,4 +71,5 @@ export const APP_PATH_FAMILIES = [
   "prize/",
   "games/",
   "for-you/opportunity/",
+  "events/order/",
 ];

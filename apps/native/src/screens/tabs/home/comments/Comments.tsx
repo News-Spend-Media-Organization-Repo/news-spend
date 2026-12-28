@@ -18,7 +18,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CommentCard from "#/components/comment/CommentCard";
 import { CommentEditScrim } from "#/components/comment/CommentEditScrim";
-import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
@@ -28,10 +27,12 @@ import useGetComments, {
   type CommentSort,
 } from "#/hooks/comments/useGetComments";
 import { useRefreshByUser } from "#/hooks/useRefreshByUser";
-import { CaretDownIcon, ChatIcon, DotsThreeVerticalIcon } from "#/lib/icons";
+import { ChatIcon, DotsThreeVerticalIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { useSafeBack } from "#/navigation/useSafeBack";
-import { BackArrow, CommentUnavailable } from "./CommentUnavailable";
+import { flattenPages } from "#/utils/flattenPages";
+import { CommentUnavailable } from "./CommentUnavailable";
 import { isNotFoundError } from "./isNotFoundError";
 
 const HairlineSeparator = memo(() => <View className="h-px bg-[#ECECEE]" />);
@@ -163,10 +164,22 @@ const Comments = () => {
   //   );
   // }
 
+  useHeaderAction(
+    news.data
+      ? {
+          label: "More options",
+          icon: {
+            symbol: "ellipsis",
+            android: DotsThreeVerticalIcon,
+          },
+          onPress: () => setMenuOpen(true),
+        }
+      : null
+  );
+
   if (news.isPending) {
     return (
       <View className="flex-1 items-center justify-center">
-        <BackArrow onBack={goBack} />
         <ActivityIndicator />
       </View>
     );
@@ -186,43 +199,19 @@ const Comments = () => {
             }),
         }}
         message="The article these comments belong to may have been removed."
-        onBack={goBack}
         title="Comments are no longer available"
       />
     );
   }
 
-  const allPages = data?.pages.flatMap((page) => page.docs) || [];
+  const allPages = flattenPages(data?.pages, (page) => page.docs);
 
   const total = news.data?.totalComments ?? allPages.length;
 
   return (
-    <Screen
-      contentContainerClassName="pt-safe"
-      disableKeyboardAvoidingView
-      statusBarStyle="auto"
-    >
+    <Screen disableKeyboardAvoidingView statusBarStyle="light">
       <View style={{ flex: 1 }}>
-        {/* Fixed chrome. In this layout the title block stays put and only
-            the list scrolls, so the sort control is always reachable. */}
-        <View className="flex-row items-center justify-between px-4 py-1.5">
-          <Button hitSlop={14} onPress={goBack} size="sm" variant="ghost">
-            <CaretDownIcon size={22} />
-          </Button>
-          <Button
-            hitSlop={14}
-            onPress={() => setMenuOpen(true)}
-            size="sm"
-            variant="ghost"
-          >
-            <DotsThreeVerticalIcon size={20} />
-          </Button>
-        </View>
-
-        <View className="gap-1.5 px-5 pt-1.5 pb-4">
-          <Text className="font-bold text-[30px] text-foreground leading-[34px]">
-            Comments
-          </Text>
+        <View className="gap-1.5 px-5 py-4">
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center gap-3.5">
               <Pressable

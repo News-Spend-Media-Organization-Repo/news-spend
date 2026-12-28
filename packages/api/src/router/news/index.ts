@@ -20,7 +20,9 @@ import {
   DEFAULT_FEED_CONFIG,
   type FeedComposerData,
 } from "./feed-composer";
+import { homeFeedPage } from "./home-feed";
 import { sanitizeContent } from "./sanitize-content";
+import { CAROUSEL_SIZE, relatedStories, trendingStories } from "./trending";
 import {
   getNewsReactionCounts,
   getUserReactionForNews,
@@ -33,6 +35,14 @@ const HomeInputSchema = z.object({
   page: z.number().nullish().default(1),
   /** Pull-to-refresh: bypass the composed-feed cache for this one call. */
   forceRefresh: z.boolean().nullish().default(false),
+});
+
+const FeedInputSchema = z.object({
+  // `nullish`: the app saves the first page's param as JSON, where `undefined`
+  // comes back as `null`.
+  cursor: z.string().min(1).max(8000).nullish(),
+  /** Pull-to-refresh: new ads and promos, not the ones held for everyone. */
+  forceRefresh: z.boolean().nullish(),
 });
 
 const AllInputSchema = z.object({
@@ -176,131 +186,6 @@ const search = publicProcedure
     return data;
   });
 
-/**
- * Editor-curated picks lead the carousel. Ranked lowest rank first;
- * unranked picks sit below ranked ones, newest first. Anything the app
- * shows here was chosen by a person, which is the whole point: at low
- * traffic the algorithmic ranking below is decided by single opens.
- */
-async function curatedPicks(
-  payload: any,
-  limit: number
-): Promise<{ picks: any[] }> {
-  const res = await payload.find({
-    collection: "news",
-    where: {
-      _status: { equals: "published" },
-      featured: { equals: true },
-      // An end time that has passed drops the pick on its own, so a story an
-      // admin forgot to unfeature does not stay on the carousel. No end time
-      // means featured before expiry existed, or by hand: it stays.
-      or: [
-        { featuredUntil: { exists: false } },
-        { featuredUntil: { greater_than: new Date().toISOString() } },
-      ],
-    },
-    depth: 1,
-    limit: 20,
-    pagination: false,
-    select: { content: false, keyPoints: false },
-  });
-  const picks = [...res.docs].sort((a: any, b: any) => {
-    const ra =
-      typeof a.featuredRank === "number"
-        ? a.featuredRank
-        : Number.POSITIVE_INFINITY;
-    const rb =
-      typeof b.featuredRank === "number"
-        ? b.featuredRank
-        : Number.POSITIVE_INFINITY;
-    if (ra !== rb) {
-      return ra - rb;
-    }
-    return (
-      new Date(b.publishedAt ?? b.createdAt).getTime() -
-      new Date(a.publishedAt ?? a.createdAt).getTime()
-    );
-  });
-  return { picks: picks.slice(0, limit) };
-}
-
-async function trendingFallback(
-  payload: any,
-  limit: number,
-  excludeIds: string[]
-): Promise<any[]> {
-  let cachedResult: any[] | null = null;
-
-  // try redis first
-  try {
-    const { getRedis } = await import("../../lib/redis");
-    const r = getRedis();
-    const cached = await r.get("trending:news");
-    if (cached) {
-      const parsed = JSON.parse(cached) as { id: string; score: number }[];
-      // Grab a larger pool to account for unpublished/drafted items
-      const candidateIds = parsed
-        .slice(0, limit * 3 + excludeIds.length)
-        .map((p) => p.id)
-        .filter((id) => !excludeIds.includes(id));
-      if (candidateIds.length) {
-        const res = await payload.find({
-          collection: "news",
-          where: {
-            id: { in: candidateIds },
-            _status: { equals: "published" },
-          },
-          depth: 1,
-          limit: candidateIds.length,
-          pagination: false,
-          select: { content: false, keyPoints: false },
-        });
-        // preserve score order from cache
-        const docsById = new Map(res.docs.map((d) => [d.id, d]));
-        const ordered = candidateIds
-          .map((id) => docsById.get(id))
-          .filter(Boolean);
-        cachedResult = ordered.slice(0, limit);
-      }
-    }
-  } catch {
-    // ignore redis errors
-  }
-
-  if (cachedResult && cachedResult.length >= limit) {
-    return cachedResult;
-  }
-
-  if (cachedResult && cachedResult.length > 0) {
-    const remaining = limit - cachedResult.length;
-    const news = await payload.find({
-      collection: "news",
-      limit: remaining,
-      depth: 1,
-      sort: "-createdAt",
-      select: { content: false, keyPoints: false },
-      where: {
-        _status: { equals: "published" },
-        id: { not_in: [...cachedResult.map((d: any) => d.id), ...excludeIds] },
-      },
-    });
-    return [...cachedResult, ...news.docs];
-  }
-
-  const news = await payload.find({
-    collection: "news",
-    limit,
-    depth: 1,
-    sort: "-createdAt",
-    select: { content: false, keyPoints: false },
-    where: {
-      _status: { equals: "published" },
-      ...(excludeIds.length ? { id: { not_in: excludeIds } } : {}),
-    },
-  });
-  return news.docs;
-}
-
 const trending = publicProcedure
   .input(
     z
@@ -311,17 +196,7 @@ const trending = publicProcedure
     const { payload } = context;
     const limit = input?.limit ?? 3;
 
-    const { picks } = await curatedPicks(payload, limit);
-    if (picks.length >= limit) {
-      return picks;
-    }
-
-    const rest = await trendingFallback(
-      payload,
-      limit - picks.length,
-      picks.map((d: any) => d.id)
-    );
-    return [...picks, ...rest];
+    return await trendingStories(payload, limit);
   });
 
 const recordView = publicProcedure
@@ -436,17 +311,8 @@ const home = publicProcedure
     const limit = input?.limit || 12;
     const page = input?.page || 1;
 
-    /*
-     * Which related articles appear, in what order, and whether the block
-     * appears at all, all derive from this. Passive refetches (tab switch,
-     * app foreground, article-back) land on the same day bucket and so get
-     * the identical block back even when the 90s composed-feed cache has
-     * expired underneath them — previously that expiry reshuffled "People
-     * are also reading" while the articles around it stayed put, which is
-     * what a returning user actually notices. A deliberate pull-to-refresh
-     * sets forceRefresh and gets genuinely new picks, the same bargain the
-     * ad cache already makes.
-     */
+    // Names the "People are also reading" row, so a passive refetch updates it
+    // in place and only a pull-to-refresh replaces it.
     const relatedSeed = input?.forceRefresh
       ? `fresh:${Date.now()}`
       : `day:${Math.floor(Date.now() / 86_400_000)}:${page}:${limit}`;
@@ -462,8 +328,15 @@ const home = publicProcedure
 
       // 2. Fetch supporting data in parallel (lightweight, randomized per request)
       const [related, promotionMedia] = await Promise.all([
-        fetchRelatedNews({ payload, limit: 3, seed: relatedSeed }),
-        fetchPromoMedia({ payload, limit: 1 }),
+        trendingStories(payload, CAROUSEL_SIZE).then((carousel) =>
+          relatedStories({
+            payload,
+            turn: page - 1,
+            met: [...carousel, ...news.docs].map((story) => story.id),
+            forceRefresh: input?.forceRefresh ?? false,
+          })
+        ),
+        fetchPromoMedia({ payload, limit: 2 }),
       ]);
 
       // 3. Initialize ad manager (pool is cached in Redis for 5 min)
@@ -472,7 +345,7 @@ const home = publicProcedure
       // 4. Compose the feed using the feed composer (synchronous)
       const feedData: FeedComposerData = {
         mainNews: news.docs,
-        relatedNews: related.docs,
+        relatedNews: related,
         promotionMedia: promotionMedia.docs,
         relatedSeed,
       };
@@ -499,6 +372,24 @@ const home = publicProcedure
       { forceRefresh: input?.forceRefresh ?? false, ttl: 90 },
       buildComposedFeed
     );
+  });
+
+/**
+ * Home's feed, put together the way staff set it in the CMS (App Settings,
+ * Home feed). `home` above is what versions of the app before 2.8.0 load, and
+ * takes no notice of those settings.
+ */
+const feed = publicProcedure
+  .input(FeedInputSchema)
+  .handler(async ({ input, context, errors }) => {
+    const page = await homeFeedPage(context, {
+      cursor: input.cursor ?? null,
+      forceRefresh: input.forceRefresh ?? false,
+    });
+    if (!page) {
+      throw errors.BAD_REQUEST({ message: "That feed page is not valid" });
+    }
+    return page;
   });
 
 const one = publicProcedure
@@ -732,6 +623,7 @@ export const newsRouter = {
   recordView,
   one,
   home,
+  feed,
   relatedNews,
   like,
   dislike,

@@ -2,16 +2,9 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Suspense } from "react";
 import { View } from "react-native";
 import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorErrorBoundary";
-import ScreenHeader from "#/components/ScreenHeader";
 import ShopHome from "#/features/tabs/shop/screens/ShopHome";
-
-/**
- * Shop is pushed from the More sheet now, not shown as a tab, so it takes the
- * shared navy header with its back arrow instead of a bare brand bar.
- */
-function ShopHeader() {
-  return <ScreenHeader title="Shop" />;
-}
+import { FOR_YOU_ENABLED } from "#/utils/featureFlags";
+import { tabRootHeaderOptions } from "./native-header";
 
 export default createNativeStackNavigator({
   layout: ({ children, state, descriptors, navigation }) => (
@@ -27,9 +20,9 @@ export default createNativeStackNavigator({
         path: "shop",
       },
       options: {
-        headerShown: true,
+        ...tabRootHeaderOptions({ pushed: FOR_YOU_ENABLED }),
+        title: FOR_YOU_ENABLED ? "Shop" : "News Spend Media",
         animation: "slide_from_right",
-        header: ShopHeader,
         // Navy header, so the bar stays light (see home-stack).
         statusBarStyle: "dark",
       },

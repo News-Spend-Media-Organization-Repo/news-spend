@@ -1,5 +1,6 @@
 import { createContext } from "@news-spend-media/api/context";
 import { admobSsvHandler } from "@news-spend-media/api/router/ads/admobSsv";
+import { showsWebhookHandler } from "@news-spend-media/api/router/events/webhook";
 import { reloadlyWebhookHandler } from "@news-spend-media/api/router/giveaway/webhook";
 import { router } from "@news-spend-media/api/router/index";
 import { diditWebhookHandler } from "@news-spend-media/api/router/verification/webhook";
@@ -15,8 +16,10 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { BatchHandlerPlugin } from "@orpc/server/plugins";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import * as Sentry from "@sentry/bun";
+import { eventsReturnLocation } from "./events-return";
 import { AccountDeletionPage } from "./pages/AccountDeletion";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
+import { handlerErrorLog } from "./rejected-input";
 
 const logger = appLogger;
 
@@ -68,51 +71,6 @@ export const openAPISpec = await new OpenAPIGenerator({
   },
 });
 
-const SENSITIVE_KEY_RE = /password|secret|token|authorization|cookie|otp|pin/i;
-
-function redact(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(redact);
-  }
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [
-        key,
-        SENSITIVE_KEY_RE.test(key) ? "[REDACTED]" : redact(entry),
-      ])
-    );
-  }
-  return value;
-}
-
-/**
- * Pull the schema `issues` and offending input out of a validation failure.
- *
- * oRPC surfaces input/output validation as an ORPCError whose `cause` is a
- * ValidationError carrying both. The default `{ err }` log keeps the top-level
- * message ("Input validation failed") but drops exactly what was wrong and
- * what was sent, which is what a failure like API-B needs to be diagnosable.
- */
-function validationDetails(
-  error: unknown
-): { validationIssues: unknown; invalidData: unknown } | undefined {
-  if (!error || typeof error !== "object") {
-    return;
-  }
-  const cause = (error as { cause?: unknown }).cause;
-  if (!cause || typeof cause !== "object") {
-    return;
-  }
-  if (!("issues" in cause && "invalidData" in cause)) {
-    return;
-  }
-  const details = cause as { issues: unknown; invalidData: unknown };
-  return {
-    validationIssues: details.issues,
-    invalidData: redact(details.invalidData),
-  };
-}
-
 /**
  * A build the version floor refuses is expected traffic, not a fault.
  *
@@ -128,20 +86,18 @@ function isUnsupportedAppVersion(error: unknown): boolean {
 }
 
 function logHandlerError(scope: "API" | "RPC") {
-  return (error: unknown) => {
+  return (error: unknown, { path }: { path: readonly string[] }) => {
     if (isUnsupportedAppVersion(error)) {
       logger.info(`${scope} refused an unsupported app version`);
       return;
     }
-    const details = validationDetails(error);
-    if (details) {
-      logger.error(
-        { err: error, ...details },
-        `${scope} handler error (input validation failed)`
-      );
-    } else {
-      logger.error({ err: error }, `${scope} handler error`);
-    }
+    const entry = handlerErrorLog(error, path);
+    logger.error(
+      entry,
+      "invalidData" in entry
+        ? `${scope} handler error (input validation failed)`
+        : `${scope} handler error`
+    );
   };
 }
 
@@ -476,6 +432,31 @@ const server = Bun.serve({
       });
     }
 
+    // Ahead of the /api/ catch-all, like Didit: Shows' HMAC covers the exact
+    // bytes it sent, so the body must not be re-parsed on the way in.
+    if (url.pathname === "/api/events/shows") {
+      logRequest(req);
+      return showsWebhookHandler(req).then((res) => {
+        logResponse(req, res.status, Date.now() - start);
+        return res;
+      });
+    }
+
+    // The return URL registered with Shows. No DB read, no Shows call, and no
+    // claim that payment succeeded: the app asks the API what happened.
+    if (req.method === "GET" && url.pathname === "/events/return") {
+      logRequest(req);
+      const res = new Response(null, {
+        status: 302,
+        headers: {
+          Location: eventsReturnLocation(url.searchParams.get("purchase")),
+          "Cache-Control": "no-store",
+        },
+      });
+      logResponse(req, res.status, Date.now() - start);
+      return res;
+    }
+
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       logRequest(req);
       return handleApi(req).then((res) => {
@@ -545,20 +526,32 @@ try {
       }
     });
   }
-  import("@news-spend-media/api/jobs/trending").then((m) => {
-    try {
-      m.startTrendingJob();
-    } catch {
-      // noop
-    }
-  });
-  import("@news-spend-media/api/jobs/giveaway").then((m) => {
-    try {
-      m.startGiveawayJob();
-    } catch {
-      // noop
-    }
-  });
+  // RUN_JOBS=false (the same flag that turns off Payload's autoRun workers in
+  // getPayload) leaves the process idle between requests, so a serverless
+  // Railway service can sleep. Staging sets it; production must not.
+  if (process.env.RUN_JOBS !== "false") {
+    import("@news-spend-media/api/jobs/trending").then((m) => {
+      try {
+        m.startTrendingJob();
+      } catch {
+        // noop
+      }
+    });
+    import("@news-spend-media/api/jobs/giveaway").then((m) => {
+      try {
+        m.startGiveawayJob();
+      } catch {
+        // noop
+      }
+    });
+    import("@news-spend-media/api/jobs/ticketOrders").then((m) => {
+      try {
+        m.startTicketOrderReconcileJob();
+      } catch {
+        // noop
+      }
+    });
+  }
 } catch {
   // noop
 }

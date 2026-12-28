@@ -526,6 +526,47 @@ describe("newsRouter.home", () => {
     expect(result).toHaveProperty("totalDocs");
     expect(result).toHaveProperty("page");
   });
+
+  it("fills People are also reading with stories the reader has not met yet", async () => {
+    // Newest first; with no ranking cached, the ranking falls back to newest.
+    const payload = createFakePayload({
+      collections: {
+        news: Array.from({ length: 20 }, (_, i) =>
+          makeNews({
+            id: `n${i}`,
+            slug: `a${i}`,
+            createdAt: new Date(Date.UTC(2026, 0, 30 - i)).toISOString(),
+            publishedAt: new Date(Date.UTC(2026, 0, 30 - i)).toISOString(),
+          })
+        ),
+      },
+    });
+    const ctx = mockContext({ payload });
+
+    const relatedOn = async (page: number) => {
+      const feed = await call(
+        newsRouter.home,
+        { page, limit: 9, forceRefresh: true },
+        { context: ctx }
+      );
+      const row = feed.docs.find(
+        (item) => "_type" in item && item._type === "relatedNews"
+      ) as { data: { id: string }[] };
+      return row.data.map((story) => story.id);
+    };
+
+    // The carousel holds n0 to n6 and page 1 n0 to n8, so neither may appear.
+    expect(await relatedOn(1)).toEqual([
+      "n9",
+      "n10",
+      "n11",
+      "n12",
+      "n13",
+      "n14",
+    ]);
+    // Page 2 holds n9 to n17, which leaves four, all of them shown.
+    expect((await relatedOn(2)).sort()).toEqual(["n18", "n19", "n7", "n8"]);
+  });
 });
 
 // ---------------------------------------------------------------------------

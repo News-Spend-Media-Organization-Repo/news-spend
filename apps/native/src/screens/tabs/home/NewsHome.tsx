@@ -20,8 +20,18 @@ import {
 import Latest from "#/components/News/categories/Latest";
 import NewsCategoryComponent from "#/components/News/categories/NewsCategory";
 import { useLoyalReviewPrompt } from "#/lib/reviewPrompt/useLoyalReviewPrompt";
+import { useHomeHeader } from "#/navigation/useHomeHeader";
 import { onHomeTabRepeatPress } from "#/state/home-tab-repeat-press";
 import { setTabName } from "#/state/route-state";
+
+/** White at 70% over the navy bar: 8.5 to 1, where grey was 4.1. */
+const QUIET_TAB = "#b3bdc5";
+/** Around each label, so a tab is easy to hit. */
+const TAB_PADDING = 4;
+/** The tab bar's own space around a label. */
+const LABEL_MARGIN = 4;
+/** Puts the first label on the same 16 margin as the page. */
+const BAR_PADDING = 16 - TAB_PADDING - LABEL_MARGIN;
 
 type NewsHomeParams =
   | {
@@ -33,6 +43,7 @@ type NewsHomeParams =
 export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
   // Asks an engaged reader for a review when they come back to Home.
   useLoyalReviewPrompt();
+  useHomeHeader();
 
   /**
    * The stack header above this screen is always navy, so the bar is always
@@ -158,23 +169,27 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
       <TabBar
         {...props}
         bounces
-        inactiveColor="gray"
+        contentContainerStyle={{ paddingHorizontal: BAR_PADDING }}
+        inactiveColor={QUIET_TAB}
         indicatorStyle={{
           backgroundColor: "#D97706",
         }}
         pressColor="transparent"
         renderIndicator={(indicatorProps) => {
-          const width = indicatorProps.getTabWidth(index) - 10;
+          const width =
+            indicatorProps.getTabWidth(index) -
+            (TAB_PADDING + LABEL_MARGIN) * 2;
           return <TabBarIndicator {...indicatorProps} width={width} />;
         }}
         scrollEnabled
         style={{
-          backgroundColor: "#FEF3C7",
+          backgroundColor: "#00223d",
           height: 35,
         }}
         tabStyle={{
           width: "auto",
-          padding: 0,
+          paddingHorizontal: TAB_PADDING,
+          paddingVertical: 0,
         }}
       />
     ),

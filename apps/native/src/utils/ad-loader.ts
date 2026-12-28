@@ -3,14 +3,17 @@ import { Platform } from "react-native";
 import {
   NativeAd,
   NativeAdChoicesPlacement,
+  NativeMediaAspectRatio,
 } from "react-native-google-mobile-ads";
 import { initializeAdsWhenPermitted } from "#/lib/adsInit";
 import { adUnits } from "#/lib/adUnits";
 import {
   getCachedAd,
   isCachedAdStale,
-  isDuplicateInTab,
+  isRepeatNearby,
+  isSlotEmpty,
   makeKey,
+  markSlotEmpty,
   setCachedAd,
 } from "#/utils/ad-cache";
 
@@ -71,11 +74,19 @@ const ACTIONABLE_FAILURE_SAMPLE_RATE = 0.1;
  * future real event — rather than filing an issue each (E2/EA: ~1,600
  * events/month of normal AdMob behaviour).
  *
+ * The device being unable to reach Google at all is expected too: "Unable to
+ * resolve host googleads.g.doubleclick.net" means it is offline, on a private
+ * DNS that blocks ads, or behind an ad blocker, which no build of ours can fix.
+ *
  * Anything else (request timeouts, SDK init failures, unknown SDK errors) is
  * actionable and sampled below.
  */
 const EXPECTED_FAILURE_RE =
-  /no-fill|no ad to show|too many recently failed|video ad, rejected|repeat ad/i;
+  /no-fill|no ad to show|too many recently failed|video ad, rejected|repeat ad|unable to resolve host|no address associated with hostname|network (?:is )?unavailable|not connected to the internet|internet connection appears to be offline/i;
+
+/** Whether one attempt's failure is an expected outcome rather than a bug. */
+export const isExpectedAdFailure = (failure: string) =>
+  EXPECTED_FAILURE_RE.test(failure);
 
 /** One shared promise per (tab, id) — concurrent callers (an eager preload
  * walk and a slot mounting before that preload finished) await the same
@@ -134,14 +145,15 @@ async function requestOnce(): Promise<NativeAd> {
   let settled = false;
 
   const adPromise = NativeAd.createForAdRequest(adUnits.native, {
-    // Bottom-left: the AD badge owns top-right, the Install pill owns
-    // bottom-right, and top-left would sit on the thumbnail image. The row
-    // reserves a strip under the thumbnail for it (ADCHOICES_GUTTER in
-    // NewsItemGoogleAd), so the icon never lands on the creative.
-    adChoicesPlacement: NativeAdChoicesPlacement.BOTTOM_LEFT,
+    // Google's own default. The ad keeps the end of its first line clear for
+    // it, so the icon never lands on the picture or the words.
+    adChoicesPlacement: NativeAdChoicesPlacement.TOP_RIGHT,
     // A video that does serve plays silently: this is a list a reader is
     // scrolling through, often on mobile data, not a player they opened.
     startVideoMuted: true,
+    // A preference, not a filter: a square picture fits the row of a story, and
+    // Google may still send a wide one, which gets a taller row of its own.
+    aspectRatio: NativeMediaAspectRatio.SQUARE,
   });
 
   return new Promise((resolve, reject) => {
@@ -197,9 +209,9 @@ async function loadWithRetries(
   const isVideo = (ad: NativeAd) => Boolean(ad.mediaContent?.hasVideoContent);
 
   /**
-   * Among usable ads, prefer one no other slot in this feed is already
-   * showing. A repeat is what readers actually complain about, so it is held
-   * back in favour of a later attempt — but never rejected, because spending
+   * Among usable ads, prefer one that no slot close by is already showing. A
+   * repeat is what readers actually complain about, so it is held back in
+   * favour of a later attempt — but never rejected, because spending
    * the whole retry budget chasing a better creative collapsed slots that did
    * have servable fill.
    */
@@ -217,7 +229,7 @@ async function loadWithRetries(
         }
         failures.push(`attempt ${attempt}: video ad, looking for an image`);
       } else {
-        const isRepeat = isDuplicateInTab(tab, id, ad);
+        const isRepeat = isRepeatNearby(tab, id, ad);
 
         // An ad already on screen elsewhere is not an improvement on the one
         // already in hand; keep what we have and try again.
@@ -262,13 +274,15 @@ async function loadWithRetries(
     return chosen;
   }
 
+  markSlotEmpty(tab, id);
+
   // Breadcrumbs alone never leave the device — they only ride along with a
   // later event — so total failures used to be reported as their own event.
   // That made every no-fill (the overwhelmingly common case) file a Sentry
   // issue per slot. Now only actionable failures (timeouts, init failures,
   // unknown SDK errors) report, sampled; expected inventory outcomes leave a
   // breadcrumb for context instead.
-  const actionable = failures.some((f) => !EXPECTED_FAILURE_RE.test(f));
+  const actionable = failures.some((f) => !isExpectedAdFailure(f));
   if (actionable && Math.random() < ACTIONABLE_FAILURE_SAMPLE_RATE) {
     Sentry.captureMessage("gAd failed after all retries", {
       level: "warning",
@@ -308,6 +322,10 @@ export function ensureNativeAdLoaded(
 ): Promise<NativeAd | null> {
   const cached = getCachedAd(tab, id);
   if (cached && !isCachedAdStale(tab, id)) {
+    return Promise.resolve(cached);
+  }
+
+  if (isSlotEmpty(tab, id)) {
     return Promise.resolve(cached);
   }
 

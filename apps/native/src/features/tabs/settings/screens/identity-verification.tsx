@@ -4,7 +4,6 @@ import * as WebBrowser from "expo-web-browser";
 import { cn } from "heroui-native/utils";
 import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
@@ -121,8 +120,7 @@ export default function IdentityVerification() {
   }, [start, queryClient, pollForDecision]);
 
   return (
-    <Screen statusBarStyle="dark">
-      <ScreenHeader title="Verify Identity" />
+    <Screen statusBarStyle="light">
       <View className="flex-1 items-center justify-center gap-4 px-5 pb-8">
         <View
           className={cn(

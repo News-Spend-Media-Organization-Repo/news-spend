@@ -16,10 +16,16 @@ type PendingOfferRowProps = {
 
 export const pendingOfferDetail = (offer: PendingOffer) => {
   if (offer.state === "not_confirmed") {
+    if (offer.takesOrderNumber && !offer.orderNumber) {
+      return "This offer has not been confirmed. If you completed it, enter your order number above.";
+    }
     return "The partner has not confirmed this offer. Contact support if you completed it.";
   }
   const partner = offer.partnerName ?? "the partner";
   const days = offer.expectedWithinDays;
+  if (offer.orderNumber) {
+    return `We're checking your order with ${partner}. This usually takes up to ${days} ${days === 1 ? "day" : "days"}.`;
+  }
   return `Waiting for ${partner} to confirm. This usually takes up to ${days} ${days === 1 ? "day" : "days"}.`;
 };
 

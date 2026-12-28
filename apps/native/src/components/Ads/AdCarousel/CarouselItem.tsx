@@ -17,12 +17,13 @@ export const CustomScrollView = (props: ScrollViewProps) => (
 const CarouselItem = ({
   item,
   index,
-  width,
+  mainWidth,
   adCarouselRef,
 }: {
   item: CarouselItemData;
   index: number;
-  width: number;
+  /** The first item's width. Its shape, 16:9, sets the height of them all. */
+  mainWidth: number;
   adCarouselRef: React.RefObject<AdCarouselRef | null>;
 }) => {
   const blk = item.layout?.[0];
@@ -34,18 +35,22 @@ const CarouselItem = ({
     [blk]
   );
 
-  const itemWidth = isFirstItem ? width * 0.85 : 120;
+  const itemWidth = isFirstItem ? mainWidth : 120;
 
   return (
     <View
       className="overflow-hidden rounded-xl"
       style={{
         width: itemWidth,
-        height: 200,
+        height: (mainWidth * 9) / 16,
       }}
     >
       {blk?.blockType === "promo-video-source" ? (
-        <VideoComponent adCarouselRef={adCarouselRef} item={blk} />
+        <VideoComponent
+          adCarouselRef={adCarouselRef}
+          item={blk}
+          width={itemWidth}
+        />
       ) : (
         <Image
           className="flex-1"

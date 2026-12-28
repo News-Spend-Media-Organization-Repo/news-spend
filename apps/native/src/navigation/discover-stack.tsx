@@ -2,18 +2,11 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Suspense } from "react";
 import { View } from "react-native";
 import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorErrorBoundary";
-import { Text } from "#/components/heroui/text";
 import Discover from "#/screens/tabs/discover/DiscoverHome";
-
-function DiscoverHeader() {
-  return (
-    <View className="bg-s-75 px-2 pt-safe-offset-1 pb-2">
-      <Text className="font-bold text-base text-p-500 uppercase">
-        Points Mall
-      </Text>
-    </View>
-  );
-}
+import { MyTicketsScreen } from "#/screens/tabs/discover/Events/MyTickets";
+import { useEventsEnabled } from "#/state/feature-flags";
+import { EVENTS_PATHS } from "./events-paths";
+import { nativeHeaderOptions, tabRootHeaderOptions } from "./native-header";
 
 export default createNativeStackNavigator({
   layout: ({ children, state, descriptors, navigation }) => (
@@ -29,9 +22,22 @@ export default createNativeStackNavigator({
         path: "discover",
       },
       options: {
+        ...tabRootHeaderOptions(),
+        title: "Points Mall",
         animation: "slide_from_right",
-        headerShown: true,
-        header: DiscoverHeader,
+      },
+    },
+    // The other event screens open over the tabs: see `event-screens.tsx`.
+    // Like them, this exists only while events are turned on in the CMS.
+    MyTickets: {
+      if: useEventsEnabled,
+      screen: MyTicketsScreen,
+      linking: {
+        path: EVENTS_PATHS.myTickets,
+      },
+      options: {
+        ...nativeHeaderOptions,
+        title: "My tickets",
       },
     },
   },

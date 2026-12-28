@@ -5,7 +5,6 @@ import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
 import { NativeAd } from "react-native-google-mobile-ads";
-import { ScreenHeader } from "#/components";
 import { DialogWithAd } from "#/components/discover/DialogWithAd";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
@@ -14,9 +13,14 @@ import { initializeAdsWhenPermitted } from "#/lib/adsInit";
 import { adUnits } from "#/lib/adUnits";
 import { MinusCircleIcon, PlusCircleIcon } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 
 const GetTicket = () => {
   const navigation = useNavigation("GetTicket");
+  useHeaderAction({
+    label: "Rules",
+    onPress: () => navigation.navigate("LotteryRules"),
+  });
   const [value, setValue] = useState(0);
   const [open, setOpen] = useState(false);
   const [preloadedNativeAd, setPreloadedNativeAd] = useState<NativeAd | null>(
@@ -94,20 +98,7 @@ const GetTicket = () => {
   };
 
   return (
-    <Screen className="bg-s-75" statusBarStyle="dark">
-      <ScreenHeader
-        className="bg-s-75"
-        right={
-          <Text
-            className="text-p-500"
-            onPress={() => navigation.navigate("LotteryRules")}
-          >
-            Rules
-          </Text>
-        }
-        title="Get Giveaway Entries"
-      />
-
+    <Screen className="bg-p-300" statusBarStyle="light">
       <View className="gap-5 px-4">
         <View className="gap-4">
           <Text className="text-center text-p-500 text-xl">

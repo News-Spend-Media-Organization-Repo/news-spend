@@ -4,6 +4,9 @@ import {
   clearTabAdCache,
   getCachedAd,
   isCachedAdStale,
+  isRepeatNearby,
+  isSlotEmpty,
+  markSlotEmpty,
   markTabAdsStale,
   registerAdSlots,
   setCachedAd,
@@ -50,5 +53,27 @@ describe("ad cache slot keys", () => {
     jest.advanceTimersByTime(1000);
     expect(old.destroy as jest.Mock).toHaveBeenCalledTimes(1);
     jest.useRealTimers();
+  });
+
+  it("calls an ad a repeat only when a slot close by holds the same one", () => {
+    const named = (headline: string) =>
+      ({ destroy: jest.fn(), headline }) as unknown as NativeAd;
+    registerAdSlots("latest", ["a", "b", "c", "d"]);
+    setCachedAd("latest", "a", named("Bedsheets"));
+
+    expect(isRepeatNearby("latest", "c", named("Bedsheets"))).toBe(true);
+    expect(isRepeatNearby("latest", "d", named("Bedsheets"))).toBe(false);
+    expect(isRepeatNearby("latest", "b", named("Watches"))).toBe(false);
+  });
+
+  it("leaves an empty slot alone until the reader refreshes", () => {
+    registerAdSlots("latest", ["a", "b"]);
+    markSlotEmpty("latest", "a");
+
+    expect(isSlotEmpty("latest", "a")).toBe(true);
+    expect(isSlotEmpty("latest", "b")).toBe(false);
+
+    markTabAdsStale("latest");
+    expect(isSlotEmpty("latest", "a")).toBe(false);
   });
 });

@@ -5,11 +5,17 @@ export async function sendNotification({
   title,
   body,
   data,
+  publish,
 }: {
   pushTokens: PushToken[];
   title: string;
   body: string;
   data: Record<string, unknown>;
+  /**
+   * Publish for these users only, and send from the push queue instead of
+   * before returning. Without it the row is a draft, which is never sent.
+   */
+  publish?: boolean;
 }) {
   if (!pushTokens.length) {
     return;
@@ -31,6 +37,11 @@ export async function sendNotification({
     ),
   ];
 
+  // An empty "specific" audience is not one to publish.
+  if (publish && !userIds.length) {
+    return;
+  }
+
   await payload.create({
     collection: "notifications",
     data: {
@@ -40,6 +51,14 @@ export async function sendNotification({
       priority: "high",
       sound: true,
       data: data ?? {},
+      ...(publish
+        ? {
+            _status: "published" as const,
+            deliveryAction: "send-now" as const,
+            targetType: "specific" as const,
+          }
+        : {}),
     },
+    ...(publish ? { context: { deferSend: true } } : {}),
   });
 }

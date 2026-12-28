@@ -9,14 +9,14 @@ import { cn } from "heroui-native/utils";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
 import { useSnapshot } from "valtio";
-import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
-import { CaretLeftIcon } from "#/lib/icons";
 import { client, orpc } from "#/lib/orpc";
 import { notificationDataPath } from "#/navigation/linking";
-import { useSafeBack } from "#/navigation/useSafeBack";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { authState } from "#/state/auth";
 import { useInboxSeen } from "#/state/inbox-seen";
+import { useTabBarHeight } from "#/state/route-state";
+import { flattenPages } from "#/utils/flattenPages";
 import { type InboxItem, NotificationRow } from "./NotificationRow";
 
 type InboxFilter = "all" | "news" | "replies";
@@ -32,35 +32,6 @@ const PAGE_SIZE = 20;
 type Row =
   | { kind: "heading"; id: string; label: string }
   | { kind: "notification"; id: string; item: InboxItem };
-
-function InboxHeader({ onMarkAllRead }: { onMarkAllRead: () => void }) {
-  const goBack = useSafeBack();
-
-  return (
-    <View className="flex-row items-center gap-2 bg-s-75 px-3 pt-safe pb-2">
-      <Pressable
-        accessibilityLabel="Go back"
-        accessibilityRole="button"
-        className="size-10 items-center justify-center"
-        hitSlop={8}
-        onPress={goBack}
-      >
-        <Icon className="text-foreground" name={CaretLeftIcon} size={24} />
-      </Pressable>
-
-      <Text className="flex-1 font-bold text-p-500 text-xl">Notifications</Text>
-
-      <Pressable
-        accessibilityRole="button"
-        className="min-h-10 justify-center"
-        hitSlop={8}
-        onPress={onMarkAllRead}
-      >
-        <Text className="font-semibold text-s-300 text-sm">Mark all read</Text>
-      </Pressable>
-    </View>
-  );
-}
 
 function Filters({
   filter,
@@ -103,8 +74,10 @@ function Filters({
 }
 
 export default function NotificationsInbox() {
+  const tabBarHeight = useTabBarHeight();
   const userId = useSnapshot(authState).user?.id ?? null;
   const { lastSeenAt, markSeen } = useInboxSeen(userId);
+  useHeaderAction({ label: "Mark all read", onPress: markSeen });
   const [filter, setFilter] = useState<InboxFilter>("all");
 
   const input = useCallback(
@@ -164,8 +137,7 @@ export default function NotificationsInbox() {
   );
 
   const rows = useMemo<Row[]>(() => {
-    const items = (data?.pages.flatMap((page) => page.docs) ??
-      []) as InboxItem[];
+    const items = flattenPages(data?.pages, (page) => page.docs) as InboxItem[];
     const today: InboxItem[] = [];
     const earlier: InboxItem[] = [];
     const now = new Date();
@@ -244,8 +216,6 @@ export default function NotificationsInbox() {
 
   return (
     <View className="flex-1 bg-background">
-      <InboxHeader onMarkAllRead={markSeen} />
-
       {userId ? (
         <>
           <Filters filter={filter} onChange={setFilter} />
@@ -255,7 +225,10 @@ export default function NotificationsInbox() {
             </View>
           ) : (
             <LegendList
-              contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+              contentContainerStyle={{
+                flexGrow: 1,
+                paddingBottom: tabBarHeight + 24,
+              }}
               data={rows}
               keyExtractor={(row) => row.id}
               ListEmptyComponent={emptyList}

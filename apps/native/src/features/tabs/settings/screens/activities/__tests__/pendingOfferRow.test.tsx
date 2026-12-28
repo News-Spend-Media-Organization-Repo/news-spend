@@ -8,6 +8,8 @@ const base = {
   expectedWithinDays: 3,
   points: 250,
   clickedAt: "2026-10-18T10:00:00.000Z",
+  orderNumber: null,
+  takesOrderNumber: false,
 };
 
 describe("PendingOfferRow", () => {

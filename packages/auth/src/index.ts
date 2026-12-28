@@ -21,12 +21,13 @@ import {
   getSessionFromCtx,
 } from "better-auth/api";
 import { anonymous, emailOTP, openAPI } from "better-auth/plugins";
-import pg from "pg";
 import z from "zod";
 import type { $ZodIssue } from "zod/v4/core";
 import { recordGuestConversion, recordGuestCreated } from "./guestEvents";
 import { generateOTPForRequest } from "./otp";
+import { pool } from "./pool";
 import { removeSignedOutPushToken } from "./pushTokens";
+import { anonymiseTicketBuyer } from "./ticketOrders";
 /**
  * better-auth reads this in seconds. It was written as `60 * 60 * 1000`, a
  * millisecond hour, which made every emailed code valid for about 41 days.
@@ -50,10 +51,6 @@ function generateUniqueDigits() {
   // Select the first 10 digits
   return digits.slice(0, 10).join("");
 }
-
-const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URI,
-});
 
 /**
  * Welcome email from the CMS template, with variables resolved from the
@@ -106,6 +103,9 @@ export const auth = betterAuth({
         await pool.query("DELETE FROM activities WHERE user_id = $1", [
           user.id,
         ]);
+
+        // Name, email and phone must not outlive the account.
+        await anonymiseTicketBuyer(pool, user.id);
       },
     },
     fields: {

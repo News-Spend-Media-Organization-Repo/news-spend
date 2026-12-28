@@ -6,12 +6,15 @@ import { useEffect } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { ActivityIndicator, Alert, ScrollView, View } from "react-native";
 
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
 import FormTextInput from "#/components/heroui/text-input";
 import { toast } from "#/components/heroui/toast";
+import {
+  useHeaderTitle,
+  useNavigationHeaderHeight,
+} from "#/hooks/useNavigationHeader";
 import { orpc } from "#/lib/orpc";
 import { reviewAfterClaim } from "#/lib/reviewPrompt/prizeTriggers";
 import { queryClient } from "#/lib/tanstackQuery";
@@ -122,9 +125,7 @@ const ClaimPrize = () => {
           });
         }
         toast.error(
-          isDefinedError(error)
-            ? error.message
-            : "Could not claim this prize."
+          isDefinedError(error) ? error.message : "Could not claim this prize."
         );
       },
     })
@@ -138,7 +139,8 @@ const ClaimPrize = () => {
    * would be the same four fields with a different title.
    */
   const editing = Boolean(prize?.canEditDetails);
-  const title = editing ? "Update Details" : "Claim Prize";
+  useHeaderTitle(editing ? "Update Details" : "Claim Prize");
+  const headerHeight = useNavigationHeaderHeight();
 
   const edit = useMutation(
     orpc.giveaway.updateClaimDetails.mutationOptions({
@@ -168,7 +170,6 @@ const ClaimPrize = () => {
   if (isPending) {
     return (
       <Screen>
-        <ScreenHeader title="Claim Prize" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -179,7 +180,6 @@ const ClaimPrize = () => {
   if (!prize) {
     return (
       <Screen>
-        <ScreenHeader title="Claim Prize" />
         <View className="flex-1 items-center justify-center gap-2 px-8">
           <Text className="text-center font-semibold text-lg">
             Prize not found
@@ -245,9 +245,7 @@ const ClaimPrize = () => {
   });
 
   return (
-    <Screen>
-      <ScreenHeader title={title} />
-
+    <Screen keyboardOffset={headerHeight}>
       <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
         <Card>
           <Card.Body className="items-center gap-1 py-6">

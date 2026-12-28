@@ -157,7 +157,7 @@ describe.skipIf(!URL)("reports against a real Postgres", () => {
         event_id varchar, dedupe_key varchar);
       CREATE TABLE shop_analytics (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        store_id uuid, type enum_shop_analytics_type NOT NULL, timestamp timestamptz NOT NULL);
+        store_id uuid, type enum_shop_analytics_type NOT NULL, session_id varchar, timestamp timestamptz NOT NULL);
       CREATE TABLE users (
         id uuid PRIMARY KEY, is_anonymous boolean, created_at timestamptz NOT NULL,
         last_active timestamptz, _verified boolean NOT NULL DEFAULT FALSE,
@@ -333,9 +333,11 @@ describe.skipIf(!URL)("reports against a real Postgres", () => {
         ('${P1}', 'old', 'accepted', NULL, '2026-08-01T10:00:00Z'),
         ('${P2}', 'b1', 'accepted', NULL, '2026-09-19T10:00:00Z'),
         ('${P2}', 'b2', 'rejected', 'partner has no webhook secret', '2026-09-19T11:00:00Z');
-      INSERT INTO shop_analytics (store_id, type, timestamp) VALUES
-        ('${P1}', 'view', '2026-09-19T10:00:00Z'), ('${P1}', 'view', '2026-09-19T10:01:00Z'),
-        ('${P1}', 'click', '2026-09-19T10:02:00Z'), ('${P2}', 'view', '2026-09-19T10:00:00Z');
+      INSERT INTO shop_analytics (store_id, type, session_id, timestamp) VALUES
+        ('${P1}', 'view', 's1', '2026-09-19T10:00:00Z'), ('${P1}', 'view', 's1', '2026-09-19T10:01:00Z'),
+        ('${P1}', 'view', 's2', '2026-09-19T11:00:00Z'), ('${P1}', 'view', NULL, '2026-09-19T12:00:00Z'),
+        ('${P1}', 'click', 's1', '2026-09-19T10:02:00Z'), ('${P1}', 'click', NULL, '2026-09-19T12:01:00Z'),
+        ('${P2}', 'view', 's1', '2026-09-19T10:00:00Z');
 
       INSERT INTO users (id, is_anonymous, created_at, last_active, _verified, country, verified_country) VALUES
         ('e0000000-0000-4000-8000-000000000001', FALSE, '2026-09-15T08:00:00Z', '2026-09-19T09:00:00Z', TRUE, 'NG', 'NG'),
@@ -985,7 +987,12 @@ describe.skipIf(!URL)("reports against a real Postgres", () => {
         conversionRate: 50,
       });
       expect(conversions.previous.clicks).toBe(1);
-      expect(shop.current).toEqual({ views: 2, clicks: 1 });
+      expect(shop.current).toEqual({
+        views: 4,
+        clicks: 2,
+        uniqueViews: 2,
+        uniqueClicks: 1,
+      });
     });
 
     it("shows staff every partner together, or one on request", async () => {
@@ -1187,6 +1194,7 @@ describe.skipIf(!URL)("reports against a real Postgres", () => {
         "games",
         "books",
         "surveys",
+        "events",
       ]);
       // all: d1 twice + d3; games: d2 view + d1 switch; surveys: d2 switch.
       expect(sections.find((s) => s.section === "all")).toEqual({

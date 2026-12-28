@@ -1,7 +1,7 @@
 import type { PromoVideoSource } from "@news-spend-media/payload/types";
 import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useEffect, useImperativeHandle, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import YoutubePlayer, { PLAYER_STATES } from "react-native-youtube-iframe";
 
 function extractYouTubeId(url: string) {
@@ -12,9 +12,11 @@ function extractYouTubeId(url: string) {
 
 const YoutubePromoPlayer = ({
   item,
+  width,
   ref,
 }: {
   item: PromoVideoSource;
+  width: number;
   ref: React.Ref<{
     play: () => void;
     pause: () => void;
@@ -23,7 +25,6 @@ const YoutubePromoPlayer = ({
 }) => {
   const videoId = extractYouTubeId(item.url || "");
   const [playing, setPlaying] = useState(false);
-  const { width } = useWindowDimensions();
   const focused = useIsFocused();
 
   useEffect(() => {
@@ -72,11 +73,11 @@ const YoutubePromoPlayer = ({
     <View className="w-full overflow-hidden">
       <YoutubePlayer
         className="size-full"
-        height={200}
+        height={(width * 9) / 16}
         onChangeState={onStateChange}
         play={playing}
         videoId={videoId}
-        width={width * 0.85}
+        width={width}
       />
     </View>
   );

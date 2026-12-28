@@ -13,19 +13,20 @@ import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { useTabBarHeight } from "#/state/route-state";
 import { markTabAdsStale, registerAdSlots } from "#/utils/ad-cache";
 import { preloadAdsAhead } from "#/utils/ad-preload";
+import { flattenPages } from "#/utils/flattenPages";
 import { SCREENSHOT_MODE } from "#/utils/screenshotMode";
+import { FeedMessage } from "../FeedMessage";
 import NewsItem from "../NewsItem";
 import NewsItemPlaceholder from "../NewsItemPlaceholder";
 import { buildCategoryViewabilityProps } from "./feedViewability";
 
-/** A Google ad row is taller than an article row: see MIN_AD_HEIGHT. */
-const estimateItemSize = (_index: number, item: FeedAdItem) =>
-  item?.type === "gAd" ? 150 : 116;
+/** Stories and Google ads are rows of one height. */
+const ROW_HEIGHT = 133;
 
 /** Stable empty list, so an offline feed keeps one data identity. */
 const EMPTY_NEWS: never[] = [];
 
-const MemoizedSeparator = memo(() => <Separator className="m-3" />);
+const MemoizedSeparator = memo(() => <Separator className="my-3.5" />);
 
 type NewType = React.RefObject<LegendListRef>;
 
@@ -46,6 +47,7 @@ const NewsCategory = ({
     data,
     dataUpdatedAt,
     fetchStatus,
+    isError,
     isPending,
     refetch,
     refetchFresh,
@@ -114,7 +116,7 @@ const NewsCategory = ({
   };
 
   const keyExtractor = useCallback((item) => item._id ?? item.id, []);
-  const flattenedNews = data?.pages.flatMap((page) => page.docs);
+  const flattenedNews = flattenPages(data?.pages, (page) => page.docs);
   flattenedNewsRef.current = flattenedNews;
 
   // Register this tab's ad slots in order so a rebuilt feed (new random ids)
@@ -128,11 +130,7 @@ const NewsCategory = ({
     );
   }, [flattenedNews, route]);
 
-  // Eagerly preload every gAd slot already loaded into this tab's feed, as
-  // soon as its page arrives — same rationale as Latest.tsx. Independent
-  // of scroll position or whether that row has even mounted yet;
-  // ensureNativeAdLoaded is cache/in-flight-aware so repeat calls for ids
-  // already loaded or in progress are a cheap no-op.
+  // The first ads load as the page arrives; the rest as the reader nears them.
   const lastVisibleIndexRef = useRef(0);
   useEffect(() => {
     preloadAdsAhead(
@@ -166,7 +164,7 @@ const NewsCategory = ({
   );
 
   // A paused request (offline) never resolves, so it does not earn a
-  // placeholder — the empty list at least lets the reader pull to refresh.
+  // placeholder. The list says why it is empty, and can be pulled to refresh.
   if (isPending && fetchStatus === "fetching") {
     return <NewsItemPlaceholder show />;
   }
@@ -176,13 +174,14 @@ const NewsCategory = ({
       contentContainerStyle={{
         paddingBottom: tabBarHeight + 20,
         paddingTop: 15,
-        paddingHorizontal: 10,
+        paddingHorizontal: 16,
       }}
       data={flattenedNews ?? EMPTY_NEWS}
-      getEstimatedItemSize={estimateItemSize}
+      estimatedItemSize={ROW_HEIGHT}
       getItemType={(item) => item?.type ?? item?._type}
       ItemSeparatorComponent={MemoizedSeparator}
       keyExtractor={keyExtractor}
+      ListEmptyComponent={<FeedMessage isError={isError} onRetry={refetch} />}
       ListFooterComponent={FooterItem}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}

@@ -1,18 +1,14 @@
 import type { PartnerContent } from "@news-spend-media/payload/types";
 import { BottomSheet } from "heroui-native/bottom-sheet";
-import { CaretRightIcon } from "#/lib/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 import { NativeAd } from "react-native-google-mobile-ads";
 import { useSnapshot } from "valtio";
 import { initializeAdsWhenPermitted } from "#/lib/adsInit";
 import { adUnits } from "#/lib/adUnits";
-import { type AdPlacement, consumeAd } from "#/state/adManager";
-import {
-  appOpenAdSheetState,
-  setAdType,
-  setNativeAdReady,
-} from "#/state/appOpenAdState";
+import { CaretRightIcon } from "#/lib/icons";
+import { type AdPlacement, adManagerState, consumeAd } from "#/state/adManager";
+import { appOpenAdSheetState, setNativeAdReady } from "#/state/appOpenAdState";
 import { Button } from "../../heroui/button";
 import { Icon } from "../../heroui/icon";
 import CustomNewsOpenAd from "./CustomNewsOpenAd";
@@ -20,6 +16,8 @@ import NativeNewsOpenAd from "./NativeNewsOpenAd";
 
 const AppOpenAd = () => {
   const { isOpen, adType, placement } = useSnapshot(appOpenAdSheetState);
+  const { newsClickAdIsNext, slots } = useSnapshot(adManagerState);
+  const noPartnerAd = slots["news-click-ads"]?.status === "error";
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [nativeAd, setNativeAd] = useState<NativeAd | undefined>();
@@ -37,6 +35,22 @@ const AppOpenAd = () => {
     }
   }, [isOpen, placement]);
 
+  // Google's ad is up when it was picked, or when there is no partner's to show.
+  const showsGoogleAd =
+    isOpen && Boolean(nativeAd) && (adType === "native" || !customAd);
+  const googleAdUsedRef = useRef(false);
+
+  useEffect(() => {
+    if (showsGoogleAd) {
+      googleAdUsedRef.current = true;
+    } else if (!isOpen && googleAdUsedRef.current) {
+      // The ad is destroyed as it leaves the screen, so it cannot come back.
+      googleAdUsedRef.current = false;
+      setNativeAd(undefined);
+      setNativeAdReady(false);
+    }
+  }, [isOpen, showsGoogleAd]);
+
   const loadAd = useCallback(async () => {
     setLoading(true);
     setError(false);
@@ -53,13 +67,15 @@ const AppOpenAd = () => {
     }
   }, []);
 
+  // Asked for once the next story opened will show it. Asking at launch threw
+  // most of them away: the sheet only comes up on every seventh story.
+  const wantsGoogleAd =
+    newsClickAdIsNext && (adType === "native" || noPartnerAd);
   useEffect(() => {
-    if (!isOpen && adType === "native") {
-      setNativeAdReady(false);
+    if (wantsGoogleAd && !appOpenAdSheetState.nativeAdReady) {
       loadAd();
-      setAdType();
     }
-  }, [isOpen, adType, loadAd]);
+  }, [wantsGoogleAd, loadAd]);
 
   useEffect(() => {
     const onBackPress = () => {

@@ -1,6 +1,11 @@
-import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { useCallback, useRef, useState } from "react";
+import {
+  type StaticScreenProps,
+  useFocusEffect,
+  useNavigation,
+} from "@react-navigation/native";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import type { CollapsingTabsRef } from "react-native-collapsible-tab";
 import { Tabs } from "react-native-collapsible-tab";
 import { PartnerAdDialog } from "#/components/discover/PartnerAdDialog";
 import { Button } from "#/components/heroui/button";
@@ -9,6 +14,8 @@ import { useConnectBrand } from "#/hooks/discover/useConnectBrand";
 import { useMarkInteractive } from "#/hooks/useMarkInteractive";
 import { trackDiscover } from "#/lib/discoverAnalyticsClient";
 import { PlayCircleIcon, SketchLogoIcon } from "#/lib/icons";
+import { EventsScreen } from "#/screens/tabs/discover/Events";
+import { useEventsEnabled } from "#/state/feature-flags";
 
 import { AllTab, AppTab, BooksTab, GamesTab, SurveyTab } from "./components";
 import { AnimatedTabBar } from "./components/animated-tab-bar";
@@ -51,8 +58,18 @@ function DiscoverHeader() {
   );
 }
 
-function DiscoverHome() {
+type DiscoverHomeParams =
+  | {
+      /** Open on this section, as Home's "See all" does. */
+      section?: "books" | "events";
+    }
+  | undefined;
+
+function DiscoverHome({ route }: StaticScreenProps<DiscoverHomeParams>) {
+  const navigation = useNavigation("DiscoverHome");
   const [tabBarHeight, setTabBarHeight] = useState(0);
+  const eventsEnabled = useEventsEnabled();
+  const tabsRef = useRef<CollapsingTabsRef>(null);
   const handleTabBarLayout = useCallback((height: number) => {
     setTabBarHeight(height);
   }, []);
@@ -63,7 +80,22 @@ function DiscoverHome() {
 
   // Which section is showing, so opening Discover is recorded against the
   // section the person lands on (the last one they used stays selected).
-  const sectionRef = useRef("all");
+  // Only the section asked for when the screen first opens; a later request
+  // jumps there below.
+  const requestedSection = route.params?.section;
+  const [initialSection] = useState(requestedSection ?? "all");
+  const sectionRef = useRef<string>(initialSection);
+
+  useEffect(() => {
+    if (!requestedSection) {
+      return;
+    }
+    if (sectionRef.current !== requestedSection) {
+      tabsRef.current?.jumpToTab(requestedSection);
+    }
+    // Cleared so coming back later does not jump again.
+    navigation.setParams({ section: undefined });
+  }, [requestedSection, navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -82,9 +114,10 @@ function DiscoverHome() {
         <Tabs.Container
           containerStyle={{ flex: 1 }}
           headerBackgroundColor="#ffffff"
-          initialTabName="all"
+          initialTabName={initialSection}
           lazy
           onTabChange={handleTabChange}
+          ref={tabsRef}
           renderHeader={DiscoverHeader}
           renderTabBar={(props) => (
             <AnimatedTabBar
@@ -98,7 +131,9 @@ function DiscoverHome() {
           revealHeaderOnScroll
         >
           <Tabs.Tab label="All" name="all">
-            <AllTab />
+            <AllTab
+              onSeeAllEvents={() => tabsRef.current?.jumpToTab("events")}
+            />
           </Tabs.Tab>
           <Tabs.Tab label="Apps" name="apps">
             <AppTab />
@@ -112,6 +147,11 @@ function DiscoverHome() {
           <Tabs.Tab label="Surveys" name="surveys">
             <SurveyTab />
           </Tabs.Tab>
+          {eventsEnabled ? (
+            <Tabs.Tab label="Events" name="events">
+              <EventsScreen />
+            </Tabs.Tab>
+          ) : null}
         </Tabs.Container>
       </TabBarHeightProvider>
     </Screen>

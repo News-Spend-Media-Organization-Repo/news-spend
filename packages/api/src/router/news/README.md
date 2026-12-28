@@ -23,6 +23,23 @@ news/
 └── README.md            # This file
 ```
 
+## Home's feed (`home-feed.ts`, `home-feed-order.ts`)
+
+`news.feed` is what the app loads from version 2.8.0. Staff decide its mix in
+the CMS: App Settings, Home feed. Trending News has no switch.
+
+- `home-feed-order.ts` puts one page in order. It has no input or output of its
+  own, so every rule about places, ads and big stories is tested there.
+- `home-feed.ts` loads the content and writes the cursor. The cursor carries
+  where the feed had got to, so the next page carries on as if there were only
+  one. It follows the last story's publish date, not a page number, so a story
+  published meanwhile repeats nothing.
+- Ads and promos take turns in an order set by a seed, not at random. The seed
+  changes every ten minutes and on pull-to-refresh.
+
+`news.home` and the files below serve older versions and category feeds, and
+take no notice of these settings.
+
 ## Content Fetchers (`content-fetchers.ts`)
 
 Handles all data fetching operations with consistent interfaces.
@@ -30,7 +47,7 @@ Handles all data fetching operations with consistent interfaces.
 ### Key Functions
 
 - `fetchMainNews(params)` - Fetches filtered news items
-- `fetchRelatedNews(params)` - Fetches random related news
+- `fetchRelatedNews(params)` - Fetches random stories, for the article page
 - `fetchPromotionMedia(params)` - Fetches random promotion media
 - `fetchPartnerContent(params)` - Fetches partner content by placement
 - `fetchRandomPartnerContent(payload, placements)` - Quick random partner content fetch
@@ -45,11 +62,6 @@ const news = await fetchMainNews({
   limit: 10,
   page: 1,
 });
-
-const related = await fetchRelatedNews({
-  payload,
-  limit: 3,
-});
 ```
 
 ## Content Builders (`content-builders.ts`)
@@ -58,7 +70,7 @@ Creates standardized content items for the feed with consistent structure and ID
 
 ### Key Functions
 
-- `buildRelatedNews(docs, taskItem?)` - Creates related news section
+- `buildRelatedNews(docs, seed?)` - Creates the "People are also reading" row
 - `buildPromotionMedia(promo)` - Creates promotion media item
 - `buildGoogleAd(slot)` - Creates Google ad item
 - `buildInHouseAd(content)` - Creates in-house ad item
@@ -66,7 +78,7 @@ Creates standardized content items for the feed with consistent structure and ID
 ### Example Usage
 
 ```typescript
-const relatedSection = buildRelatedNews(newsDocs, optionalTask);
+const relatedSection = buildRelatedNews(newsDocs);
 const promoItem = buildPromotionMedia(promoData);
 const adItem = buildGoogleAd("banner_1");
 ```
@@ -156,9 +168,8 @@ const simpleFeeds = await composeSimpleFeed(newsDocs, adManager, 4);
 ### Feed Rules
 
 - **Ads**: Every 3rd item, 100% probability, priority 1
-- **Promotion Media**: Every 5th item, 70% probability, priority 2
-- **Related News**: At end, 90% probability, priority 3
-- **Reward Tasks**: Every 7th item, 50% probability, priority 4
+- **Promotion Media**: Every 5th item, 70% probability, priority 2, never the same one twice on a page
+- **Related News**: At end, always, priority 3; the week's most-read stories (`relatedStories` in `index.ts`)
 
 ## Benefits of Refactoring
 
@@ -195,14 +206,14 @@ const home = publicProcedure.handler(async ({ context }) => {
 
   // Fetch data
   const news = await fetchMainNews({ payload, type: "article" });
-  const related = await fetchRelatedNews({ payload });
+  const related = await relatedStories({ payload, page, pageIds, forceRefresh });
   const promo = await fetchPromotionMedia({ payload });
 
   // Setup composition
   const adManager = await createAdManager(payload);
   const feedData = {
     mainNews: news.docs,
-    relatedNews: related.docs,
+    relatedNews: related,
     promotionMedia: promo.docs,
   };
 

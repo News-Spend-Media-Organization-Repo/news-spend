@@ -1,25 +1,19 @@
-import type { PartnerContent } from "@news-spend-media/payload/types";
+import type { News } from "@news-spend-media/payload/types";
 import type { RefObject } from "react";
 import type { LayoutChangeEvent } from "react-native";
 import { View } from "react-native";
-import type { RouterOutputs } from "#/lib/orpc";
 import { Text } from "../heroui/text";
 import SpecialCoverage from "./SpecialCoverage";
-import TrendingBooks from "./TrendingBooks";
 import TrendingNews from "./TrendingNews";
 import { FEED_PADDING_TOP, type TrendingVisibility } from "./trendingCarousel";
-
-type NewsType = RouterOutputs["news"]["home"]["docs"];
 
 export default function HomeListHeader({
   news,
   specialCoverage = [],
-  books = [],
   trendingVisibility,
 }: {
-  news: NewsType;
-  specialCoverage: NewsType;
-  books: PartnerContent[];
+  news: News[];
+  specialCoverage: News[];
   trendingVisibility?: RefObject<TrendingVisibility>;
 }) {
   const onTrendingLayout = (event: LayoutChangeEvent) => {
@@ -31,16 +25,18 @@ export default function HomeListHeader({
   };
 
   return (
-    <View className="mb-3 gap-4">
-      <View className="gap-4" onLayout={onTrendingLayout}>
-        <Text className="px-4 font-bold text-lg">Trending News</Text>
+    <View className="gap-5">
+      <View className="gap-3" onLayout={onTrendingLayout}>
+        <Text accessibilityRole="header" className="px-4 font-bold text-lg">
+          Trending News
+        </Text>
         <TrendingNews news={news} visibilityRef={trendingVisibility} />
       </View>
 
-      <TrendingBooks books={books} />
-
       <SpecialCoverage specialCoverage={specialCoverage} />
-      <Text className="px-4 font-bold text-lg">Latest News</Text>
+      <Text accessibilityRole="header" className="px-4 font-bold text-lg">
+        Latest News
+      </Text>
     </View>
   );
 }

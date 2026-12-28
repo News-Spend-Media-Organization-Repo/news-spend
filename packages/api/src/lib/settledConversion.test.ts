@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { hasSettledConversion } from "@news-spend-media/payload/lib/partnerConversions/settledConversion";
 import type { BasePayload } from "payload";
 import { createFakePayload } from "../test-utils";
-import { hasSettledConversion } from "./settledConversion";
 
 const row = (overrides: Record<string, unknown>) => ({
   id: "c1",

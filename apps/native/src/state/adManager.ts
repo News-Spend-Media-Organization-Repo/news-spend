@@ -18,10 +18,20 @@ type AdSlot = {
 
 type AdManagerState = {
   slots: Partial<Record<AdPlacement, AdSlot>>;
+  /** Whether the next story opened is the one an ad comes before. */
+  newsClickAdIsNext: boolean;
 };
+
+const NEWS_CLICK_AD_INTERVAL = 7;
+const NEWS_CLICK_AD_KEY = "news_click_ad_count";
+let newsClickAdPressCount = storage.getNumber(NEWS_CLICK_AD_KEY) ?? 0;
+
+const isNewsClickAdNext = () =>
+  newsClickAdPressCount === NEWS_CLICK_AD_INTERVAL - 1;
 
 export const adManagerState = proxy<AdManagerState>({
   slots: {},
+  newsClickAdIsNext: isNewsClickAdNext(),
 });
 
 function getSlot(placement: AdPlacement): AdSlot {
@@ -67,10 +77,6 @@ export function isAdReady(placement: AdPlacement): boolean {
   return adManagerState.slots[placement]?.status === "ready";
 }
 
-const NEWS_CLICK_AD_INTERVAL = 7;
-const NEWS_CLICK_AD_KEY = "news_click_ad_count";
-let newsClickAdPressCount = storage.getNumber(NEWS_CLICK_AD_KEY) ?? 0;
-
 /**
  * Increments the global press counter and returns true every
  * NEWS_CLICK_AD_INTERVAL presses, signalling that an ad should be shown.
@@ -80,6 +86,7 @@ let newsClickAdPressCount = storage.getNumber(NEWS_CLICK_AD_KEY) ?? 0;
 export function shouldShowNewsClickAd(): boolean {
   newsClickAdPressCount = (newsClickAdPressCount + 1) % NEWS_CLICK_AD_INTERVAL;
   storage.set(NEWS_CLICK_AD_KEY, newsClickAdPressCount);
+  adManagerState.newsClickAdIsNext = isNewsClickAdNext();
   return newsClickAdPressCount === 0;
 }
 

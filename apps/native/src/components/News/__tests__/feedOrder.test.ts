@@ -1,44 +1,24 @@
-import { dropTrendingAndAdjacentAds } from "../categories/feedOrder";
+import { rowsWithLine } from "../categories/feedOrder";
 
-const article = (id: string) => ({ id, type: "article" });
-const ad = (id: string) => ({ _type: "ad", type: "inHouse", id });
-const promo = (id: string) => ({ _type: "promotionMedia", id });
+const story = (id: string) => ({ id });
+const ad = (id: string) => ({ id, _type: "ad" });
+const section = (_type: string) => ({ id: _type, _type });
 
-describe("dropTrendingAndAdjacentAds", () => {
-  it("removes stories already shown in the carousel", () => {
-    const rows = [article("a"), article("b")];
-
-    expect(dropTrendingAndAdjacentAds(rows, new Set(["a"]))).toEqual([
-      article("b"),
+describe("rowsWithLine", () => {
+  it("draws a line between plain rows, but not under the last one", () => {
+    expect([...rowsWithLine([story("s1"), ad("a1"), story("s2")])]).toEqual([
+      "s1",
+      "a1",
     ]);
   });
 
-  it("drops the ad that removal pushed against another ad", () => {
-    const rows = [ad("ad-1"), article("a"), ad("ad-2"), article("b")];
-
-    expect(dropTrendingAndAdjacentAds(rows, new Set(["a"]))).toEqual([
-      ad("ad-1"),
-      article("b"),
-    ]);
-  });
-
-  it("keeps an ad that still follows a story", () => {
-    const rows = [article("a"), ad("ad-1")];
-
-    expect(dropTrendingAndAdjacentAds(rows, new Set())).toEqual(rows);
-  });
-
-  it("treats a promo carousel as an ad", () => {
-    const rows = [promo("promo-1"), ad("ad-1")];
-
-    expect(dropTrendingAndAdjacentAds(rows, new Set())).toEqual([
-      promo("promo-1"),
-    ]);
-  });
-
-  it("ignores empty rows", () => {
-    const rows = [null, article("a")];
-
-    expect(dropTrendingAndAdjacentAds(rows, new Set())).toEqual([article("a")]);
+  it.each([
+    "events",
+    "books",
+    "relatedNews",
+  ])("draws none beside the %s section", (type) => {
+    expect([
+      ...rowsWithLine([story("s1"), section(type), story("s2"), story("s3")]),
+    ]).toEqual(["s2"]);
   });
 });

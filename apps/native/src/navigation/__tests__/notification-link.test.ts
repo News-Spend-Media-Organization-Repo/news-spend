@@ -1,3 +1,4 @@
+import { EVENTS_PATHS, eventsOrderPath } from "../events-paths";
 import {
   linking,
   notificationDataPath,
@@ -35,6 +36,20 @@ jest.mock(
   "#/navigation/navigationUtils",
   () => require("../../__mocks__/notification-link").navigationUtils
 );
+
+jest.mock("#/state/feature-flags", () => ({
+  featureFlagsState: { events: true },
+}));
+
+// Outlives the module registry, like the phone's storage outlives the app.
+const mockStored = new Map<string, unknown>();
+jest.mock("#/utils/storage", () => ({
+  load: (key: string) => mockStored.get(key) ?? null,
+  save: (key: string, value: unknown) => {
+    mockStored.set(key, value);
+    return true;
+  },
+}));
 
 type Notifications = {
   __state: { lastResponse: unknown };
@@ -76,6 +91,7 @@ let listener: jest.Mock;
 
 beforeEach(() => {
   listener = jest.fn();
+  mockStored.clear();
   notifications().__state.lastResponse = null;
   notifications().__listeners.clear();
   navigation().__state.ready = true;
@@ -132,6 +148,13 @@ describe("notification deep links", () => {
     unsubscribe();
   });
 
+  it("gives the same answer when the start link is read again", async () => {
+    notifications().__state.lastResponse = article("read-twice");
+
+    await expect(linking.getInitialURL?.()).resolves.toBe(ARTICLE_URL);
+    await expect(linking.getInitialURL?.()).resolves.toBe(ARTICLE_URL);
+  });
+
   it("passes an encoded web page address through only once", () => {
     const unsubscribe = subscribe(listener);
 
@@ -174,6 +197,81 @@ describe("notification deep links", () => {
     expect(listener).toHaveBeenCalledWith(ARTICLE_URL);
 
     unsubscribe();
+  });
+});
+
+describe("after Android restarts an app that a notification once opened", () => {
+  // Android hands the rebuilt screen the notification that first started the
+  // app, so the last response is that old one on every later start.
+  const restart = async (
+    lastResponse: unknown,
+    initialUrl: string | null = null
+  ) => {
+    let url: string | null | undefined;
+    const opened = jest.fn();
+    await jest.isolateModulesAsync(async () => {
+      const fresh = require("../linking").linking as typeof linking;
+      notifications().__state.lastResponse = lastResponse;
+      (
+        jest.requireMock("expo-linking") as { getInitialURL: jest.Mock }
+      ).getInitialURL.mockResolvedValue(initialUrl);
+      url = await fresh.getInitialURL?.();
+      fresh.subscribe?.(opened as never)?.();
+    });
+    return { url, opened };
+  };
+
+  it("opens the link without the old article on top", async () => {
+    await restart(article("old"));
+
+    const { url, opened } = await restart(
+      article("old"),
+      "news-spend://discover/events/evt-1"
+    );
+
+    expect(url).toBe("news-spend://discover/events/evt-1");
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("does not reopen the old article when the app is just reopened", async () => {
+    await expect(restart(article("old"))).resolves.toMatchObject({
+      url: ARTICLE_URL,
+    });
+
+    const { url, opened } = await restart(article("old"));
+
+    expect(url).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("remembers a tap that arrived while the app was running", async () => {
+    const unsubscribe = subscribe(listener);
+    for (const callback of notifications().__listeners) {
+      callback(article("live"));
+    }
+    unsubscribe();
+
+    const { url, opened } = await restart(article("live"));
+
+    expect(url).toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("opens a new notification", async () => {
+    await restart(article("old"));
+
+    await expect(restart(article("new"))).resolves.toMatchObject({
+      url: ARTICLE_URL,
+    });
+  });
+
+  it("opens a later notification that reuses an identifier", async () => {
+    await restart(article("repeating"));
+
+    const later = article("repeating");
+    later.notification.date = 2;
+
+    await expect(restart(later)).resolves.toMatchObject({ url: ARTICLE_URL });
   });
 });
 
@@ -238,5 +336,27 @@ describe("notificationDataPath", () => {
   it("returns undefined without a url", () => {
     expect(notificationDataPath(undefined)).toBeUndefined();
     expect(notificationDataPath({ url: "" })).toBeUndefined();
+  });
+});
+
+describe("event order return link", () => {
+  const config = {
+    screens: { Order: { path: EVENTS_PATHS.order } },
+  } as never;
+
+  it.each([
+    ["events/order/ref-123", "ref-123"],
+    [
+      `${EVENTS_PATHS.return}?purchase=${encodeURIComponent("ref/1?x")}`,
+      "ref/1?x",
+    ],
+  ])("%s resolves to the order", (path, reference) => {
+    expect(linking.getStateFromPath?.(path, config)).toMatchObject({
+      routes: [{ name: "Order", params: { reference } }],
+    } as never);
+  });
+
+  it("builds the same order path the navigator declares", () => {
+    expect(eventsOrderPath("ref/1?x")).toBe("events/order/ref%2F1%3Fx");
   });
 });

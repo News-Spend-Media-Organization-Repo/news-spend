@@ -5,10 +5,86 @@ import { hasInternalsRole } from "../src/access/adminRoles";
 import AppSettings from "../src/globals/AppSettings";
 import {
   DEFAULT_SHARE_MESSAGE,
+  HOME_FEED_LIMITS,
+  resolveFeatureFlags,
+  resolveHomeFeed,
   resolveShareMessage,
   SHARE_LINK_TOKEN,
   SHARE_URL,
 } from "../src/lib/appSettings";
+
+describe("resolveFeatureFlags", () => {
+  test("keeps events off until someone turns them on", () => {
+    expect(resolveFeatureFlags(null)).toEqual({ events: false });
+    expect(resolveFeatureFlags({})).toEqual({ events: false });
+    expect(resolveFeatureFlags({ features: { events: null } })).toEqual({
+      events: false,
+    });
+    expect(resolveFeatureFlags({ features: { events: true } })).toEqual({
+      events: true,
+    });
+  });
+});
+
+describe("resolveHomeFeed", () => {
+  const usual = {
+    eventsAfter: null,
+    booksAfter: 9,
+    relatedAfter: 6,
+    promoVideos: true,
+    firstAdAfter: 3,
+    storiesBetweenAds: 2,
+    partnerAdShare: 65,
+  };
+
+  test("shows everything in its usual place until someone changes it", () => {
+    expect(resolveHomeFeed(null)).toEqual(usual);
+    expect(resolveHomeFeed({ homeFeed: null })).toEqual(usual);
+    expect(resolveHomeFeed({ features: { events: true } })).toEqual({
+      ...usual,
+      eventsAfter: 3,
+    });
+  });
+
+  test("leaves out what staff turn off", () => {
+    expect(
+      resolveHomeFeed({
+        features: { events: true },
+        homeFeed: {
+          showEvents: false,
+          showBooks: false,
+          showRelated: false,
+          showPromoVideos: false,
+        },
+      })
+    ).toEqual({
+      ...usual,
+      eventsAfter: null,
+      booksAfter: null,
+      relatedAfter: null,
+      promoVideos: false,
+    });
+  });
+
+  test("keeps events out while the feature is off, whatever Home says", () => {
+    expect(
+      resolveHomeFeed({
+        features: { events: false },
+        homeFeed: { showEvents: true, eventsAfter: 2 },
+      }).eventsAfter
+    ).toBeNull();
+  });
+
+  test("never lets ads closer than two stories, or a number out of range", () => {
+    const feed = resolveHomeFeed({
+      homeFeed: { storiesBetweenAds: 0, firstAdAfter: 500, partnerAdShare: -4 },
+    });
+
+    expect(feed.storiesBetweenAds).toBe(2);
+    expect(feed.firstAdAfter).toBe(HOME_FEED_LIMITS.firstAdAfter.max);
+    expect(feed.partnerAdShare).toBe(0);
+  });
+});
 
 describe("resolveShareMessage", () => {
   test("uses the default when nothing has been saved", () => {

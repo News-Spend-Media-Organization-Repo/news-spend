@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useSnapshot } from "valtio";
-import { ScreenHeader } from "#/components";
 import DateOfBirthDialog from "#/components/dialogs/DateOfBirthDialog";
 import { Button } from "#/components/heroui/button";
 import { Screen } from "#/components/heroui/screen";
@@ -126,8 +125,7 @@ export default function GameLauncher({
   const message = MESSAGES[gate];
 
   return (
-    <Screen preset="fixed" statusBarStyle="dark">
-      <ScreenHeader title="Games" />
+    <Screen preset="fixed" statusBarStyle="light">
       <View className="flex-1 items-center justify-center gap-4 px-6">
         {message ? (
           <>

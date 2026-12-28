@@ -1,11 +1,10 @@
-import {
-  createNativeStackScreen,
-  type NativeStackHeaderProps,
-} from "@react-navigation/native-stack";
+import { createNativeStackScreen } from "@react-navigation/native-stack";
 import { lazy } from "react";
 
-import ScreenHeader from "#/components/ScreenHeader";
 import NotFound from "#/screens/NotFound";
+import { FOR_YOU_ENABLED, useForYouEnabled } from "#/utils/featureFlags";
+import { articleHeaderOptions } from "./article-back";
+import { nativeHeaderOptions } from "./native-header";
 
 /**
  * Non-initial screens are lazy-loaded so the heavy libraries they import
@@ -96,6 +95,8 @@ const Comments = lazy(() => import("#/screens/tabs/home/comments/Comments"));
 const SingleNews = lazy(() => import("#/screens/tabs/home/news"));
 
 const ROUTE_TITLES = {
+  Comment: "Comments",
+  CommentReply: "Replies",
   Report: "IWitness Report",
   Notification: "Notification Manager",
   DataManager: "Data Manager",
@@ -116,6 +117,17 @@ const ROUTE_TITLES = {
   BlockedUsers: "Blocked Users",
   Profile: "Profile",
   Activities: "Activities",
+  PlayLottery: "Giveaway",
+  GetTicket: "Get Giveaway Entries",
+  BoostLuck: "Boost Your Luck",
+  LuckyAppWall: "Featured Offers",
+  MyGiveaways: "My Giveaways",
+  EntryDetails: "Entry",
+  // Becomes "Update Details" for a prize that is already claimed.
+  ClaimPrize: "Claim Prize",
+  PrizeDetails: "Prize",
+  LotteryRules: "Giveaway Official Rules",
+  Game: "Games",
 } as const;
 
 type RouteNames = keyof typeof ROUTE_TITLES;
@@ -124,31 +136,25 @@ function getRouteTitle(routeName: string): string {
   return ROUTE_TITLES[routeName as RouteNames] ?? routeName;
 }
 
-/**
- * Header for the settings-family detail screens. These used to inherit it
- * from their host tab stack; at root level the stack hides headers, so each
- * screen carries its own.
- */
-export const detailScreenHeader = ({ route }: NativeStackHeaderProps) => {
-  const title = getRouteTitle(route.name);
-
-  return <ScreenHeader title={title} />;
-};
-
-const detailScreenOptions = {
-  headerShown: true,
-  header: detailScreenHeader,
-} as const;
+/** A title and Back, on the phone's own header. */
+const detailScreenOptions = ({ route }: { route: { name: string } }) => ({
+  ...nativeHeaderOptions,
+  title: getRouteTitle(route.name),
+});
 
 export const sharedScreens = {
+  // Only reachable from For You, so registered only with
+  // `EXPO_PUBLIC_FOR_YOU_ENABLED`; off, their deep links are not either.
   Opportunity: createNativeStackScreen({
+    if: useForYouEnabled,
     screen: OpportunityScreen,
-    linking: { path: "/for-you/opportunity/:id" },
+    linking: FOR_YOU_ENABLED ? { path: "/for-you/opportunity/:id" } : undefined,
     options: { headerShown: false },
   }),
   ForYouPreferences: createNativeStackScreen({
+    if: useForYouEnabled,
     screen: ForYouPreferencesScreen,
-    linking: { path: "for-you/preferences" },
+    linking: FOR_YOU_ENABLED ? { path: "for-you/preferences" } : undefined,
     options: { headerShown: false },
   }),
   News: createNativeStackScreen({
@@ -164,9 +170,7 @@ export const sharedScreens = {
       // that skips normalization.
       alias: ["/news/article/:slug/:id?"],
     },
-    options: {
-      headerShown: false,
-    },
+    options: articleHeaderOptions,
   }),
   Comment: createNativeStackScreen({
     screen: Comments,
@@ -176,7 +180,8 @@ export const sharedScreens = {
       alias: ["/news/article/:newsSlug/comment"],
     },
     options: {
-      headerShown: false,
+      ...nativeHeaderOptions,
+      title: getRouteTitle("Comment"),
       // slide up from bottom
       animation: "slide_from_bottom",
     },
@@ -191,7 +196,8 @@ export const sharedScreens = {
       ],
     },
     options: {
-      // presentation: "modal",
+      ...nativeHeaderOptions,
+      title: getRouteTitle("CommentReply"),
       animation: "slide_from_bottom",
     },
   }),
@@ -201,149 +207,148 @@ export const sharedScreens = {
     linking: {
       path: "/detail/:slug",
     },
-    options: {
-      headerShown: false,
-    },
+    // The title is the store's name, set once it loads.
+    options: { ...nativeHeaderOptions, title: "" },
   }),
   Profile: createNativeStackScreen({
     screen: Profile,
     linking: {
       path: "profile",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Activities: createNativeStackScreen({
     screen: Activities,
     linking: {
       path: "activities",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   BlockedUsers: createNativeStackScreen({
     screen: BlockedUsers,
     linking: {
       path: "blocked-users",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Report: createNativeStackScreen({
     screen: Report,
     linking: {
       path: "report",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Notification: createNativeStackScreen({
     screen: Notifications,
     linking: {
       path: "notification",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   DataManager: createNativeStackScreen({
     screen: DataManager,
     linking: {
       path: "data-manager",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   DeleteAccount: createNativeStackScreen({
     screen: DeleteAccount,
     linking: {
       path: "delete-account",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   ShareApp: createNativeStackScreen({
     screen: ShareApp,
     linking: {
       path: "share-app",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Socials: createNativeStackScreen({
     screen: Socials,
     linking: {
       path: "socials",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Support: createNativeStackScreen({
     screen: Support,
     linking: {
       path: "support",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   IdentityVerification: createNativeStackScreen({
     screen: IdentityVerification,
     linking: {
       path: "identity-verification",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Advertise: createNativeStackScreen({
     screen: Advertise,
     linking: {
       path: "advertise",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Call: createNativeStackScreen({
     screen: Call,
     linking: {
       path: "call",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Feedback: createNativeStackScreen({
     screen: Feedback,
     linking: {
       path: "feedback",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   FAQ: createNativeStackScreen({
     screen: FAQs,
     linking: {
       path: "faq",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Email: createNativeStackScreen({
     screen: Email,
     linking: {
       path: "email",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   Legal: createNativeStackScreen({
     screen: LegalAgreement,
     linking: {
       path: "legal",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   TermsOfUse: createNativeStackScreen({
     screen: TermOfUse,
     linking: {
       path: "terms-of-use",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   PrivacyPolicy: createNativeStackScreen({
     screen: PrivacyPolicy,
     linking: {
       path: "privacy-policy",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   CommunityGuidelines: createNativeStackScreen({
     screen: CommunityGuidelines,
     linking: {
       path: "community-guidelines",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
   // // Discover screens
   PlayLottery: createNativeStackScreen({
@@ -351,9 +356,7 @@ export const sharedScreens = {
     linking: {
       path: "play-lottery",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   GetTicket: createNativeStackScreen({
     screen: GetTicket,
@@ -361,7 +364,11 @@ export const sharedScreens = {
       path: "buy-ticket",
     },
     options: {
-      headerShown: false,
+      ...nativeHeaderOptions,
+      title: getRouteTitle("GetTicket"),
+      // Continues the screen's own background, `p-300`. In hex because the
+      // phone's header can't read oklch.
+      headerStyle: { backgroundColor: "#003964" },
     },
   }),
   BoostLuck: createNativeStackScreen({
@@ -369,63 +376,49 @@ export const sharedScreens = {
     linking: {
       path: "boost-luck",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   LuckyAppWall: createNativeStackScreen({
     screen: LuckyAppWall,
     linking: {
       path: "lucky-app-wall",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   MyGiveaways: createNativeStackScreen({
     screen: MyGiveaways,
     linking: {
       path: "my-giveaways",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   EntryDetails: createNativeStackScreen({
     screen: EntryDetails,
     linking: {
       path: "entry-details/:giveawayId",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   ClaimPrize: createNativeStackScreen({
     screen: ClaimPrize,
     linking: {
       path: "claim-prize/:winnerId",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   PrizeDetails: createNativeStackScreen({
     screen: PrizeDetails,
     linking: {
       path: "prize/:winnerId",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   LotteryRules: createNativeStackScreen({
     screen: LotteryRules,
     linking: {
       path: "lottery-rules",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   InAppBrowser: createNativeStackScreen({
     screen: InAppBrowser,
@@ -437,13 +430,14 @@ export const sharedScreens = {
         confirmOnLeave: (value) => value === "true",
       },
     },
-    options: {
-      headerShown: false,
+    options: ({ route }: { route: { params?: { hideHeader?: boolean } } }) => ({
+      ...nativeHeaderOptions,
+      headerShown: !route.params?.hideHeader,
       // The WebView owns the edge swipe (back through page history). Left on,
       // the stack pop and the WebView's goBack both fire, so one swipe closes
       // the browser and navigates back.
       gestureEnabled: false,
-    },
+    }),
   }),
   // Where a game is opened from, in the app or by its universal link
   // (https://link.newsspend.com/games/<name>). See GameLauncher.
@@ -452,9 +446,7 @@ export const sharedScreens = {
     linking: {
       path: "games/:namespace",
     },
-    options: {
-      headerShown: false,
-    },
+    options: detailScreenOptions,
   }),
   // Kept so the `survey` deep link and any cached navigation state keep working.
   SurveyWebView: createNativeStackScreen({
@@ -462,11 +454,12 @@ export const sharedScreens = {
     linking: {
       path: "survey",
     },
-    options: {
-      headerShown: false,
+    options: ({ route }: { route: { params?: { hideHeader?: boolean } } }) => ({
+      ...nativeHeaderOptions,
+      headerShown: !route.params?.hideHeader,
       // Same screen as InAppBrowser: the stack gesture would double-fire.
       gestureEnabled: false,
-    },
+    }),
   }),
   // Bench for the HeroUI toast wrapper. Dev builds only: `news-spend://toast-lab`.
   ...(__DEV__
@@ -476,7 +469,7 @@ export const sharedScreens = {
           linking: {
             path: "toast-lab",
           },
-          options: { ...detailScreenOptions },
+          options: detailScreenOptions,
         }),
       }
     : {}),
@@ -485,6 +478,6 @@ export const sharedScreens = {
     linking: {
       path: "*",
     },
-    options: { ...detailScreenOptions },
+    options: detailScreenOptions,
   }),
 };
