@@ -39,6 +39,14 @@ const ShopAnalytics: CollectionConfig = {
       type: "text",
     },
     {
+      name: "sessionId",
+      type: "text",
+      admin: {
+        description:
+          "The app session it happened in, used to count unique views and clicks. Empty on events from app versions that do not send it.",
+      },
+    },
+    {
       name: "device",
       type: "select",
       options: [

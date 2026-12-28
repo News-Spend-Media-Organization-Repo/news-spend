@@ -4033,6 +4033,7 @@ export const shop_analytics = pgTable(
       }),
     type: enum_shop_analytics_type("type").notNull(),
     userId: varchar("user_id"),
+    sessionId: varchar("session_id"),
     device: enum_shop_analytics_device("device"),
     platform: enum_shop_analytics_platform("platform"),
     timestamp: timestamp("timestamp", {

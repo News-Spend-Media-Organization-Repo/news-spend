@@ -101,23 +101,50 @@ async function outcomesFor(
   };
 }
 
+/**
+ * `views` and `clicks` count every event. The unique counts are distinct app
+ * sessions per store, and leave out events with no session (older app
+ * versions), so they can be lower than the readers there really were. Over
+ * several stores, a session that visited two counts once for each.
+ */
+export type ShopTotals = {
+  views: number;
+  clicks: number;
+  uniqueViews: number;
+  uniqueClicks: number;
+};
+
 async function shopFor(
   db: AnalyticsDb,
   partnerId: string | undefined,
   window: DateWindow,
   timeZone: string
-): Promise<{ views: number; clicks: number }> {
-  const [row] = await rowsOf<{ views: number; clicks: number }>(
+): Promise<ShopTotals> {
+  const [row] = await rowsOf<{
+    views: number;
+    clicks: number;
+    unique_views: number;
+    unique_clicks: number;
+  }>(
     db,
     sql`
       SELECT COUNT(*) FILTER (WHERE s.type = 'view')::int AS views,
-             COUNT(*) FILTER (WHERE s.type = 'click')::int AS clicks
+             COUNT(*) FILTER (WHERE s.type = 'click')::int AS clicks,
+             COUNT(DISTINCT (s.store_id, s.session_id))
+               FILTER (WHERE s.type = 'view' AND s.session_id IS NOT NULL)::int AS unique_views,
+             COUNT(DISTINCT (s.store_id, s.session_id))
+               FILTER (WHERE s.type = 'click' AND s.session_id IS NOT NULL)::int AS unique_clicks
       FROM shop_analytics s
       WHERE ${inWindow(sql.raw("s.timestamp"), window, timeZone)}
         ${partnerCondition(sql.raw("s.store_id"), partnerId)}
     `
   );
-  return { views: row?.views ?? 0, clicks: row?.clicks ?? 0 };
+  return {
+    views: row?.views ?? 0,
+    clicks: row?.clicks ?? 0,
+    uniqueViews: row?.unique_views ?? 0,
+    uniqueClicks: row?.unique_clicks ?? 0,
+  };
 }
 
 /**
@@ -134,8 +161,8 @@ export async function partnerSummary(
   conversions: { current: ConversionOutcomes; previous: ConversionOutcomes };
   /** Reported by the app. */
   shop: {
-    current: { views: number; clicks: number };
-    previous: { views: number; clicks: number };
+    current: ShopTotals;
+    previous: ShopTotals;
   };
 }> {
   const partnerId = partnerFilter(scope, filter.partnerId);

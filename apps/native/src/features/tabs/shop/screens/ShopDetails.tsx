@@ -16,6 +16,7 @@ import { Text } from "#/components/heroui/text";
 import { useHeaderTitle } from "#/hooks/useNavigationHeader";
 import { HeartIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
+import { partnerEventsClient } from "#/lib/partnerEventsClient";
 import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { useFavoriteStores } from "#/state/favoriteStoreState";
 import { flattenPages } from "#/utils/flattenPages";
@@ -66,15 +67,20 @@ const ShopDetails = () => {
     orpc.store.trackClick.mutationOptions()
   );
 
+  // One value, so the store's details arriving after the screen opened with an
+  // id does not count a second view.
+  const trackedStoreId = storeId || store?.id;
+
   useEffect(() => {
-    if (storeId || store?.id) {
+    if (trackedStoreId) {
       trackViewMutation.mutate({
-        storeId: storeId || store?.id || "",
+        storeId: trackedStoreId,
+        sessionId: partnerEventsClient.currentSessionId(),
         platform: Platform.OS === "ios" ? "ios" : "android",
         device: "mobile",
       });
     }
-  }, [storeId, store?.id, trackViewMutation.mutate]);
+  }, [trackedStoreId, trackViewMutation.mutate]);
 
   const isStoreFavorite = isFavorite(store?.id ?? "");
 
@@ -125,12 +131,13 @@ const ShopDetails = () => {
 
   const handleShopNow = useCallback(() => {
     trackClickMutation.mutate({
-      storeId: storeId || store?.id || "",
+      storeId: trackedStoreId || "",
+      sessionId: partnerEventsClient.currentSessionId(),
       platform: Platform.OS === "ios" ? "ios" : "android",
       device: "mobile",
     });
     setOpenShop(true);
-  }, [trackClickMutation, storeId, store]);
+  }, [trackClickMutation, trackedStoreId]);
 
   if (openShop) {
     return (

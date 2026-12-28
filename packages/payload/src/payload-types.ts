@@ -2895,6 +2895,10 @@ export interface ShopAnalytic {
   store: string | Partner;
   type: 'view' | 'click';
   userId?: string | null;
+  /**
+   * The app session it happened in, used to count unique views and clicks. Empty on events from app versions that do not send it.
+   */
+  sessionId?: string | null;
   device?: ('mobile' | 'tablet' | 'desktop' | 'unknown') | null;
   platform?: ('android' | 'ios' | 'web') | null;
   timestamp: string;
@@ -4663,6 +4667,7 @@ export interface ShopAnalyticsSelect<T extends boolean = true> {
   store?: T;
   type?: T;
   userId?: T;
+  sessionId?: T;
   device?: T;
   platform?: T;
   timestamp?: T;
