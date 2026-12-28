@@ -7,6 +7,7 @@ import { View } from "react-native";
 import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
 import { toInstant } from "#/utils/toInstant";
+import { OrderNumberForm } from "./order-number-form";
 import { pendingOfferDetail, pendingOfferMeta } from "./pending-offer-row";
 
 type PendingOfferSheetProps = {
@@ -34,6 +35,7 @@ function PendingOfferSheetContent({ offer }: { offer: PendingOffer }) {
   return (
     <BottomSheetScrollView
       contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+      keyboardShouldPersistTaps="handled"
     >
       <View className="mb-4 flex-row items-center gap-3">
         <View
@@ -82,6 +84,9 @@ function PendingOfferSheetContent({ offer }: { offer: PendingOffer }) {
       )}
 
       <View className="gap-3">
+        {offer.takesOrderNumber ? (
+          <OrderNumberForm key={offer.contentId} offer={offer} />
+        ) : null}
         <View className="flex-row gap-2">
           <Field label="Status" value={meta.label} />
           <Field
@@ -116,6 +121,7 @@ export function PendingOfferSheet({
           contentContainerClassName="h-full"
           enableDynamicSizing={false}
           enableOverDrag={false}
+          keyboardBlurBehavior="restore"
           snapPoints={["55%", "85%"]}
         >
           {offer ? <PendingOfferSheetContent offer={offer} /> : null}

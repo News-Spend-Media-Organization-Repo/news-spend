@@ -7,6 +7,26 @@ import type { Entry } from "../types";
  */
 export const entries2026: Entry[] = [
   {
+    id: "2026-12-28-confirm-partner-conversions",
+    date: "2026-12-28",
+    title: "Confirm orders for partners without a webhook",
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Partner Conversions has a Confirm and award points button. It pays the user once per offer and refuses an order number already used to pay someone else.",
+          "In the next app update, users can enter their order number on a pending offer from a manual or CSV partner. It appears on the conversion, and you can search by it.",
+        ],
+      },
+      {
+        heading: "What to do",
+        items: [
+          "Get the partner's order list, find each order number in Partner Conversions, and confirm the ones that match. Changing the status by hand does not pay points.",
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-04-first-name-placeholder-guard",
     date: "2026-11-04",
     title: "Push copy now catches a broken first-name placeholder",

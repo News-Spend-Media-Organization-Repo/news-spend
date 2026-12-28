@@ -1,5 +1,9 @@
 import type { CollectionConfig } from "payload";
-import { isStaff, readOwnPartnerOrStaff } from "../access/adminRoles";
+import {
+  canSeeInternals,
+  isStaff,
+  readOwnPartnerOrStaff,
+} from "../access/adminRoles";
 
 export const PartnerConversions: CollectionConfig = {
   slug: "partner-conversions",
@@ -10,9 +14,10 @@ export const PartnerConversions: CollectionConfig = {
       "partner",
       "content",
       "status",
-      "clickId",
+      "userOrderNumber",
       "createdAt",
     ],
+    listSearchableFields: ["clickId", "userOrderNumber", "partnerOrderId"],
     useAsTitle: "clickId",
   },
   // Rows carry click ids, partner order ids and the points awarded, so they
@@ -24,7 +29,76 @@ export const PartnerConversions: CollectionConfig = {
     update: isStaff,
     delete: isStaff,
   },
+  endpoints: [
+    {
+      /**
+       * Staff confirm a conversion the partner reported by email or list, and
+       * pay it. The rules live in `confirmConversion`; this checks who is
+       * asking, with the same roles that may edit the collection.
+       */
+      path: "/:id/confirm",
+      method: "post",
+      handler: async (req) => {
+        if (!canSeeInternals(req.user)) {
+          return Response.json(
+            { message: "Only a super admin or content manager can do this." },
+            { status: 403 }
+          );
+        }
+        const id = req.routeParams?.id as string | undefined;
+        if (!id) {
+          return Response.json(
+            { message: "Missing conversion id." },
+            { status: 400 }
+          );
+        }
+        const body = req.json
+          ? ((await req.json().catch(() => null)) as {
+              orderNumber?: unknown;
+            } | null)
+          : null;
+
+        const { confirmConversion } = await import(
+          "../lib/partnerConversions/confirmConversion"
+        );
+        try {
+          const result = await confirmConversion(req.payload, {
+            conversionId: id,
+            orderNumber:
+              typeof body?.orderNumber === "string" ? body.orderNumber : "",
+            req,
+          });
+          return Response.json(
+            { message: result.message },
+            { status: result.ok ? 200 : result.status }
+          );
+        } catch (error) {
+          req.payload.logger.error(
+            { err: error, conversionId: id },
+            "[partner] could not confirm a conversion"
+          );
+          return Response.json(
+            {
+              message:
+                "Something went wrong. Reload and check the status and points before trying again.",
+            },
+            { status: 500 }
+          );
+        }
+      },
+    },
+  ],
   fields: [
+    {
+      name: "confirmConversion",
+      type: "ui",
+      admin: {
+        components: {
+          Field:
+            "@news-spend-media/payload/components/ConfirmConversion#ConfirmConversion",
+        },
+      },
+    },
     {
       name: "user",
       type: "relationship",
@@ -77,6 +151,29 @@ export const PartnerConversions: CollectionConfig = {
         { label: "Failed", value: "failed" },
       ],
       index: true,
+      admin: {
+        description:
+          'Changing this by hand does not pay any points. Use "Confirm and award points".',
+      },
+    },
+    {
+      name: "userOrderNumber",
+      type: "text",
+      index: true,
+      admin: {
+        readOnly: true,
+        description:
+          "What the user typed in the app. Not proof: check it against the partner's list.",
+      },
+    },
+    {
+      name: "orderNumberSubmittedAt",
+      type: "date",
+      admin: {
+        readOnly: true,
+        description: "When the user sent their order number",
+        position: "sidebar",
+      },
     },
     {
       name: "pointsAwarded",

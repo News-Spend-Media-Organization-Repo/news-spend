@@ -7,6 +7,10 @@ export type PendingOffer = {
   /** What the offer pays once the partner confirms it. */
   points: number;
   clickedAt: string;
+  /** The order number the user has sent for staff to check, if any. */
+  orderNumber: string | null;
+  /** Whether the app should ask for one: the partner has no webhook. */
+  takesOrderNumber: boolean;
 };
 
 export type PendingState = "pending" | "not_confirmed" | "hidden";
