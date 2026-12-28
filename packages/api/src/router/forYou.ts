@@ -527,6 +527,9 @@ const updateSaved = protectedNoGuestProcedure
       reminderDays: z
         .union([z.literal(1), z.literal(3), z.literal(7), z.null()])
         .optional(),
+      reminderInDays: z
+        .union([z.literal(1), z.literal(3), z.literal(7), z.null()])
+        .optional(),
     })
   )
   .handler(async ({ context, input }) => {
@@ -544,6 +547,11 @@ const updateSaved = protectedNoGuestProcedure
     if (!saved) {
       throw new ORPCError("NOT_FOUND", {
         message: "Save this opportunity first",
+      });
+    }
+    if (input.reminderDays !== undefined && input.reminderInDays !== undefined) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose either a deadline reminder or a follow-up reminder",
       });
     }
     const doc = await opportunityDoc(context.payload, input.id);
@@ -565,13 +573,36 @@ const updateSaved = protectedNoGuestProcedure
           message: "Choose a reminder time before the deadline and after now",
         });
       }
+    } else if (input.reminderInDays !== undefined) {
+      if (
+        input.reminderInDays !== null &&
+        (doc.status !== "published" ||
+          (doc.deadline && Date.parse(doc.deadline) <= Date.now()))
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "This opportunity is no longer open for reminders",
+        });
+      }
+      reminderAt =
+        input.reminderInDays === null
+          ? null
+          : new Date(Date.now() + input.reminderInDays * 86_400_000).toISOString();
+      if (
+        input.reminderInDays !== null &&
+        (!reminderAt || Date.parse(reminderAt) <= Date.now())
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose a follow-up reminder after now",
+        });
+      }
     }
     await context.payload.update({
       collection: "saved-opportunities",
       id: saved.id,
       data: {
         ...(input.status ? { status: input.status } : {}),
-        ...(input.reminderDays === undefined
+        ...(input.reminderDays === undefined &&
+        input.reminderInDays === undefined
           ? {}
           : { reminderAt, reminderSentAt: null }),
       },

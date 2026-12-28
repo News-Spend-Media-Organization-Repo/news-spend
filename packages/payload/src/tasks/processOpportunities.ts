@@ -45,9 +45,9 @@ async function remind(payload: Payload): Promise<void> {
     const item =
       typeof saved.opportunity === "object" ? saved.opportunity : null;
     if (
-      !item?.deadline ||
-      Date.parse(item.deadline) <= Date.now() ||
-      item.status !== "published"
+      !item ||
+      item.status !== "published" ||
+      (item.deadline && Date.parse(item.deadline) <= Date.now())
     ) {
       await payload.update({
         collection: "saved-opportunities",
@@ -68,8 +68,12 @@ async function remind(payload: Payload): Promise<void> {
         data: {
           opportunityDeliveryKey: id,
           _status: "published",
-          title: "Deadline approaching",
-          body: `${item.title} closes on ${new Date(item.deadline).toDateString()}.`,
+          title: item.deadline
+            ? "Deadline approaching"
+            : "Opportunity reminder",
+          body: item.deadline
+            ? `${item.title} closes on ${new Date(item.deadline).toDateString()}.`
+            : `You asked to be reminded to revisit ${item.title}.`,
           type: "misc",
           targetType: "specific",
           specificUsers: [userId],

@@ -106,7 +106,10 @@ const HOW_IT_WORKS = [
     "From approved sources, checked before you see them.",
   ],
   ["It learns with you", "What you read, save and share shapes your feed."],
-  ["Get reminders", "We can alert you before a deadline closes."],
+  [
+    "Get reminders",
+    "We can remind you before a deadline or when to revisit an opportunity.",
+  ],
 ] as const;
 
 function HowItWorks() {
@@ -305,6 +308,11 @@ function ForYouExperience({
   if (menu && menu !== shownMenu) {
     setShownMenu(menu);
   }
+  const reminderHasFutureDeadline = Boolean(
+    shownMenu?.kind === "reminder" &&
+      shownMenu.item.deadline &&
+      Date.parse(shownMenu.item.deadline) > Date.now()
+  );
   const insets = useSafeAreaInsets();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -579,6 +587,12 @@ function ForYouExperience({
     });
   }
   function card(item: Item) {
+    const hasFutureDeadline = Boolean(
+      item.deadline && Date.parse(item.deadline) > Date.now()
+    );
+    const deadlinePassed = Boolean(
+      item.deadline && Date.parse(item.deadline) <= Date.now()
+    );
     return (
       <View
         className="gap-3 rounded-2xl border border-separator bg-surface p-4"
@@ -654,14 +668,22 @@ function ForYouExperience({
             <Icon className="text-[#111827]" name={CaretRightIcon} size={16} />
           </Pressable>
           <View className="flex-row items-center">
-            {item.deadline && Date.parse(item.deadline) > Date.now() ? (
+            {item.kind === "opportunity" ? (
               <Pressable
+                accessibilityHint={
+                  hasFutureDeadline
+                    ? "Choose when to be reminded before the deadline."
+                    : deadlinePassed
+                      ? "This opportunity has closed."
+                      : "Choose when to be reminded to revisit this opportunity."
+                }
                 accessibilityLabel={`Alert me about ${item.title}`}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
+                accessibilityState={{ disabled: busy || deadlinePassed }}
                 className="min-h-11 flex-row items-center gap-1 rounded-full px-2 active:bg-[#F59E0B]/10"
-                disabled={busy}
+                disabled={busy || deadlinePassed}
                 onPress={() => alertMe(item)}
+                testID={`alert-opportunity-${item.id}`}
               >
                 <Icon className="text-[#D97706]" name={BellIcon} size={20} />
                 <Text className="font-semibold text-sm">Alert me</Text>
@@ -1571,7 +1593,7 @@ function ForYouExperience({
               value={profile.data.notifications.opportunities}
             />
             <Toggle
-              label="Deadline reminders"
+              label="Opportunity reminders"
               onChange={(value) => updateNotification("deadlines", value)}
               value={profile.data.notifications.deadlines}
             />
@@ -1639,8 +1661,8 @@ function ForYouExperience({
               onPress={() => toggleSave(content)}
             />
             {savedIds.has(content.id) &&
-            content.deadline &&
-            Date.parse(content.deadline) > Date.now() ? (
+            content.kind === "opportunity" &&
+            (!content.deadline || Date.parse(content.deadline) > Date.now()) ? (
               <Action
                 label="Remind Me"
                 onPress={() =>
@@ -1727,7 +1749,7 @@ function ForYouExperience({
                     {shownMenu.kind === "report"
                       ? "Report Content"
                       : shownMenu.kind === "reminder"
-                        ? "Deadline Reminder"
+                        ? "Opportunity Reminder"
                         : shownMenu.kind === "source"
                           ? "You're leaving NewsSpend"
                           : shownMenu.kind === "tracking"
@@ -1818,8 +1840,11 @@ function ForYouExperience({
                 {shownMenu.kind === "reminder" ? (
                   <>
                     <Text className="px-3 pb-2 text-muted text-sm">
-                      Reminders use your notification preferences. Enable
-                      deadline reminders to receive alerts.
+                      {reminderHasFutureDeadline
+                        ? "Choose when to be reminded before the deadline."
+                        : "No deadline is listed. Choose when to revisit this opportunity."}{" "}
+                      Turn on Opportunity reminders in Preferences to receive
+                      the alert.
                     </Text>
                     {([1, 3, 7, null] as const).map((days) => (
                       <MenuRow
@@ -1830,20 +1855,32 @@ function ForYouExperience({
                         label={
                           days === null
                             ? "Remove Reminder"
-                            : `${days} day${days === 1 ? "" : "s"} before`
+                            : reminderHasFutureDeadline
+                              ? `${days} day${days === 1 ? "" : "s"} before`
+                              : `In ${days} day${days === 1 ? "" : "s"}`
                         }
                         onPress={() => {
                           const item = shownMenu.item;
                           setMenu(null);
+                          const reminderInput =
+                            days === null
+                              ? { reminderDays: null }
+                              : reminderHasFutureDeadline
+                                ? { reminderDays: days }
+                                : { reminderInDays: days };
+                          const notifications = profile.data?.notifications;
+                          const message = notifications?.paused
+                            ? "Reminder saved. Notifications are paused in Preferences."
+                            : notifications?.deadlines
+                              ? "Reminder saved."
+                              : "Reminder saved. Turn on Opportunity reminders in Preferences to receive it.";
                           run(
                             () =>
                               client.forYou.updateSaved({
                                 id: item.id,
-                                reminderDays: days,
+                                ...reminderInput,
                               }),
-                            days === null
-                              ? "Reminder removed"
-                              : "Reminder saved"
+                            days === null ? "Reminder removed." : message
                           );
                         }}
                       />

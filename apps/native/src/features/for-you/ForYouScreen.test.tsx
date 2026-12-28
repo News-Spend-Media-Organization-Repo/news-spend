@@ -4,6 +4,11 @@ import ForYouScreen, { ForYouPreferencesScreen } from "./ForYouScreen";
 const mockNavigate = jest.fn();
 const mockInvalidate = jest.fn(async () => undefined);
 const mockUpdate = jest.fn(async (..._args: unknown[]) => undefined);
+const mockSave = jest.fn(async (..._args: unknown[]) => ({ saved: true }));
+const mockFeedback = jest.fn(async (..._args: unknown[]) => undefined);
+const mockUpdateSaved = jest.fn(async (..._args: unknown[]) => ({
+  updated: true,
+}));
 const mockGuidance = jest.fn();
 const mockGuidanceResult = {
   answer: "These published opportunities relate to your goals.",
@@ -13,6 +18,17 @@ const mockGuidanceResult = {
 };
 let mockGuest = false;
 let mockInterests = ["jobs"];
+let mockFeedItems: {
+  id: string;
+  title: string;
+  summary: string;
+  category: string;
+  kind: "opportunity";
+  provider: string;
+  deadline?: string;
+  reason: string;
+  trust: string;
+}[] = [];
 const mockProfile = () => ({
   interests: mockInterests,
   preferences: {},
@@ -42,7 +58,12 @@ jest.mock("#/state/route-state", () => ({ useTabBarHeight: () => 60 }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "event-id" }));
 jest.mock("#/lib/orpc", () => ({
   client: {
-    forYou: { updateProfile: (...args: unknown[]) => mockUpdate(...args) },
+    forYou: {
+      updateProfile: (...args: unknown[]) => mockUpdate(...args),
+      save: (...args: unknown[]) => mockSave(...args),
+      feedback: (...args: unknown[]) => mockFeedback(...args),
+      updateSaved: (...args: unknown[]) => mockUpdateSaved(...args),
+    },
   },
   orpc: {
     forYou: {
@@ -80,7 +101,7 @@ jest.mock("@tanstack/react-query", () => ({
             ? []
             : name === "feed"
               ? {
-                  items: [],
+                  items: mockFeedItems,
                   nextOffset: null,
                   personalized: !mockGuest,
                   guest: mockGuest,
@@ -162,6 +183,7 @@ jest.mock("#/components/heroui/button", () => {
 beforeEach(() => {
   mockGuest = false;
   mockInterests = ["jobs"];
+  mockFeedItems = [];
   mockCatalog = [
     { key: "jobs", label: "Jobs", preferences: ["IT & Digital"] },
     { key: "technology", label: "Technology", preferences: ["AI & Data"] },
@@ -179,6 +201,39 @@ it("offers guests account creation without full personalization", async () => {
 it("keeps a useful empty state instead of a blank feed", async () => {
   await render(<ForYouScreen />);
   expect(screen.getByText("We're finding more for you")).toBeTruthy();
+});
+it("schedules a follow-up alert when no deadline is listed", async () => {
+  mockFeedItems = [
+    {
+      id: "opportunity-no-deadline",
+      title: "Open Fellowship",
+      summary: "A training opportunity with no deadline listed.",
+      category: "jobs",
+      kind: "opportunity",
+      provider: "Provider",
+      reason: "Matches your interests.",
+      trust: "official",
+    },
+  ];
+
+  await render(<ForYouScreen />);
+
+  const alertButton = screen.getByTestId(
+    "alert-opportunity-opportunity-no-deadline"
+  );
+  expect(alertButton.props.accessibilityState.disabled).toBe(false);
+  await fireEvent.press(alertButton);
+  expect(await screen.findByText("Opportunity Reminder")).toBeTruthy();
+  await fireEvent.press(screen.getByText("In 3 days"));
+  expect(mockUpdateSaved).toHaveBeenCalledWith({
+    id: "opportunity-no-deadline",
+    reminderInDays: 3,
+  });
+  expect(
+    await screen.findByText(
+      "Reminder saved. Turn on Opportunity reminders in Preferences to receive it."
+    )
+  ).toBeTruthy();
 });
 it("shows first-time interest onboarding", async () => {
   mockInterests = [];

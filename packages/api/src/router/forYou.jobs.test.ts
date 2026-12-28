@@ -11,6 +11,7 @@ function fixture(
   options: {
     paused?: boolean;
     expired?: boolean;
+    noDeadline?: boolean;
     recentDigest?: boolean;
     digest?: boolean;
     disabledDigest?: boolean;
@@ -33,9 +34,9 @@ function fixture(
     popularity: 0,
     publishedAt: new Date(now - 60_000).toISOString(),
     status: "published",
-    deadline: new Date(
-      now + (options.expired ? -1 : 3) * 86_400_000
-    ).toISOString(),
+    deadline: options.noDeadline
+      ? null
+      : new Date(now + (options.expired ? -1 : 3) * 86_400_000).toISOString(),
     source: { id: "source", status: "approved", trust: "official" },
   };
   return createFakePayload({
@@ -107,6 +108,19 @@ describe("For You lifecycle and notification jobs", () => {
     expect(payload.docs("notifications")).toHaveLength(1);
     expect(payload.docs("notifications")[0]?.title).toBe(
       "Deadline approaching"
+    );
+    expect(payload.docs("saved-opportunities")[0]?.reminderSentAt).toBeTruthy();
+  });
+  it("queues a follow-up reminder when an opportunity has no deadline", async () => {
+    const payload = fixture({ noDeadline: true });
+    await run(payload);
+    await run(payload);
+    expect(payload.docs("notifications")).toHaveLength(1);
+    expect(payload.docs("notifications")[0]?.title).toBe(
+      "Opportunity reminder"
+    );
+    expect(payload.docs("notifications")[0]?.body).toContain(
+      "revisit Training opportunity"
     );
     expect(payload.docs("saved-opportunities")[0]?.reminderSentAt).toBeTruthy();
   });
