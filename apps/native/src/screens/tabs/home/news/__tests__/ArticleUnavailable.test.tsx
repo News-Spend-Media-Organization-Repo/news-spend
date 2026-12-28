@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 
 // Screen mounts its StatusBar only while focused; these render it outside a
 // navigator, so the hook has no state to read.
@@ -29,7 +30,8 @@ describe("ArticleUnavailable", () => {
     expect(onGoToLatest).toHaveBeenCalledTimes(1);
   });
 
-  it("goes back from the arrow", async () => {
+  it("goes back from the arrow on Android, where the phone draws none", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
     const onBack = jest.fn();
     await render(
       <ArticleUnavailable onBack={onBack} onGoToLatest={jest.fn()} />
@@ -38,5 +40,6 @@ describe("ArticleUnavailable", () => {
     await fireEvent.press(screen.getByLabelText("Go back"));
 
     expect(onBack).toHaveBeenCalledTimes(1);
+    jest.restoreAllMocks();
   });
 });

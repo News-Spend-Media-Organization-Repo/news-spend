@@ -6,8 +6,10 @@ import { useSnapshot } from "valtio";
 import { MoreSheet } from "#/features/tabs/more/MoreSheet";
 import { authState } from "#/state/auth";
 import { useNeedsOnboarding } from "#/state/onboarding";
+import { FOR_YOU_ENABLED, useForYouEnabled } from "#/utils/featureFlags";
 
 import { commonAuthScreens, onboardingScreens } from "./common";
+import { eventScreens } from "./event-screens";
 import SettingsStack from "./settings-stack";
 import { sharedScreens } from "./shared-screens";
 import ShopStack from "./shop-stack";
@@ -54,22 +56,31 @@ const RootStackNavigator = createNativeStackNavigator({
       if: useIsSignedIn,
       screens: {
         Tab: TabLayout,
-        // Five tabs is the native ceiling, so Shop and Me are pushed from the
-        // More sheet rather than sharing the bar with it.
+        // With For You on, five tabs is the native ceiling, so Shop and Me are
+        // pushed from the More sheet rather than sharing the bar with it. Off,
+        // they are tabs (see `tab-navigator.tsx`) and these routes, and their
+        // deep-link paths, do not exist.
         Shop: {
+          if: useForYouEnabled,
           screen: ShopStack,
-          linking: { path: TAB_PATHS.Shop, initialRouteName: "ShopHome" },
+          linking: FOR_YOU_ENABLED
+            ? { path: TAB_PATHS.Shop, initialRouteName: "ShopHome" }
+            : null,
         },
         Me: {
+          if: useForYouEnabled,
           screen: SettingsStack,
-          linking: { path: TAB_PATHS.Me, initialRouteName: "SettingsHome" },
+          linking: FOR_YOU_ENABLED
+            ? { path: TAB_PATHS.Me, initialRouteName: "SettingsHome" }
+            : null,
         },
         // Opened by the More tab's press. A native sheet sized to its rows,
         // so it reads the same on iOS and Android and the hardware back
         // button closes it like any other route.
         MoreSheet: {
+          if: useForYouEnabled,
           screen: MoreSheet,
-          linking: { path: "more" },
+          linking: FOR_YOU_ENABLED ? { path: "more" } : null,
           options: {
             presentation: "formSheet",
             sheetAllowedDetents: "fitToContents",
@@ -77,8 +88,11 @@ const RootStackNavigator = createNativeStackNavigator({
             sheetCornerRadius: 24,
           },
         },
-        ...sharedScreens,
+        ...eventScreens,
+        // Both lists have Terms and Privacy. The later one wins: in the app they
+        // get the header, and only sign-up shows them without it.
         ...commonAuthScreens,
+        ...sharedScreens,
       },
     },
     LoggedOut: {

@@ -55,9 +55,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug as string,
     version: VERSION,
 
-    runtimeVersion: {
-      policy: "appVersion",
-    },
+    // Pinned, not { policy: "appVersion" }, so a JS-only release can keep one
+    // OTA reaching the previous binaries too. 2.8.0 changed native code (Expo
+    // 58.1, React Native 0.88.2), so it starts its own runtime. Bump this by
+    // hand to the new version whenever a native dependency or native config
+    // changes.
+    runtimeVersion: "2.8.0",
 
     updates: {
       checkAutomatically: "ON_LOAD",

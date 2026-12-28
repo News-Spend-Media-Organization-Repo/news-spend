@@ -3,15 +3,11 @@ import { ensureNativeAdLoaded } from "#/utils/ad-loader";
 /**
  * How many rows past the last one on screen still get their ad requested.
  *
- * Roughly a screen and a half. Google's guidance for native ads in a list is
- * to limit what is cached to what is needed and to destroy what is not, and
- * the same lazy-loading idea (fetch a bounded distance ahead of the viewport)
- * is how web ad tags handle long scrolling pages. Requesting every slot the
- * moment a page arrived meant most loaded ads were never seen: AdMob reported
- * about one matched request in five shown, and a pile of requests in flight at
- * once drew Google's "too many recently failed requests" throttle.
+ * Under a screen: time enough for an ad to load at a reading pace, and near
+ * enough that it will most likely be seen. It was 10, which asked for two ads
+ * each time Home opened, for readers who had not scrolled at all.
  */
-export const AD_LOOKAHEAD_ROWS = 10;
+export const AD_LOOKAHEAD_ROWS = 3;
 
 type Row = { _type?: string; type?: string; id?: string } | null | undefined;
 

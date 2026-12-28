@@ -1,75 +1,41 @@
 import { SkeletonGroup } from "heroui-native/skeleton-group";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
+/** The Trending carousel and the first stories, in the places they will take. */
 export default function HomeListSkeleton() {
-  const { height, width } = useWindowDimensions();
+  const { width } = useWindowDimensions();
 
   return (
     <ScrollView
-      className="bg-white pt-2.5"
-      contentContainerClassName="pb-4"
+      className="bg-white"
+      contentContainerClassName="gap-5 pt-[15px] pb-4"
       scrollEnabled={false}
     >
-      <SkeletonGroup isLoading>
-        {/* Hero carousel */}
-        <View className="flex-row gap-3.5 px-3.75">
-          <SkeletonGroup.Item
-            className="rounded-lg"
-            style={{ width: width * 0.88, height: height * 0.33 }}
-          />
-          <SkeletonGroup.Item
-            className="rounded-lg"
-            style={{ width: width * 0.88, height: height * 0.33 }}
-          />
-        </View>
-
-        {/* Section divider */}
-        <View className="my-2 h-2" />
-
-        {/* Horizontal scroll section */}
-        <View className="gap-4 px-3">
-          <SkeletonGroup.Item className="h-5 w-50 rounded-md" />
-          <View className="flex-row gap-3.75">
-            {Array.from({ length: 3 }).map((_, i) => (
+      <SkeletonGroup className="gap-5" isLoading>
+        <View className="gap-3 px-4">
+          <SkeletonGroup.Item className="h-6 w-36 rounded-md" />
+          <View className="flex-row gap-2.5">
+            {["first", "next"].map((key) => (
               <SkeletonGroup.Item
-                className="rounded-md"
-                key={i}
-                style={{ width: 150, height: 150 }}
+                className="rounded-2xl"
+                key={key}
+                style={{ width: width * 0.87, height: 268 }}
               />
             ))}
           </View>
         </View>
 
-        <View className="my-2 h-2" />
-
-        {/* Second horizontal scroll section */}
-        <View className="gap-4 px-3">
-          <SkeletonGroup.Item className="h-5 w-50 rounded-md" />
-          <View className="flex-row gap-3.75">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <SkeletonGroup.Item
-                className="rounded-md"
-                key={i}
-                style={{ width: 120, height: 170 }}
-              />
-            ))}
-          </View>
-        </View>
-
-        <View className="my-2 h-2" />
-
-        {/* Vertical list section */}
-        <View className="gap-4 px-3">
-          <SkeletonGroup.Item className="h-5 w-42.5 rounded-md" />
-          <View className="gap-2.5">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <SkeletonGroup.Item
-                className="w-full rounded-md"
-                key={i}
-                style={{ height: 120 }}
-              />
-            ))}
-          </View>
+        <View className="gap-7 px-4">
+          <SkeletonGroup.Item className="-mb-3.5 h-6 w-28 rounded-md" />
+          {["one", "two", "three"].map((key) => (
+            <View className="flex-row gap-3.5" key={key}>
+              <SkeletonGroup.Item className="size-26 rounded-xl" />
+              <View className="flex-1 justify-between">
+                <SkeletonGroup.Item className="h-15 w-full rounded-md" />
+                <SkeletonGroup.Item className="h-5 w-full rounded-md" />
+              </View>
+            </View>
+          ))}
         </View>
       </SkeletonGroup>
     </ScrollView>

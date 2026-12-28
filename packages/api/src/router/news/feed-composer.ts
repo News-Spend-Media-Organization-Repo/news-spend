@@ -3,7 +3,6 @@ import type { News, PartnerContent } from "@news-spend-media/payload/types";
 import type { AdManager } from "./ad-manager";
 import type { FeedItem } from "./content-builders";
 import { buildPromotionMedia, buildRelatedNews } from "./content-builders";
-import { createRandom, hashSeed } from "./seeded-random";
 
 export type FeedRule = {
   type: "ad" | "promotionMedia" | "relatedNews";
@@ -27,9 +26,8 @@ export type FeedComposerData = {
   relatedNews: News[];
   promotionMedia: PartnerContent[];
   /**
-   * Seeds the related-news block's page pick and shuffle. A stable seed
-   * means a recompose yields the identical block instead of reshuffling it
-   * under a user who just returned to the app.
+   * Gives the related-news row a stable id, so a recompose updates the row in
+   * place instead of replacing it under a reader who just came back.
    */
   relatedSeed?: string;
 };
@@ -55,7 +53,7 @@ export const DEFAULT_FEED_RULES: FeedRule[] = [
   {
     type: "relatedNews",
     frequency: 1, // Only once
-    probability: 0.9, // 90% chance
+    probability: 1.0, // Always
     priority: 3,
     position: "end",
   },
@@ -87,6 +85,8 @@ export class FeedComposer {
   composeFeed(data: FeedComposerData): FeedItem[] {
     const { mainNews, relatedNews, promotionMedia, relatedSeed } = data;
     const feed: FeedItem[] = [];
+    // Each promo is used once a page: a reader should not meet it twice.
+    const promosLeft = [...promotionMedia];
 
     // Sort rules by priority (lower number = higher priority)
     const sortedRules = [...this.config.rules].sort(
@@ -107,7 +107,7 @@ export class FeedComposer {
         if (this.shouldInjectContent(rule, index)) {
           const injectedContent = this.createContentForRule(rule, {
             relatedNews,
-            promotionMedia,
+            promosLeft,
             relatedSeed,
           });
           if (injectedContent) {
@@ -123,10 +123,10 @@ export class FeedComposer {
     // Process end rules
     const endRules = sortedRules.filter((rule) => rule.position === "end");
     for (const rule of endRules) {
-      if (this.rollForRule(rule, relatedSeed) < rule.probability) {
+      if (Math.random() < rule.probability) {
         const injectedContent = this.createContentForRule(rule, {
           relatedNews,
-          promotionMedia,
+          promosLeft,
           relatedSeed,
         });
         if (injectedContent) {
@@ -136,21 +136,6 @@ export class FeedComposer {
     }
 
     return feed;
-  }
-
-  /**
-   * The roll deciding whether an end-positioned rule fires.
-   *
-   * Seeded for relatedNews so the block's presence is as stable as its
-   * contents: an unseeded roll against a 0.9 probability dropped the block
-   * entirely on roughly one recompose in ten, which reads to a returning
-   * user as the related news vanishing rather than merely changing.
-   */
-  private rollForRule(rule: FeedRule, relatedSeed?: string): number {
-    if (relatedSeed && rule.type === "relatedNews") {
-      return createRandom(hashSeed(`${relatedSeed}:present`))();
-    }
-    return Math.random();
   }
 
   /**
@@ -178,7 +163,8 @@ export class FeedComposer {
     rule: FeedRule,
     data: {
       relatedNews: News[];
-      promotionMedia: PartnerContent[];
+      /** Drawn from as promos are placed. */
+      promosLeft: PartnerContent[];
       relatedSeed?: string;
     }
   ): FeedItem | null {
@@ -187,28 +173,16 @@ export class FeedComposer {
         case "ad":
           return this.adManager.pickAd();
 
-        case "promotionMedia":
-          if (data.promotionMedia.length > 0) {
-            const randomIndex = Math.floor(
-              Math.random() * data.promotionMedia.length
-            );
-            const randomPromo = data.promotionMedia[randomIndex];
-            if (randomPromo) {
-              return buildPromotionMedia(randomPromo);
-            }
-          }
-          return null;
-
-        case "relatedNews": {
-          const taskContentForRelated = data.relatedSeed
-            ? this.adManager.getSeededPartnerContent(data.relatedSeed)
-            : this.adManager.getPartnerContent();
-          return buildRelatedNews(
-            data.relatedNews,
-            taskContentForRelated,
-            data.relatedSeed
-          );
+        case "promotionMedia": {
+          const index = Math.floor(Math.random() * data.promosLeft.length);
+          const [promo] = data.promosLeft.splice(index, 1);
+          return promo ? buildPromotionMedia(promo) : null;
         }
+
+        case "relatedNews":
+          return data.relatedNews.length > 0
+            ? buildRelatedNews(data.relatedNews, data.relatedSeed)
+            : null;
 
         default:
           return null;

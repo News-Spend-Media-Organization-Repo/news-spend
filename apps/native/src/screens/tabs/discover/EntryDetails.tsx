@@ -4,7 +4,6 @@ import { format } from "date-fns/format";
 import { Card } from "heroui-native/card";
 import { ActivityIndicator, View } from "react-native";
 
-import { ScreenHeader } from "#/components";
 import { entryTotals, OutcomeBadge } from "#/components/discover/EntryCard";
 import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
@@ -50,7 +49,6 @@ const EntryDetails = () => {
   if (isPending) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Entry" />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator />
         </View>
@@ -61,7 +59,6 @@ const EntryDetails = () => {
   if (!data) {
     return (
       <Screen statusBarStyle="light">
-        <ScreenHeader title="Entry" />
         <View className="flex-1 items-center gap-2 px-6 py-16">
           <Icon color="#94a3b8" name={TicketIcon} size={40} />
           <Text className="text-center font-semibold text-lg">
@@ -79,11 +76,6 @@ const EntryDetails = () => {
 
   return (
     <Screen statusBarStyle="light">
-      <ScreenHeader title="Entry" />
-
-      {/* Padding belongs to the body, not the Screen: Screen wraps the header
-          too, so padding there insets the bar and leaves white gutters down
-          both edges instead of a bar that reaches them. */}
       <View className="gap-4 px-4 py-4">
         <Card className="rounded-xl border border-gray-400">
           <Card.Body className="gap-2">

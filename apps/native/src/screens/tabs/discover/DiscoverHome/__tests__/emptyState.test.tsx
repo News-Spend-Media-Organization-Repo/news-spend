@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 
 import { ALL_OFFERS_DONE_MESSAGE, AllTab } from "../components/all-tab";
+import { TabBarHeightProvider } from "../components/tab-bar-height-context";
 
 type Result = {
   data?: unknown;
@@ -36,6 +37,23 @@ jest.mock("#/lib/orpc", () => {
   };
 });
 
+let mockEventPages: { data: unknown[] }[] = [];
+let mockEventsEnabled = true;
+
+jest.mock("#/state/feature-flags", () => ({
+  useEventsEnabled: () => mockEventsEnabled,
+}));
+
+jest.mock("#/hooks/discover/useEvents", () => ({
+  useEvents: () => ({
+    data: { pages: mockEventPages },
+    isPending: false,
+    isError: false,
+    isRefetching: false,
+    refetch: jest.fn(),
+  }),
+}));
+
 jest.mock("#/hooks/usePartnerClick", () => ({
   usePartnerClick: () => ({ handleClick: jest.fn(), isLoading: () => false }),
 }));
@@ -51,7 +69,10 @@ jest.mock("#/lib/discoverAnalyticsClient", () => ({
 }));
 jest.mock("#/features/games/openGame", () => ({ openGame: jest.fn() }));
 jest.mock("#/navigation/navigationUtils", () => ({ navigationRef: {} }));
-jest.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
+jest.mock("@react-navigation/native", () => ({
+  useIsFocused: () => true,
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock("#/components/heroui/text", () => ({
   Text: require("react-native").Text,
 }));
@@ -86,22 +107,31 @@ jest.mock("../components/pull-to-refresh-indicator", () => ({
 }));
 
 // The list renders every row eagerly; virtualization is not under test.
+jest.mock("../components/sticky-section-heading", () => ({
+  StickySectionHeading: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+let mockListProps: Record<string, unknown> = {};
 jest.mock("react-native-collapsible-tab/legend-list", () => {
   const { View } = require("react-native");
   return {
     TabLegendList: ({
       data,
       renderItem,
+      ...props
     }: {
       data: unknown[];
       renderItem: (p: { item: unknown }) => React.ReactNode;
-    }) => (
-      <View>
-        {data.map((item, i) => (
-          <View key={String(i)}>{renderItem({ item })}</View>
-        ))}
-      </View>
-    ),
+    }) => {
+      mockListProps = props;
+      return (
+        <View>
+          {data.map((item, i) => (
+            <View key={String(i)}>{renderItem({ item })}</View>
+          ))}
+        </View>
+      );
+    },
   };
 });
 jest.mock("@legendapp/list/react-native", () => ({
@@ -116,6 +146,29 @@ const offer = (id: string) => ({
   title: `Offer ${id}`,
   condition: "Do a thing",
   points: 100,
+});
+
+const eventItem = (n: number) => ({
+  id: `event-${n}`,
+  title: `Event ${n}`,
+  venue: "Eko Centre",
+  startsAt: "2026-12-01T19:00:00.000Z",
+  currency: "NGN",
+  fromPriceMinor: 500_000,
+  free: false,
+  onSale: true,
+  pointsFrom: 150,
+});
+
+const eventsPage = (count: number) => [
+  {
+    data: Array.from({ length: count }, (_, index) => eventItem(index + 1)),
+  },
+];
+
+beforeEach(() => {
+  mockEventPages = [];
+  mockEventsEnabled = true;
 });
 
 describe("Discover all tab empty state", () => {
@@ -177,5 +230,58 @@ describe("Discover all tab empty state", () => {
     await render(<AllTab />);
 
     expect(screen.queryByText(ALL_OFFERS_DONE_MESSAGE)).toBeNull();
+  });
+});
+
+describe("Discover all tab events section", () => {
+  it("shows three of five events plus See all", async () => {
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(5);
+    await render(<AllTab onSeeAllEvents={jest.fn()} />);
+
+    expect(screen.getByText("Events near you")).toBeTruthy();
+    expect(screen.getByText("See all")).toBeTruthy();
+    expect(screen.getByText("Event 1")).toBeTruthy();
+    expect(screen.getByText("Event 2")).toBeTruthy();
+    expect(screen.getByText("Event 3")).toBeTruthy();
+    expect(screen.queryByText("Event 4")).toBeNull();
+  });
+
+  it("hides the section while events are off", async () => {
+    mockEventsEnabled = false;
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(5);
+    await render(<AllTab onSeeAllEvents={jest.fn()} />);
+
+    expect(screen.queryByText("Events near you")).toBeNull();
+    expect(screen.queryByText("Event 1")).toBeNull();
+    expect(screen.getByText("Games")).toBeTruthy();
+  });
+
+  it("hides the section when there are no events", async () => {
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(0);
+    await render(<AllTab />);
+
+    expect(screen.queryByText("Events near you")).toBeNull();
+    expect(screen.queryByText("See all")).toBeNull();
+  });
+});
+
+describe("Discover all tab section headings", () => {
+  it("pins every heading just below the tab bar", async () => {
+    mockResults = [settled({ docs: [] }), settled({ docs: [] }), settled([])];
+    mockEventPages = eventsPage(2);
+    await render(
+      <TabBarHeightProvider value={43}>
+        <AllTab />
+      </TabBarHeightProvider>
+    );
+
+    expect(mockListProps.stickyHeaderConfig).toEqual({ offset: 43 });
+    // Events heading, two events, the all-done message, then Games.
+    expect(mockListProps.stickyHeaderIndices).toEqual(
+      expect.arrayContaining([0, 4])
+    );
   });
 });

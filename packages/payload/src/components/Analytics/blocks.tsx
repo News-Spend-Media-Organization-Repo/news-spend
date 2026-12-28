@@ -30,6 +30,7 @@ import type {
   PostbackHealth,
   PushReport,
   RecentConversion,
+  ShopTotals,
   Stickiness,
   TopArticle,
   TopSort,
@@ -558,14 +559,10 @@ export function RecentConversionsPanel({
   );
 }
 
-export function ShopPanel({
-  shop,
-}: {
-  shop: { views: number; clicks: number };
-}): ReactNode {
+export function ShopPanel({ shop }: { shop: ShopTotals }): ReactNode {
   return (
     <Panel
-      hint="Shop-tab views and clicks, sent by the app"
+      hint="Shop-tab views and clicks, sent by the app. Unique counts each app session once, and only from app versions that report sessions."
       tag="reported"
       title="Shop tab"
     >
@@ -574,7 +571,9 @@ export function ShopPanel({
         label="Shop tab"
         rows={[
           { label: "Views", value: shop.views },
+          { label: "Unique views", value: shop.uniqueViews },
           { label: "Clicks", value: shop.clicks },
+          { label: "Unique clicks", value: shop.uniqueClicks },
         ]}
       />
     </Panel>

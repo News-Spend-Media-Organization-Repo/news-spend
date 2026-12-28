@@ -4,8 +4,7 @@ import {
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
 import type { News } from "@news-spend-media/payload/types";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
-import { Card } from "heroui-native/card";
+import { useIsFocused } from "@react-navigation/native";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import {
@@ -14,28 +13,35 @@ import {
   type NativeSyntheticEvent,
   Pressable,
   type ScrollViewProps,
+  useWindowDimensions,
+  View,
 } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import { useImpressionViewability } from "#/hooks/news/useImpressionViewability";
-import { isAdReady, shouldShowNewsClickAd } from "#/state/adManager";
-import { appOpenAdSheetState } from "#/state/appOpenAdState";
+import { useMovesByItself } from "#/hooks/useMovesByItself";
 import { getImageData } from "#/utils/getImageData";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
+import { ABOVE_CENTRE } from "./BigStory";
+import { StoryFoot, storyLabel } from "./StoryFoot";
 import {
   nextTrendingIndex,
   TRENDING_AUTO_ADVANCE_MS,
   type TrendingDirection,
   type TrendingVisibility,
 } from "./trendingCarousel";
+import { useOpenStory } from "./useOpenStory";
 
 export { nextTrendingIndex } from "./trendingCarousel";
 
-const SPACING = 5;
-const { width, height } = Dimensions.get("window");
-const ITEM_WIDTH = width * 0.88;
-const ITEM_HEIGHT = height * 0.3;
-const FULL_SIZE = ITEM_WIDTH + SPACING * 2;
+const EDGE = 16;
+const GAP = 10;
+const PHOTO_HEIGHT = 168;
+/** Two lines of title and the line under them, at the usual text size. */
+const TEXT_HEIGHT = 100;
+const TITLE_HEIGHT = 44;
+const ITEM_WIDTH = Dimensions.get("window").width * 0.87;
+const FULL_SIZE = ITEM_WIDTH + GAP;
 
 const CustomScrollView = (props: ScrollViewProps) => <ScrollView {...props} />;
 
@@ -48,6 +54,9 @@ export default function TrendingNews({
 }) {
   const listRef = useRef<LegendListRef | null>(null);
   const focused = useIsFocused();
+  const movesByItself = useMovesByItself();
+  const { fontScale } = useWindowDimensions();
+  const height = PHOTO_HEIGHT + Math.ceil(TEXT_HEIGHT * Math.max(1, fontScale));
   const indexRef = useRef(0);
   const directionRef = useRef<TrendingDirection>(1);
   const draggingRef = useRef(false);
@@ -60,13 +69,13 @@ export default function TrendingNews({
     useImpressionViewability("HomeTrending");
   const renderItem = useCallback(
     ({ item }: LegendListRenderItemProps<News>) => (
-      <TrendingNewsItem item={item} />
+      <TrendingNewsItem height={height} item={item} />
     ),
-    []
+    [height]
   );
 
   useEffect(() => {
-    if (!focused || count <= 1) {
+    if (!(focused && movesByItself) || count <= 1) {
       return;
     }
 
@@ -111,7 +120,7 @@ export default function TrendingNews({
         // Unmounted: nothing left to restart.
       };
     };
-  }, [focused, count, visibilityRef]);
+  }, [focused, movesByItself, count, visibilityRef]);
 
   const onScrollBeginDrag = useCallback(() => {
     draggingRef.current = true;
@@ -132,9 +141,10 @@ export default function TrendingNews({
 
   return (
     <LegendList
+      contentContainerStyle={{ gap: GAP, paddingHorizontal: EDGE }}
       data={news}
       decelerationRate="fast"
-      estimatedItemSize={355.625}
+      estimatedItemSize={ITEM_WIDTH}
       horizontal
       keyExtractor={(item, index) => `${item.id}-${index}`}
       onMomentumScrollEnd={onMomentumScrollEnd}
@@ -146,68 +156,48 @@ export default function TrendingNews({
       renderItem={renderItem}
       renderScrollComponent={CustomScrollView}
       showsHorizontalScrollIndicator={false}
-      snapToAlignment="center"
+      snapToAlignment="start"
       snapToInterval={FULL_SIZE}
-      style={{ height: ITEM_HEIGHT }}
+      style={{ height }}
       viewabilityConfigCallbackPairs={viewabilityConfigCallbackPairs}
-      // suggestEstimatedItemSize
     />
   );
 }
 
-const TrendingNewsItem = ({ item }: { item: News }) => {
-  const navigation = useNavigation("NewsHome");
+const TrendingNewsItem = ({ item, height }: { item: News; height: number }) => {
   const { url, fallbackUrl, blurhash } = getImageData(item?.image, "mobile");
-
-  const onAdClose = useCallback(() => {
-    navigation.navigate("News", {
-      slug: item.slug,
-      id: item.id,
-    });
-  }, [item, navigation]);
-
-  const onPress = useCallback(() => {
-    if (
-      shouldShowNewsClickAd() &&
-      (isAdReady("news-click-ads") || appOpenAdSheetState.nativeAdReady)
-    ) {
-      appOpenAdSheetState.open("news-click-ads", onAdClose);
-    } else {
-      navigation.navigate("News", {
-        slug: item.slug,
-        id: item.id,
-      });
-    }
-  }, [item, navigation, onAdClose]);
+  const { fontScale } = useWindowDimensions();
+  const openStory = useOpenStory();
 
   return (
-    <Pressable onPress={onPress}>
-      <Card
-        className="overflow-hidden rounded-xl p-0"
-        style={{
-          height: ITEM_HEIGHT,
-          width: ITEM_WIDTH,
-          marginHorizontal: SPACING,
-        }}
-      >
-        <Card.Footer className="absolute inset-x-0 bottom-0 z-10 flex-1 bg-p-500">
-          <Text className="px-5 py-3 font-bold text-s-50" numberOfLines={2}>
-            {item.title}
-          </Text>
-        </Card.Footer>
-        <SizedImage
-          className="absolute inset-0"
-          contentFit="cover"
-          fallbackSource={fallbackUrl}
-          placeholder={{
-            blurhash,
-          }}
-          placeholderContentFit="cover"
-          recyclingKey={item.id}
-          source={url}
-          style={{ height: ITEM_HEIGHT }}
-        />
-      </Card>
+    <Pressable
+      accessibilityLabel={storyLabel(item)}
+      accessibilityRole="button"
+      className="overflow-hidden rounded-2xl bg-p-500"
+      onPress={() => openStory(item)}
+      style={{ height, width: ITEM_WIDTH }}
+    >
+      <SizedImage
+        contentFit="cover"
+        contentPosition={ABOVE_CENTRE}
+        fallbackSource={fallbackUrl}
+        placeholder={{ blurhash }}
+        placeholderContentFit="cover"
+        recyclingKey={item.id}
+        source={url}
+        style={{ height: PHOTO_HEIGHT, width: "100%" }}
+      />
+      <View className="flex-1 justify-between px-4 pt-3 pb-3.5">
+        <Text
+          accessible={false}
+          className="font-bold text-[17px]/[22px] text-white"
+          numberOfLines={2}
+          style={{ minHeight: TITLE_HEIGHT * fontScale }}
+        >
+          {item.title}
+        </Text>
+        <StoryFoot onNavy story={item} />
+      </View>
     </Pressable>
   );
 };

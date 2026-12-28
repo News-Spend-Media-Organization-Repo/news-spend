@@ -46,7 +46,6 @@ jest.mock("#/lib/discoverAnalyticsClient", () => ({
   trackDiscover: (...args: unknown[]) => mockTrack(...args),
 }));
 
-jest.mock("#/components", () => ({ ScreenHeader: () => null }));
 jest.mock("#/components/dialogs/DateOfBirthDialog", () => ({
   __esModule: true,
   default: ({ open }: { open: boolean }) => {

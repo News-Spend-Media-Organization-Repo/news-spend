@@ -19,6 +19,7 @@ import { Text } from "#/components/heroui/text";
 import { ToggleButton, ToggleButtonGroup } from "#/components/heroui/toggle";
 import { orpc } from "#/lib/orpc";
 import { authState } from "#/state/auth";
+import { flattenPages } from "#/utils/flattenPages";
 import { ActivityRow } from "./components/activity-row";
 import { ActivitySheet } from "./components/activity-sheet";
 import { PendingOfferRow } from "./components/pending-offer-row";
@@ -51,7 +52,7 @@ export default function Activities() {
     null
   );
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [selectedOffer, setSelectedOffer] = useState<PendingOffer | null>(null);
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerSheetOpen, setOfferSheetOpen] = useState(false);
 
   const isPending = toggle === "pending";
@@ -82,7 +83,11 @@ export default function Activities() {
       ? []
       : (pendingOffers.data ?? []);
 
-  const allPages = activities.data?.pages.flatMap((page) => page?.docs) ?? [];
+  // Read from the list, so the open sheet shows an order number once it's sent.
+  const selectedOffer =
+    pendingList.find((offer) => offer.contentId === selectedOfferId) ?? null;
+
+  const allPages = flattenPages(activities.data?.pages, (page) => page.docs);
   const data: ActivityItem[] = isPending ? pendingList : allPages;
 
   const onSelectActivity = useCallback((item: Activity) => {
@@ -91,7 +96,7 @@ export default function Activities() {
   }, []);
 
   const onSelectOffer = useCallback((offer: PendingOffer) => {
-    setSelectedOffer(offer);
+    setSelectedOfferId(offer.contentId);
     setOfferSheetOpen(true);
   }, []);
 

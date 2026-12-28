@@ -9,7 +9,7 @@
     "@news-spend-media/config": "workspace:*",
     "pino": "^10.3.1",
     "pino-http": "^11.0.0",
-    "pino-pretty": "^13.0.0"
+    "pino-pretty": "^13.2.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",

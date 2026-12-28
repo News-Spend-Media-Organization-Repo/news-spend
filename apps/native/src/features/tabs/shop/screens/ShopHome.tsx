@@ -10,6 +10,7 @@ import { useRefreshByUser } from "#/hooks/useRefreshByUser";
 import { orpc } from "#/lib/orpc";
 import { useFavoriteStores } from "#/state/favoriteStoreState";
 import { useTabBarHeight } from "#/state/route-state";
+import { flattenPages } from "#/utils/flattenPages";
 import ShopItem from "../components/ShopItem";
 
 function ShopHome() {
@@ -57,7 +58,7 @@ function ShopHome() {
     }
   });
 
-  const allStores = allStoresData?.pages.flatMap((page) => page.docs) ?? [];
+  const allStores = flattenPages(allStoresData?.pages, (page) => page.docs);
 
   // Emits nav_tti for /Tab/Shop/ShopHome once the default tab's stores load.
   useMarkInteractive(!allStoresPending);

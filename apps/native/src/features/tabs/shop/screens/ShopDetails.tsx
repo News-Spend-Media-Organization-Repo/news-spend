@@ -1,8 +1,4 @@
-import {
-  useFocusEffect,
-  useNavigation,
-  useRoute,
-} from "@react-navigation/native";
+import { useFocusEffect, useRoute } from "@react-navigation/native";
 import {
   type InfiniteData,
   useMutation,
@@ -11,23 +7,23 @@ import {
 } from "@tanstack/react-query";
 import { Separator } from "heroui-native/separator";
 import { Spinner } from "heroui-native/spinner";
-import { ArrowLeftIcon, HeartIcon } from "#/lib/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import WebView from "react-native-webview";
-
-import { ScreenHeader } from "#/components";
 import { Button } from "#/components/heroui/button";
-import { Icon } from "#/components/heroui/icon";
 import { Screen } from "#/components/heroui/screen";
 import { Text } from "#/components/heroui/text";
+import { useHeaderTitle } from "#/hooks/useNavigationHeader";
+import { HeartIcon } from "#/lib/icons";
 import { orpc, type RouterOutputs } from "#/lib/orpc";
+import { partnerEventsClient } from "#/lib/partnerEventsClient";
+import { useHeaderAction } from "#/navigation/useHeaderAction";
 import { useFavoriteStores } from "#/state/favoriteStoreState";
+import { flattenPages } from "#/utils/flattenPages";
 
 const ShopDetails = () => {
   const route = useRoute();
   const { slug, id: storeId } = route.params as { slug: string; id: string };
-  const navigation = useNavigation();
   const [openShop, setOpenShop] = useState(false);
   const queryClient = useQueryClient();
   const { toggleFavoriteStore, isFavorite } = useFavoriteStores();
@@ -48,9 +44,9 @@ const ShopDetails = () => {
           queryClient.getQueryData<InfiniteData<RouterOutputs["store"]["all"]>>(
             qKey
           );
-        return cacheData?.pages
-          .flatMap((page) => page.docs)
-          ?.find((s) => s.slug === slug);
+        return flattenPages(cacheData?.pages, (page) => page.docs).find(
+          (s) => s.slug === slug
+        );
       },
       initialDataUpdatedAt: () => {
         const qKey = orpc.store.all.infiniteKey({
@@ -71,17 +67,38 @@ const ShopDetails = () => {
     orpc.store.trackClick.mutationOptions()
   );
 
+  // One value, so the store's details arriving after the screen opened with an
+  // id does not count a second view.
+  const trackedStoreId = storeId || store?.id;
+
   useEffect(() => {
-    if (storeId || store?.id) {
+    if (trackedStoreId) {
       trackViewMutation.mutate({
-        storeId: storeId || store?.id || "",
+        storeId: trackedStoreId,
+        sessionId: partnerEventsClient.currentSessionId(),
         platform: Platform.OS === "ios" ? "ios" : "android",
         device: "mobile",
       });
     }
-  }, [storeId, store?.id, trackViewMutation.mutate]);
+  }, [trackedStoreId, trackViewMutation.mutate]);
 
   const isStoreFavorite = isFavorite(store?.id ?? "");
+
+  useHeaderTitle(store?.companyName ?? "");
+  useHeaderAction(
+    store
+      ? {
+          label: isStoreFavorite ? "Remove from favorites" : "Add to favorites",
+          onPress: () => toggleFavoriteStore(store),
+          color: "red",
+          icon: {
+            symbol: isStoreFavorite ? "heart.fill" : "heart",
+            android: HeartIcon,
+            filled: isStoreFavorite,
+          },
+        }
+      : null
+  );
 
   const webViewRef = useRef<WebView & { canGoBack: boolean }>(null);
 
@@ -114,41 +131,17 @@ const ShopDetails = () => {
 
   const handleShopNow = useCallback(() => {
     trackClickMutation.mutate({
-      storeId: storeId || store?.id || "",
+      storeId: trackedStoreId || "",
+      sessionId: partnerEventsClient.currentSessionId(),
       platform: Platform.OS === "ios" ? "ios" : "android",
       device: "mobile",
     });
     setOpenShop(true);
-  }, [trackClickMutation, storeId, store]);
-
-  const headerLeft = (
-    <Button isIconOnly onPress={() => navigation.goBack()} variant="ghost">
-      <Icon color="#fff" name={ArrowLeftIcon} size={24} />
-    </Button>
-  );
-
-  const headerRight = (
-    <Button
-      isIconOnly
-      onPress={() => toggleFavoriteStore(store!)}
-      variant="ghost"
-    >
-      <HeartIcon
-        color="red"
-        size={24}
-        weight={isStoreFavorite ? "fill" : "regular"}
-      />
-    </Button>
-  );
+  }, [trackClickMutation, trackedStoreId]);
 
   if (openShop) {
     return (
       <Screen preset="fixed" safeAreaEdges={["bottom"]} statusBarStyle="light">
-        <ScreenHeader
-          left={headerLeft}
-          right={headerRight}
-          title={store?.companyName || ""}
-        />
         <WebView
           allowsBackForwardNavigationGestures
           allowsInlineMediaPlayback
@@ -184,12 +177,6 @@ const ShopDetails = () => {
 
   return (
     <Screen preset="scroll" statusBarStyle="light">
-      <ScreenHeader
-        left={headerLeft}
-        right={headerRight}
-        title={store?.companyName || ""}
-      />
-
       <View className="gap-2 p-2">
         <View className="self-start rounded bg-green-500 px-4 py-0.5">
           <Text className="text-white" variant="caption">

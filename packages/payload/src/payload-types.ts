@@ -122,6 +122,7 @@ export interface Config {
     sessions: Session;
     'shop-analytics': ShopAnalytic;
     survey: Survey;
+    'ticket-orders': TicketOrder;
     userBlocks: UserBlock;
     users: User;
     verifications: Verification;
@@ -197,6 +198,7 @@ export interface Config {
     sessions: SessionsSelect<false> | SessionsSelect<true>;
     'shop-analytics': ShopAnalyticsSelect<false> | ShopAnalyticsSelect<true>;
     survey: SurveySelect<false> | SurveySelect<true>;
+    'ticket-orders': TicketOrdersSelect<false> | TicketOrdersSelect<true>;
     userBlocks: UserBlocksSelect<false> | UserBlocksSelect<true>;
     users: UsersSelect<false> | UsersSelect<true>;
     verifications: VerificationsSelect<false> | VerificationsSelect<true>;
@@ -890,7 +892,7 @@ export interface Giveaway {
     totalDocs?: number;
   };
   /**
-   * Who won, once the draw has run. Open a winner to see their claim and fulfilment status.
+   * Who won, once the draw has run. Winners come from the draw or the Manual winners panel, never from here. Open a winner to see their claim and fulfilment status.
    */
   winners?: {
     docs?: (string | GiveawayWinner)[];
@@ -1348,6 +1350,7 @@ export interface Activity {
     | 'connectBrandAd'
     | 'referral'
     | 'ticketPurchase'
+    | 'eventTicket'
     | 'lottery'
     | 'surveyTask'
     | 'musicListeningTime'
@@ -2013,7 +2016,18 @@ export interface PartnerConversion {
    * Where the tap came from; set by the app
    */
   surface?: string | null;
+  /**
+   * Changing this by hand does not pay any points. Use "Confirm and award points".
+   */
   status: 'clicked' | 'converted' | 'awarded' | 'failed';
+  /**
+   * What the user typed in the app. Not proof: check it against the partner's list.
+   */
+  userOrderNumber?: string | null;
+  /**
+   * When the user sent their order number
+   */
+  orderNumberSubmittedAt?: string | null;
   /**
    * Points awarded to user upon conversion
    */
@@ -2898,6 +2912,10 @@ export interface ShopAnalytic {
   store: string | Partner;
   type: 'view' | 'click';
   userId?: string | null;
+  /**
+   * The app session it happened in, used to count unique views and clicks. Empty on events from app versions that do not send it.
+   */
+  sessionId?: string | null;
   device?: ('mobile' | 'tablet' | 'desktop' | 'unknown') | null;
   platform?: ('android' | 'ios' | 'web') | null;
   timestamp: string;
@@ -2926,6 +2944,69 @@ export interface Survey {
    * Points paid for completing this survey, up to 5000.
    */
   points?: number | null;
+  createdBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  lastModifiedBy?: {
+    relationTo: 'admins';
+    value: string | Admin;
+  } | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ticket-orders".
+ */
+export interface TicketOrder {
+  id: string;
+  user?: (string | null) | User;
+  clientRef: string;
+  idempotencyKey: string;
+  reference?: string | null;
+  orderReference?: string | null;
+  checkoutUrl?: string | null;
+  checkoutExpiresAt?: string | null;
+  checkoutOrigin?: string | null;
+  checkoutReturnUrl?: string | null;
+  purchaseExpiresAt?: string | null;
+  state?: ('pending' | 'paid' | 'expired' | 'cancelled' | 'refunded' | 'failed') | null;
+  paymentStage?: ('unpaid' | 'checking') | null;
+  orderVersion?: string | null;
+  refundVersion?: string | null;
+  eventId?: string | null;
+  eventName?: string | null;
+  eventImageUrl?: string | null;
+  eventVenue?: string | null;
+  eventAddress?: string | null;
+  eventEndsAt?: string | null;
+  eventTimezone?: string | null;
+  eventCancelledAt?: string | null;
+  sessionId?: string | null;
+  sessionRevision?: string | null;
+  sessionAt?: string | null;
+  items?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  amountMinor?: number | null;
+  currency?: string | null;
+  refundedMinor?: number | null;
+  buyer?: {
+    name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  };
+  pointsAwarded?: number | null;
+  pointsReversed?: number | null;
+  awardAttemptedAt?: string | null;
+  lastSyncedAt?: string | null;
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -3568,6 +3649,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'survey';
         value: string | Survey;
+      } | null)
+    | ({
+        relationTo: 'ticket-orders';
+        value: string | TicketOrder;
       } | null)
     | ({
         relationTo: 'userBlocks';
@@ -4626,6 +4711,8 @@ export interface PartnerConversionsSelect<T extends boolean = true> {
   clickId?: T;
   surface?: T;
   status?: T;
+  userOrderNumber?: T;
+  orderNumberSubmittedAt?: T;
   pointsAwarded?: T;
   partnerOrderId?: T;
   metadata?: T;
@@ -4766,6 +4853,7 @@ export interface ShopAnalyticsSelect<T extends boolean = true> {
   store?: T;
   type?: T;
   userId?: T;
+  sessionId?: T;
   device?: T;
   platform?: T;
   timestamp?: T;
@@ -4784,6 +4872,56 @@ export interface SurveySelect<T extends boolean = true> {
   surveyLink?: T;
   users?: T;
   points?: T;
+  createdBy?: T;
+  lastModifiedBy?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "ticket-orders_select".
+ */
+export interface TicketOrdersSelect<T extends boolean = true> {
+  user?: T;
+  clientRef?: T;
+  idempotencyKey?: T;
+  reference?: T;
+  orderReference?: T;
+  checkoutUrl?: T;
+  checkoutExpiresAt?: T;
+  checkoutOrigin?: T;
+  checkoutReturnUrl?: T;
+  purchaseExpiresAt?: T;
+  state?: T;
+  paymentStage?: T;
+  orderVersion?: T;
+  refundVersion?: T;
+  eventId?: T;
+  eventName?: T;
+  eventImageUrl?: T;
+  eventVenue?: T;
+  eventAddress?: T;
+  eventEndsAt?: T;
+  eventTimezone?: T;
+  eventCancelledAt?: T;
+  sessionId?: T;
+  sessionRevision?: T;
+  sessionAt?: T;
+  items?: T;
+  amountMinor?: T;
+  currency?: T;
+  refundedMinor?: T;
+  buyer?:
+    | T
+    | {
+        name?: T;
+        email?: T;
+        phone?: T;
+      };
+  pointsAwarded?: T;
+  pointsReversed?: T;
+  awardAttemptedAt?: T;
+  lastSyncedAt?: T;
   createdBy?: T;
   lastModifiedBy?: T;
   updatedAt?: T;
@@ -5152,6 +5290,45 @@ export interface AppSetting {
    * The invitation people send when they share the app by SMS, email, WhatsApp and the rest. Write {link} where the download link should go; if you leave it out, the link is added at the end. Leave the box empty to use the built-in message.
    */
   shareMessage?: string | null;
+  /**
+   * Turn parts of the app on or off. People see the change the next time they open the app or come back to it.
+   */
+  features?: {
+    /**
+     * Shows the Events tab in Points Mall and My event tickets. Turning this off also hides tickets people have already bought.
+     */
+    events?: boolean | null;
+  };
+  /**
+   * What appears between the stories on Home. Trending News is always shown. Changes reach the app within a few minutes.
+   */
+  homeFeed?: {
+    /**
+     * Only while Events and event tickets is on above.
+     */
+    showEvents?: boolean | null;
+    eventsAfter?: number | null;
+    /**
+     * Comes back every 12 stories.
+     */
+    showRelated?: boolean | null;
+    relatedAfter?: number | null;
+    showBooks?: boolean | null;
+    booksAfter?: number | null;
+    /**
+     * A promo video takes the place of one ad in three.
+     */
+    showPromoVideos?: boolean | null;
+    firstAdAfter?: number | null;
+    /**
+     * At least 2.
+     */
+    storiesBetweenAds?: number | null;
+    /**
+     * Google ads fill the rest, and every place when there are no partner ads.
+     */
+    partnerAdShare?: number | null;
+  };
   createdBy?: {
     relationTo: 'admins';
     value: string | Admin;
@@ -5292,6 +5469,25 @@ export interface SurveySettingsSelect<T extends boolean = true> {
  */
 export interface AppSettingsSelect<T extends boolean = true> {
   shareMessage?: T;
+  features?:
+    | T
+    | {
+        events?: T;
+      };
+  homeFeed?:
+    | T
+    | {
+        showEvents?: T;
+        eventsAfter?: T;
+        showRelated?: T;
+        relatedAfter?: T;
+        showBooks?: T;
+        booksAfter?: T;
+        showPromoVideos?: T;
+        firstAdAfter?: T;
+        storiesBetweenAds?: T;
+        partnerAdShare?: T;
+      };
   createdBy?: T;
   lastModifiedBy?: T;
   updatedAt?: T;

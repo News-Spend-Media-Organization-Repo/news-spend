@@ -3,6 +3,7 @@ import { proxy, subscribe } from "valtio";
 
 import { authClient } from "#/lib/authClient";
 import { queryClient } from "#/lib/tanstackQuery";
+import { QUERY_CACHE_STORAGE_KEY } from "#/utils/clientPersister";
 import { storage } from "#/utils/storage";
 
 const initialAuthState = {
@@ -53,19 +54,39 @@ export const authState = proxy<{
 export const isLoggedIn = () => authState.session?.user !== null;
 export const isAnonymous = () => authState.user?.isAnonymous === true;
 
+/** Drops the previous account's tickets from memory and from disk. */
+const clearCachedAccount = () => {
+  queryClient.clear();
+  queryClient.removeQueries();
+  storage.remove(QUERY_CACHE_STORAGE_KEY);
+};
+
 export const setAuthSession = (
   session: typeof authClient.$Infer.Session | null,
   status: "signIn" | "signOut"
 ) => {
+  const previousId = authState.session?.user?.id ?? null;
+  const nextId = session?.user?.id ?? null;
+  if (previousId !== null && previousId !== nextId) {
+    clearCachedAccount();
+  }
   authState.session = session;
   authState.user = session?.user || null;
   authState.status = status;
 };
 
-const signOutLocally = () => {
+const resetAuthState = () => {
   authState.session = null;
   authState.user = null;
   authState.status = "signOut";
+};
+
+const signOutLocally = () => {
+  const previousId = authState.session?.user?.id ?? null;
+  if (previousId !== null) {
+    clearCachedAccount();
+  }
+  resetAuthState();
 };
 
 /**
@@ -133,9 +154,7 @@ export const hydrateAuth = async () => {
             return;
           }
 
-          authState.session = session.data;
-          authState.user = user;
-          authState.status = "signIn";
+          setAuthSession(session.data, "signIn");
           return;
         }
 
@@ -168,17 +187,11 @@ export const logout = async () => {
     if (authState.session?.user) {
       const pushToken = storage.getString("pushToken");
       const userId = authState.session.user.id;
-      const { data, error } = await authClient.signOut({
+      const { error } = await authClient.signOut({
         fetchOptions: {
-          // @ts-expect-error
           body: {
             pushToken,
             userId,
-          },
-          onSuccess(_context) {
-            authState.session = null;
-            authState.status = "signOut";
-            authState.user = null;
           },
         },
       });
@@ -186,20 +199,15 @@ export const logout = async () => {
         throw error;
       }
     }
-    setTimeout(() => {
-      queryClient.clear();
-      queryClient.removeQueries();
-    }, 1500);
-    storage.remove("NAVIGATION_STATE_V1");
   } catch (error) {
     console.log(error);
     // toast.error("Logout Failed", {
     //   description: `An error occurred while logging out`,
     // });
   } finally {
-    authState.session = null;
-    authState.user = null;
-    authState.status = "signOut";
+    clearCachedAccount();
+    resetAuthState();
+    storage.remove("NAVIGATION_STATE_V1");
     storage.remove("pushToken");
     // Server deletes the push-tokens row on sign-out, so the acknowledged
     // (token, account, build) triple cached by usePushNotification is dead.

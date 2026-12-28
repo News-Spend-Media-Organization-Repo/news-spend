@@ -126,7 +126,7 @@ describe("partnerSummary", () => {
               points: 6250,
             },
           ]
-        : [{ views: 900, clicks: 80 }]
+        : [{ views: 900, clicks: 80, unique_views: 600, unique_clicks: 70 }]
     );
 
     const { conversions, shop } = await partnerSummary(db, STAFF, {
@@ -143,7 +143,12 @@ describe("partnerSummary", () => {
       pointsAwarded: 6250,
       conversionRate: 35,
     });
-    expect(shop.current).toEqual({ views: 900, clicks: 80 });
+    expect(shop.current).toEqual({
+      views: 900,
+      clicks: 80,
+      uniqueViews: 600,
+      uniqueClicks: 70,
+    });
   });
 
   it("is zeros, with no rate, when there is no activity", async () => {

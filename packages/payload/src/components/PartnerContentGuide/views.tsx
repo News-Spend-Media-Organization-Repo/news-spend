@@ -267,8 +267,8 @@ export async function PartnerContentGuideView(
             <li>Pick the placements.</li>
             <li>Set points only if an offer placement is selected.</li>
             <li>
-              Check the partner's integration method: webhook, or award on
-              click.
+              Check the partner's integration method: webhook, manual or CSV
+              (staff confirm each order), or award on click.
             </li>
           </ol>
         </Block>
@@ -280,12 +280,18 @@ export async function PartnerContentGuideView(
             partner confirms the conversion by webhook.
           </p>
           <p style={{ margin: 0 }}>
+            For a manual or CSV partner, the user enters their order number in
+            Activities, under Pending. Ask the partner for their order list,
+            search Partner Conversions for each number, open the conversion and
+            press "Confirm and award points".
+          </p>
+          <p style={{ margin: 0 }}>
             Until then the user sees "Pending: waiting for the partner to
             confirm, usually within {confirmationDays} days" in Activities (
             {confirmationDays} days is this partner's confirmation window).
             After that it shows "Not confirmed" and tells the user to contact
             support if they completed it. No points are paid until the partner
-            confirms.
+            or staff confirm.
           </p>
         </Block>
 

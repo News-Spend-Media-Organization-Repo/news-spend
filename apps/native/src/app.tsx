@@ -1,6 +1,5 @@
 import "./global.css";
 import "react-native-url-polyfill/auto";
-import { DefaultTheme, type Theme } from "@react-navigation/native";
 import { useMMKVDevTools } from "@rozenite/mmkv-plugin";
 import { useReactNavigationDevTools } from "@rozenite/react-navigation-plugin";
 import { useTanStackQueryDevTools } from "@rozenite/tanstack-query-plugin";
@@ -16,10 +15,12 @@ import { initialWindowMetrics } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import { useSnapshot } from "valtio";
 import { UpgradeRequired } from "#/components/UpgradeRequired";
+import { navigationTheme } from "#/navigation/theme";
 import AppOpenAd from "./components/Ads/AppOpenAd";
 import GiveawayReward from "./components/dialogs/GiveawayReward";
 import useCachedResources from "./hooks/useCachedResources";
 import { initializeAdsWhenPermitted } from "./lib/adsInit";
+import { shouldPersistQuery } from "./lib/persistedQueries";
 import { initSentry } from "./lib/sentry";
 import { queryClient } from "./lib/tanstackQuery";
 import { Navigation } from "./navigation";
@@ -79,15 +80,6 @@ Observe.configure({
     "react-navigation": true,
   },
 });
-
-const myCustomTheme: Theme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    background: "#fff",
-    card: "#00223D",
-  },
-};
 
 /**
  * Holds the splash until the persisted cache has rehydrated.
@@ -182,6 +174,7 @@ export function App() {
         persister,
         buster: getCacheBuster(),
         maxAge: PERSISTED_QUERY_MAX_AGE_MS,
+        dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
       }}
     >
       <RestoredContent onReady={handleContentLayout}>
@@ -208,7 +201,7 @@ export function App() {
                 },
               }}
               ref={navigationRef}
-              theme={myCustomTheme}
+              theme={navigationTheme}
             />
           </ObserveNavigationProvider>
           <GiveawayReward />

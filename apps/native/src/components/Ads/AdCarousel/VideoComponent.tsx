@@ -12,9 +12,11 @@ import type { AdCarouselRef } from "./types";
 
 const VideoComponent = ({
   item,
+  width,
   adCarouselRef,
 }: {
   item: PromoVideoSource;
+  width: number;
   adCarouselRef: React.RefObject<AdCarouselRef | null>;
 }) => {
   const [activated, setActivated] = useState(false);
@@ -36,7 +38,7 @@ const VideoComponent = ({
 
   if (item.videoSource === "upload" || item.videoSource === "normal") {
     return (
-      <View className="">
+      <View className="flex-1">
         <PromoVideo
           autoPlay={activated}
           item={{
@@ -74,7 +76,7 @@ const VideoComponent = ({
   if (item.videoSource === "youtube") {
     return (
       <View className="aspect-video">
-        <YoutubePromoPlayer item={item} ref={adCarouselRef} />
+        <YoutubePromoPlayer item={item} ref={adCarouselRef} width={width} />
       </View>
     );
   }

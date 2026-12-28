@@ -1,4 +1,4 @@
-import { isOfferPlacement } from "@news-spend-media/payload/lib/earnPlacements";
+import { paysFromOffer } from "@news-spend-media/payload/lib/partnerConversions/paysFromOffer";
 import {
   activities,
   enum_activities_action,
@@ -8,6 +8,7 @@ import type { Where } from "payload";
 import z from "zod";
 
 import { protectedNoGuestProcedure, protectedProcedure } from "../index";
+import { takesOrderNumber } from "../lib/orderNumber";
 import {
   effectiveConfirmationDays,
   type PendingOffer,
@@ -130,6 +131,8 @@ type Doc = {
   title?: string;
   companyName?: string;
   confirmationDays?: number | null;
+  integrationMethod?: string | null;
+  awardOnClick?: boolean | null;
   points?: number | null;
   placements?: readonly string[] | null;
 };
@@ -217,6 +220,23 @@ const pendingOffers = protectedNoGuestProcedure.handler(
     const partnersById = await lookup("partners", unresolved("partner"));
     const contentById = await lookup("partner-content", unresolved("content"));
 
+    // A later tap opens a new row, so the number may sit on an older click.
+    const orderNumbers = new Map<string, { number: string; sentAt: string }>();
+    for (const doc of open.docs) {
+      const id = relationId(doc.content);
+      if (
+        id &&
+        doc.status === "clicked" &&
+        doc.userOrderNumber &&
+        !orderNumbers.has(id)
+      ) {
+        orderNumbers.set(id, {
+          number: doc.userOrderNumber,
+          sentAt: doc.orderNumberSubmittedAt ?? doc.clickedAt,
+        });
+      }
+    }
+
     const seen = new Set<string>();
     const offers: PendingOffer[] = [];
     for (const doc of open.docs) {
@@ -224,11 +244,9 @@ const pendingOffers = protectedNoGuestProcedure.handler(
         break;
       }
       const contentId = relationId(doc.content);
-      // Docs are newest first, so the first sighting is the latest click.
       if (!contentId || seen.has(contentId)) {
         continue;
       }
-      seen.add(contentId);
       if (settledContent.has(contentId)) {
         continue;
       }
@@ -245,13 +263,12 @@ const pendingOffers = protectedNoGuestProcedure.handler(
        * Clicks from before `surface` existed carry none; they paid only when
        * the item had an offer placement, the same test `canPayOnTap` uses.
        */
-      if (
-        doc.surface
-          ? !isOfferPlacement(doc.surface)
-          : !(content.placements ?? []).some(isOfferPlacement)
-      ) {
+      if (!paysFromOffer({ surface: doc.surface, content })) {
         continue;
       }
+      // Docs are newest first, so this is the latest click that can pay. Set
+      // after the check above, so a later ad tap does not hide the offer.
+      seen.add(contentId);
       const partnerId = relationId(doc.partner);
       const partner =
         doc.partner && typeof doc.partner === "object"
@@ -260,9 +277,11 @@ const pendingOffers = protectedNoGuestProcedure.handler(
             ? partnersById.get(partnerId)
             : undefined;
 
+      const submitted = orderNumbers.get(contentId);
       const state = pendingStateFor({
-        status: doc.status,
-        clickedAt: doc.clickedAt,
+        status: submitted ? "clicked" : doc.status,
+        // Staff get the full window from when the order number arrived.
+        clickedAt: submitted?.sentAt ?? doc.clickedAt,
         convertedAt: doc.convertedAt,
         confirmationDays: partner?.confirmationDays,
         now,
@@ -281,6 +300,10 @@ const pendingOffers = protectedNoGuestProcedure.handler(
         ),
         points: content.points ?? 0,
         clickedAt: doc.clickedAt,
+        orderNumber: submitted?.number ?? null,
+        takesOrderNumber:
+          (submitted !== undefined || doc.status === "clicked") &&
+          takesOrderNumber(partner),
       });
     }
     return offers;

@@ -50,7 +50,12 @@
       "expo-dev-client",
       "expo-localization",
       "expo-web-browser",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Allow NewsSpend to use Face ID to protect your saved sign-in."
+        }
+      ],
       "@rnrepo/expo-config-plugin",
       "@react-native-community/datetimepicker",
       [
