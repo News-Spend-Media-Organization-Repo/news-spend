@@ -22,10 +22,9 @@ const Welcome = () => {
       safeAreaEdges={["bottom"]}
       // On the root, not on `className`. The safe-area insets are applied as
       // padding to the root container, whose background is otherwise white, so
-      // a colour set on the inner child leaves the inset strip — the Android
-      // navigation bar area — showing through white beneath the navy.
-      screenClassName="bg-p-500"
-      statusBarStyle="light"
+      // a colour set on the inner child leaves the inset strip uncoloured.
+      screenClassName="bg-linear-to-b from-[#FBBF24] via-[#FEF3C7] to-white"
+      statusBarStyle="dark"
     >
       <View className="flex-2 items-center justify-center">
         <Image
@@ -46,32 +45,34 @@ const Welcome = () => {
               opacity: { value: [0, 0.08] },
             },
           }}
-          className="bg-p-50"
+          className="bg-accent"
           onPress={() =>
             navigation.navigate("TOS", {
               goto: "SignIn",
             })
           }
         >
-          <Button.Label className="text-p-500">Sign In</Button.Label>
+          <Button.Label className="text-accent-foreground">
+            Sign In
+          </Button.Label>
         </Button>
 
         <Button
+          className="border border-[#F59E0B] bg-white"
           onPress={() =>
             navigation.navigate("TOS", {
               goto: "SignUp",
             })
           }
-          variant="outline"
         >
-          <Button.Label className="text-p-50">Create Account</Button.Label>
+          <Button.Label className="text-[#111827]">Create Account</Button.Label>
         </Button>
 
         <ConfirmAsGuest
           trigger={
             <Button variant="ghost">
               <Button.Label
-                className="text-s-300"
+                className="text-s-500"
                 // fontSize="$3" fontWeight="700"
               >
                 Continue as a guest
