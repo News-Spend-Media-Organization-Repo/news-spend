@@ -50,7 +50,10 @@ jest.mock("../biometricSignIn", () => ({
 
 function createWrapper() {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+    },
   });
   return function Wrapper({ children }: PropsWithChildren) {
     return (
