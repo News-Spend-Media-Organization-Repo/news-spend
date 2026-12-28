@@ -37,7 +37,12 @@ export function UpgradeRequired() {
 
   return (
     <View className="absolute inset-0 z-50 items-center justify-center gap-5 bg-background px-8">
-      <Icon color="#111827" name={ArrowClockwiseIcon} size={52} weight="fill" />
+      <Icon
+        className="text-foreground"
+        name={ArrowClockwiseIcon}
+        size={52}
+        weight="fill"
+      />
 
       <View className="gap-2">
         <Text className="text-center font-semibold text-xl">
