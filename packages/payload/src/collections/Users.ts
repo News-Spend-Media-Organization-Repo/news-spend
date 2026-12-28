@@ -79,7 +79,9 @@ export const Users: CollectionConfig = {
             to_regclass('public.opportunity_events') AS opportunity_events,
             to_regclass('public.saved_opportunities') AS saved_opportunities,
             to_regclass('public.opportunity_reports') AS opportunity_reports,
-            to_regclass('public.opportunity_profiles') AS opportunity_profiles
+            to_regclass('public.opportunity_profiles') AS opportunity_profiles,
+            to_regclass('public.live_request_areas') AS live_request_areas,
+            to_regclass('public.live_request_confirmations') AS live_request_confirmations
         `);
         const present = rows[0] ?? {};
         // Wipe every child collection that holds a NOT NULL FK to users before
@@ -99,6 +101,14 @@ export const Users: CollectionConfig = {
             : []),
           ...(present.opportunity_profiles
             ? [sql`DELETE FROM opportunity_profiles WHERE user_id = ${id}`]
+            : []),
+          ...(present.live_request_areas
+            ? [sql`DELETE FROM live_request_areas WHERE user_id = ${id}`]
+            : []),
+          ...(present.live_request_confirmations
+            ? [
+                sql`DELETE FROM live_request_confirmations WHERE user_id = ${id}`,
+              ]
             : []),
           sql`DELETE FROM push_tokens WHERE user_id = ${id}`,
           sql`DELETE FROM activities WHERE user_id = ${id}`,

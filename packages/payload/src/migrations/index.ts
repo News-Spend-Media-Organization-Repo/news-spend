@@ -92,6 +92,7 @@ import * as migration_20261223_190445_ticket_orders_checkout_address from './202
 import * as migration_20261225_083125_app_settings_event_flag from './20261225_083125_app_settings_event_flag';
 import * as migration_20261225_191956_app_settings_home_feed from './20261225_191956_app_settings_home_feed';
 import * as migration_20261226_145521_for_you_ai_discovery from './20261226_145521_for_you_ai_discovery';
+import * as migration_20261226_213130_live_requests from './20261226_213130_live_requests';
 import * as migration_20261228_073031_shop_analytics_session_id from './20261228_073031_shop_analytics_session_id';
 import * as migration_20261228_074040_partner_order_number from './20261228_074040_partner_order_number';
 
@@ -565,6 +566,11 @@ export const migrations = [
     up: migration_20261226_145521_for_you_ai_discovery.up,
     down: migration_20261226_145521_for_you_ai_discovery.down,
     name: '20261226_145521_for_you_ai_discovery',
+  },
+  {
+    up: migration_20261226_213130_live_requests.up,
+    down: migration_20261226_213130_live_requests.down,
+    name: '20261226_213130_live_requests',
   },
   {
     up: migration_20261228_073031_shop_analytics_session_id.up,

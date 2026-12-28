@@ -1,6 +1,5 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
 import { cpanelSftpStorage } from "@news-spend-media/payload-cpanel-storage";
 import { auditFieldsPlugin } from "@payload-bites/audit-fields";
 import { postgresAdapter } from "@payloadcms/db-postgres";
@@ -16,7 +15,6 @@ import {
 } from "payload";
 import computeBlurhash from "payload-blurhash-plugin";
 import sharp from "sharp";
-
 import { TwitterBlock } from "./blocks";
 import { InstagramBlock } from "./blocks/Instagram/config";
 import { YouTubeBlock } from "./blocks/YouTube/config";
@@ -70,6 +68,7 @@ import {
   WitnessReport,
 } from "./collections";
 import Admins from "./collections/Admins";
+import { liveRequestCollections } from "./collections/LiveRequests";
 import { opportunityCollections } from "./collections/Opportunities";
 import UserBlocks from "./collections/UserBlocks";
 import {
@@ -265,6 +264,7 @@ const baseConfig: Config = {
     Users,
     Verification,
     WitnessReport,
+    ...liveRequestCollections,
     // VerificationOTP,
     // UserSegment,
   ],
