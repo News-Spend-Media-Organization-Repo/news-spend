@@ -9,6 +9,7 @@ import { createRateLimitMiddleware } from "../lib/ratelimit";
 import { createWitnessReport, ReportInput } from "./report";
 
 const id = z.string().uuid();
+const isSampleRequest = (title: string) => /^\[SAMPLE\]\s*/i.test(title);
 
 async function openRequest(payload: Payload, requestId: string) {
   const doc = await payload.findByID({
@@ -17,7 +18,12 @@ async function openRequest(payload: Payload, requestId: string) {
     depth: 0,
     disableErrors: true,
   });
-  if (doc?.status !== "open" || Date.parse(doc.closesAt) <= Date.now()) {
+  if (
+    !doc ||
+    doc.status !== "open" ||
+    Date.parse(doc.closesAt) <= Date.now() ||
+    isSampleRequest(doc.title)
+  ) {
     throw new ORPCError("NOT_FOUND", {
       message: "This request has closed.",
     });
@@ -65,7 +71,9 @@ const list = publicProcedure.handler(async ({ context }) => {
   ]);
   return {
     myState: area?.state ?? null,
-    items: requests.docs.map(publicRequest),
+    items: requests.docs
+      .filter((request) => !isSampleRequest(request.title))
+      .map(publicRequest),
   };
 });
 

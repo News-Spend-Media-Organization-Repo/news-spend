@@ -22,6 +22,9 @@ export default function LiveRequestsScreen() {
     queryFn: () => client.liveRequest.list(),
   });
   const myState = list.data?.myState;
+  const items =
+    list.data?.items.filter((item) => !/^\[SAMPLE\]\s*/i.test(item.title)) ??
+    [];
 
   async function choose(state: (typeof NIGERIAN_STATES)[number] | null) {
     try {
@@ -87,10 +90,10 @@ export default function LiveRequestsScreen() {
             <Text>Couldn't load requests. Tap to retry.</Text>
           </Pressable>
         ) : null}
-        {list.data?.items.length === 0 ? (
+        {!list.isPending && !list.isError && items.length === 0 ? (
           <Text className="text-muted">No open requests right now.</Text>
         ) : null}
-        {list.data?.items.map((item) => (
+        {items.map((item) => (
           <Pressable
             accessibilityRole="button"
             className="gap-1 rounded-xl border border-separator p-4"

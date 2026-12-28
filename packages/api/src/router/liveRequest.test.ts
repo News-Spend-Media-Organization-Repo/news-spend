@@ -8,6 +8,7 @@ const requestId = "11111111-1111-4111-8111-111111111111";
 const closedId = "22222222-2222-4222-8222-222222222222";
 const reportId = "33333333-3333-4333-8333-333333333333";
 const hiddenId = "44444444-4444-4444-8444-444444444444";
+const sampleId = "55555555-5555-4555-8555-555555555555";
 
 const later = new Date(Date.now() + 86_400_000).toISOString();
 
@@ -20,6 +21,15 @@ function seeded() {
           title: "Polling unit update",
           instructions: "Tell us what you see.",
           state: "Lagos",
+          status: "open",
+          closesAt: later,
+        },
+        {
+          id: sampleId,
+          title: "[SAMPLE] Power outage in your area",
+          instructions:
+            "Tell us when it started and which streets are affected.",
+          state: "Nationwide",
           status: "open",
           closesAt: later,
         },
@@ -58,6 +68,28 @@ const context = (payload: ReturnType<typeof seeded>, id = "reader") =>
   mockContext({ payload, user: { id, name: "Reader" } as never });
 
 describe("liveRequest", () => {
+  it("hides preview sample requests from the public list", async () => {
+    const result = await call(liveRequestRouter.list, undefined, {
+      context: context(seeded()),
+    });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]?.id).toBe(requestId);
+    expect(JSON.stringify(result)).not.toContain("[SAMPLE]");
+  });
+
+  it("does not load a preview sample request by direct link", async () => {
+    const error = await expectError(
+      call(
+        liveRequestRouter.detail,
+        { id: sampleId },
+        { context: context(seeded()) }
+      )
+    );
+
+    expect(error.code).toBe("NOT_FOUND");
+  });
+
   it("shows only the editor's summary of reviewed reports", async () => {
     const result = await call(
       liveRequestRouter.detail,

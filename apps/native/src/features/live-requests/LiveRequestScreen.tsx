@@ -104,12 +104,15 @@ export default function LiveRequestScreen({
     });
   }
 
-  const request = detail.data;
+  const request =
+    detail.data && !/^\[SAMPLE\]\s*/i.test(detail.data.title)
+      ? detail.data
+      : undefined;
   return (
     <Screen className="bg-white" statusBarStyle="dark">
       <KeyboardAwareScrollView contentContainerClassName="gap-4 px-4 pt-3 pb-safe-4">
         {detail.isPending ? <ActivityIndicator /> : null}
-        {detail.isError ? (
+        {detail.isError || (!detail.isPending && !request) ? (
           <Text>This request has closed or could not be loaded.</Text>
         ) : null}
         {request ? (
