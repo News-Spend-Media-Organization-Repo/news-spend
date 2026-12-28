@@ -52,7 +52,7 @@ export default function Activities() {
     null
   );
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [selectedOffer, setSelectedOffer] = useState<PendingOffer | null>(null);
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerSheetOpen, setOfferSheetOpen] = useState(false);
 
   const isPending = toggle === "pending";
@@ -83,6 +83,10 @@ export default function Activities() {
       ? []
       : (pendingOffers.data ?? []);
 
+  // Read from the list, so the open sheet shows an order number once it's sent.
+  const selectedOffer =
+    pendingList.find((offer) => offer.contentId === selectedOfferId) ?? null;
+
   const allPages = flattenPages(activities.data?.pages, (page) => page.docs);
   const data: ActivityItem[] = isPending ? pendingList : allPages;
 
@@ -92,7 +96,7 @@ export default function Activities() {
   }, []);
 
   const onSelectOffer = useCallback((offer: PendingOffer) => {
-    setSelectedOffer(offer);
+    setSelectedOfferId(offer.contentId);
     setOfferSheetOpen(true);
   }, []);
 

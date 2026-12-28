@@ -1,23 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { activityPoints } from "@news-spend-media/payload/lib/activityPoints";
-import {
-  canPayOnTap,
-  isOfferPlacement,
-} from "@news-spend-media/payload/lib/earnPlacements";
-import { recordFeaturedOffer } from "@news-spend-media/payload/lib/giveaway/featuredOffer";
-
+import { canPayOnTap } from "@news-spend-media/payload/lib/earnPlacements";
+import { paysFromOffer } from "@news-spend-media/payload/lib/partnerConversions/paysFromOffer";
+import { settleConversion } from "@news-spend-media/payload/lib/partnerConversions/settleConversion";
+import { hasSettledConversion } from "@news-spend-media/payload/lib/partnerConversions/settledConversion";
 import { enum_partner_content_placements } from "@news-spend-media/payload/payload-generated-schema";
 import { openapi } from "@orpc/openapi";
-import type { BasePayload } from "payload";
 import z from "zod";
 
 import { protectedNoGuestProcedure, publicProcedure } from "../index";
 import { APP_VERSION_HEADER } from "../lib/appVersion";
-import { claimConversion } from "../lib/claimConversion";
+import { findOrderNumberClick, orderNumberSchema } from "../lib/orderNumber";
 import { verifyPartnerSignature } from "../lib/partnerWebhookSignature";
 import { recordPostback } from "../lib/postbackLog";
 import { partnerWebhookRateLimitMiddleware } from "../lib/ratelimit";
-import { hasSettledConversion } from "../lib/settledConversion";
 import { MISSING_TAP_SURFACE, requireTapSurface } from "../lib/tapSurface";
 
 // Input schema for tracking a click
@@ -219,113 +214,6 @@ const webhookInput = z.object({
   dryRun: z.boolean().optional(),
 });
 
-/**
- * Turn a click into a completed, paid-for conversion.
- *
- * One implementation for both ways a conversion can settle: a verified
- * partner postback, and the award-on-click relaxation for a partner who
- * cannot post back yet. They award the same points and record the same
- * Featured Offer because they mean the same thing; two copies would be two
- * things to keep in step.
- *
- * The conversion is claimed before anything is paid (see `claimConversion`):
- * the pre-checks callers run are only a cheap shortcut, and the claim is what
- * actually stops two simultaneous settlements for one person and offer both
- * paying. A refused claim pays nothing and reports `claimed: false`, so the
- * caller can answer it as the duplicate it is.
- *
- * Returns whether the claim was won, and the points credited (0 if refused).
- */
-async function settleConversion(
-  payload: BasePayload,
-  {
-    conversion,
-    content,
-    partnerOrderId,
-  }: {
-    conversion: Record<string, any>;
-    content: Record<string, any> | null;
-    partnerOrderId?: string;
-  }
-): Promise<{ claimed: boolean; points: number }> {
-  const contentId =
-    typeof conversion.content === "string"
-      ? conversion.content
-      : conversion.content?.id;
-  const decidedPoints = activityPoints(content?.points);
-  if (decidedPoints === null) {
-    payload.logger.error(
-      { contentId, points: content?.points },
-      "Partner content points outside the allowed range"
-    );
-  }
-  const pointsToAward = decidedPoints ?? 0;
-
-  const userId =
-    typeof conversion.user === "string" ? conversion.user : conversion.user?.id;
-
-  if (contentId && userId) {
-    const claimed = await claimConversion(payload, {
-      conversionId: String(conversion.id),
-      userId: String(userId),
-      contentId: String(contentId),
-      partnerOrderId,
-    });
-    if (!claimed) {
-      return { claimed: false, points: 0 };
-    }
-  } else {
-    // Nobody to pay, or no offer to be paid for once: record it and stop here,
-    // so a payment can never happen without a successful claim.
-    await payload.update({
-      collection: "partner-conversions",
-      id: conversion.id,
-      data: {
-        status: "converted",
-        partnerOrderId,
-        convertedAt: new Date().toISOString(),
-      },
-    });
-    return { claimed: true, points: 0 };
-  }
-
-  if (pointsToAward > 0 && userId) {
-    await payload.create({
-      collection: "activities",
-      data: {
-        user: userId,
-        type: "point",
-        action: "partnerContentTask",
-        point: pointsToAward,
-        description: `Completed task: ${content?.title || "Partner task"}`,
-      },
-    });
-
-    await payload.update({
-      collection: "partner-conversions",
-      id: conversion.id,
-      data: {
-        status: "awarded",
-        pointsAwarded: pointsToAward,
-        awardedAt: new Date().toISOString(),
-      },
-    });
-  }
-
-  /**
-   * A settled conversion on an app-wall item is a Featured Offer (8).
-   *
-   * Deliberately last and deliberately incapable of throwing: the points are
-   * already credited, so a giveaway that is closed, or an offer already
-   * counted, must not turn a settled conversion into a failure.
-   */
-  if (contentId && userId) {
-    await recordFeaturedOffer(payload, { userId, contentId });
-  }
-
-  return { claimed: true, points: pointsToAward };
-}
-
 // Webhook for partner to confirm conversions
 export const handleWebhook = publicProcedure
   .use(partnerWebhookRateLimitMiddleware)
@@ -470,11 +358,10 @@ export const handleWebhook = publicProcedure
        * field existed; it follows the tap rule and settles only when the item
        * itself has an offer placement.
        */
-      const placements = (content?.placements ?? []) as readonly string[];
-      const fromNonOfferSurface = conversion.surface
-        ? !isOfferPlacement(conversion.surface)
-        : // Deleted content pays nothing either way; let it settle as before.
-          Boolean(content) && !placements.some(isOfferPlacement);
+      const fromNonOfferSurface = !paysFromOffer({
+        surface: conversion.surface,
+        content,
+      });
       if (fromNonOfferSurface) {
         payload.logger.warn(
           { clickId: input.clickId, surface: conversion.surface ?? null },
@@ -578,7 +465,53 @@ export const handleWebhook = publicProcedure
     };
   });
 
+/**
+ * The user's order number for an offer they completed on a partner's site.
+ *
+ * For partners with no webhook: staff check the number against the partner's
+ * order list and pay from the CMS. It is a claim, never proof, so nothing is
+ * settled or paid here.
+ */
+export const submitOrderNumber = protectedNoGuestProcedure
+  .input(z.object({ contentId: z.string(), orderNumber: orderNumberSchema }))
+  .handler(async ({ input, context, errors }) => {
+    const { payload, user } = context;
+
+    if (
+      await hasSettledConversion(payload, {
+        userId: user.id,
+        contentId: input.contentId,
+      })
+    ) {
+      throw errors.BAD_REQUEST({
+        message: "This offer has already been confirmed.",
+      });
+    }
+
+    const click = await findOrderNumberClick(payload, {
+      userId: user.id,
+      contentId: input.contentId,
+    });
+    if (!click) {
+      throw errors.NOT_FOUND({
+        message: "This offer isn't waiting for an order number.",
+      });
+    }
+
+    await payload.update({
+      collection: "partner-conversions",
+      id: click.id,
+      data: {
+        userOrderNumber: input.orderNumber,
+        orderNumberSubmittedAt: new Date().toISOString(),
+      },
+    });
+
+    return { success: true, orderNumber: input.orderNumber };
+  });
+
 export const partnerConversionRouter = {
   trackClick,
+  submitOrderNumber,
   webhook: handleWebhook,
 };

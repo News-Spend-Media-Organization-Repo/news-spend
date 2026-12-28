@@ -2010,7 +2010,18 @@ export interface PartnerConversion {
    * Where the tap came from; set by the app
    */
   surface?: string | null;
+  /**
+   * Changing this by hand does not pay any points. Use "Confirm and award points".
+   */
   status: 'clicked' | 'converted' | 'awarded' | 'failed';
+  /**
+   * What the user typed in the app. Not proof: check it against the partner's list.
+   */
+  userOrderNumber?: string | null;
+  /**
+   * When the user sent their order number
+   */
+  orderNumberSubmittedAt?: string | null;
   /**
    * Points awarded to user upon conversion
    */
@@ -4527,6 +4538,8 @@ export interface PartnerConversionsSelect<T extends boolean = true> {
   clickId?: T;
   surface?: T;
   status?: T;
+  userOrderNumber?: T;
+  orderNumberSubmittedAt?: T;
   pointsAwarded?: T;
   partnerOrderId?: T;
   metadata?: T;

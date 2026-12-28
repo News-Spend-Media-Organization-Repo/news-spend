@@ -661,6 +661,51 @@ describe("activity.pendingOffers", () => {
     expect(result).toEqual([]);
   });
 
+  const manualPartner = {
+    id: "partner-1",
+    companyName: "Acme",
+    confirmationDays: 3,
+    integrationMethod: "manual",
+  };
+
+  it("asks for an order number only when staff confirm the partner's orders", async () => {
+    const takes = async (partner: Doc) => {
+      const ctx = pendingContext({
+        partners: [{ ...manualPartner, ...partner }],
+        conversions: [conversion()],
+      });
+      const [offer] = await call(activityRouter.pendingOffers, undefined, {
+        context: ctx,
+      });
+      return offer?.takesOrderNumber;
+    };
+    expect(await takes({})).toBe(true);
+    expect(await takes({ integrationMethod: "csv" })).toBe(true);
+    expect(await takes({ integrationMethod: "webhook" })).toBe(false);
+    expect(await takes({ awardOnClick: true })).toBe(false);
+  });
+
+  it("keeps a sent order number, and its own window, after later taps", async () => {
+    const ctx = pendingContext({
+      partners: [manualPartner],
+      conversions: [
+        conversion({ id: "ad", surface: "news-post", clickedAt: hoursAgo(1) }),
+        conversion({ id: "later", clickedAt: hoursAgo(24 * 5) }),
+        conversion({
+          id: "sent",
+          clickedAt: hoursAgo(24 * 10),
+          userOrderNumber: "A-1",
+          orderNumberSubmittedAt: hoursAgo(2),
+        }),
+      ],
+    });
+    const result = await call(activityRouter.pendingOffers, undefined, {
+      context: ctx,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ orderNumber: "A-1", state: "pending" });
+  });
+
   it("ignores other users' conversions", async () => {
     const ctx = pendingContext({
       conversions: [conversion({ user: "someone-else" })],

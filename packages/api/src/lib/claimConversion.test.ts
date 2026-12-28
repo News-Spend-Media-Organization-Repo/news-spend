@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { claimConversion } from "@news-spend-media/payload/lib/partnerConversions/claimConversion";
 import {
   type CapturedQuery,
   createFakePayload,
   stubDrizzle,
 } from "../test-utils";
-import { claimConversion } from "./claimConversion";
 
 const args = {
   conversionId: "c0000000-0000-4000-8000-000000000001",

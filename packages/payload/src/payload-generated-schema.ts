@@ -4891,6 +4891,12 @@ export const partner_conversions = pgTable(
     status: enum_partner_conversions_status("status")
       .notNull()
       .default("clicked"),
+    userOrderNumber: varchar("user_order_number"),
+    orderNumberSubmittedAt: timestamp("order_number_submitted_at", {
+      mode: "string",
+      withTimezone: true,
+      precision: 3,
+    }),
     pointsAwarded: numeric("points_awarded", { mode: "number" }).default(0),
     partnerOrderId: varchar("partner_order_id"),
     metadata: jsonb("metadata"),
@@ -4931,6 +4937,9 @@ export const partner_conversions = pgTable(
     uniqueIndex("partner_conversions_click_id_idx").on(columns.clickId),
     index("partner_conversions_surface_idx").on(columns.surface),
     index("partner_conversions_status_idx").on(columns.status),
+    index("partner_conversions_user_order_number_idx").on(
+      columns.userOrderNumber,
+    ),
     index("partner_conversions_updated_at_idx").on(columns.updatedAt),
     index("partner_conversions_created_at_idx").on(columns.createdAt),
   ],

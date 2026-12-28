@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { claimConversion } from "@news-spend-media/payload/lib/partnerConversions/claimConversion";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { BasePayload } from "payload";
 import { Pool } from "pg";
-import { claimConversion } from "./claimConversion";
 
 /**
  * Against a real Postgres, because the thing under test is a lock and
