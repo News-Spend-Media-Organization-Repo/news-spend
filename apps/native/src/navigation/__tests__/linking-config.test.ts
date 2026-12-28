@@ -32,6 +32,8 @@ describe("deep link paths", () => {
     ["article/some-slug/comment/c1/c2", "CommentReply"],
     ["detail/some-slug", "ShopDetails"],
     ["profile", "Profile"],
+    ["live-requests", "LiveRequests"],
+    ["live-requests/a73de845-2eee-42c3-afd6-252ea79f11a4", "LiveRequest"],
   ])("%s resolves to %s", (path, name) => {
     expect(routeNames(path)).toEqual([name]);
   });

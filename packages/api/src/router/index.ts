@@ -10,6 +10,7 @@ import { faqRouter } from "./faq";
 import { feedbackRouter } from "./feedback";
 import { forYouRouter } from "./forYou";
 import { giveawayRouter } from "./giveaway";
+import { liveRequestRouter } from "./liveRequest";
 import { newsRouter } from "./news";
 import { notificationSettingsRouter } from "./notificationSettings";
 import { notificationsRouter } from "./notifications";
@@ -37,6 +38,7 @@ export const router = {
   forYou: forYouRouter,
   giveaway: giveawayRouter,
   discoverAnalytics: discoverAnalyticsRouter,
+  liveRequest: liveRequestRouter,
   events: eventsRouter,
   news: newsRouter,
   notificationSettings: notificationSettingsRouter,
