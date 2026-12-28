@@ -7,7 +7,7 @@ const mockHasBiometricSignIn = jest.fn();
 const mockIsBiometricSignInAvailable = jest.fn();
 const mockReadBiometricSignInCredentials = jest.fn();
 const mockRemoveBiometricSignIn = jest.fn();
-const unavailableDeviceMessagePattern = /isn't available on this device/i;
+const unavailableMessagePattern = /available on supported mobile devices/i;
 
 jest.mock("@react-navigation/native", () => ({
   useIsFocused: () => true,
@@ -39,10 +39,24 @@ describe("SignIn biometric action", () => {
     mockRemoveBiometricSignIn.mockResolvedValue(undefined);
   });
 
-  it("shows no biometric action until the reader opts in", async () => {
+  it("shows the setup action before the reader opts in", async () => {
     await render(<SignIn />);
 
-    expect(screen.queryByTestId("biometric-sign-in-button")).toBeNull();
+    expect(screen.getByTestId("biometric-sign-in-button")).toBeTruthy();
+    expect(screen.getByText("Set up fingerprint or Face ID")).toBeTruthy();
+  });
+
+  it("starts setup with the entered email and password", async () => {
+    await render(<SignIn />);
+    await fireEvent.press(screen.getByTestId("biometric-sign-in-button"));
+
+    expect(mockMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: expect.any(String),
+        password: expect.any(String),
+      }),
+      {}
+    );
   });
 
   it("uses the protected saved credentials when the reader taps the biometric action", async () => {
@@ -65,13 +79,16 @@ describe("SignIn biometric action", () => {
     });
   });
 
-  it("hides the biometric action when the device cannot use biometrics", async () => {
+  it("shows an unavailable biometric action when the device cannot use it", async () => {
     mockHasBiometricSignIn.mockReturnValue(true);
     mockIsBiometricSignInAvailable.mockReturnValue(false);
 
     await render(<SignIn />);
 
-    expect(screen.queryByTestId("biometric-sign-in-button")).toBeNull();
-    expect(screen.getByText(unavailableDeviceMessagePattern)).toBeTruthy();
+    expect(screen.getByTestId("biometric-sign-in-button")).toBeTruthy();
+    expect(
+      screen.getByText("Sign in with fingerprint or Face ID")
+    ).toBeTruthy();
+    expect(screen.getByText(unavailableMessagePattern)).toBeTruthy();
   });
 });

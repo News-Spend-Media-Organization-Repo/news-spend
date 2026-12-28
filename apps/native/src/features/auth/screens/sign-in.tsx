@@ -101,6 +101,24 @@ export default function SignIn() {
     }
   };
 
+  const onBiometricAction = biometricEnabled
+    ? onBiometricSignIn
+    : handleSubmit(onSubmit);
+
+  const biometricButtonLabel =
+    biometricEnabled && biometricAvailable
+      ? "Sign in with fingerprint or Face ID"
+      : biometricAvailable
+        ? "Set up fingerprint or Face ID"
+        : "Sign in with fingerprint or Face ID";
+
+  const biometricHint =
+    biometricEnabled && biometricAvailable
+      ? "This signs in to the account saved on this phone."
+      : biometricAvailable
+        ? "This signs you in with your password and sets up biometrics for next time."
+        : "Fingerprint or Face ID sign-in is available on supported mobile devices.";
+
   const onRemoveBiometricSignIn = () => {
     Alert.alert(
       "Remove saved sign-in?",
@@ -171,48 +189,30 @@ export default function SignIn() {
             {loginMutation.isPending ? <Spinner /> : null}
             <Button.Label>Sign In</Button.Label>
           </Button>
-          {biometricEnabled && biometricAvailable ? (
-            <>
-              <Button
-                accessibilityLabel="Sign in with fingerprint or Face ID"
-                isDisabled={loginMutation.isPending || biometricLoading}
-                onPress={onBiometricSignIn}
-                testID="biometric-sign-in-button"
-                variant="outline"
-              >
-                {biometricLoading || loginMutation.isPending ? (
-                  <Spinner />
-                ) : null}
-                <Button.Label>Sign in with fingerprint or Face ID</Button.Label>
-              </Button>
-              <Text className="text-center text-gray-500 text-sm">
-                This signs in to the account saved on this phone.
-              </Text>
-              <LinkButton
-                className="self-center"
-                onPress={onRemoveBiometricSignIn}
-              >
-                <LinkButton.Label className="text-accent text-sm">
-                  Remove saved biometric sign-in
-                </LinkButton.Label>
-              </LinkButton>
-            </>
-          ) : null}
-          {biometricEnabled && !biometricAvailable ? (
-            <>
-              <Text className="text-center text-gray-500 text-sm">
-                Biometric sign-in isn&apos;t available on this device. Use your
-                email and password.
-              </Text>
-              <LinkButton
-                className="self-center"
-                onPress={onRemoveBiometricSignIn}
-              >
-                <LinkButton.Label className="text-accent text-sm">
-                  Remove saved biometric sign-in
-                </LinkButton.Label>
-              </LinkButton>
-            </>
+          <Button
+            accessibilityLabel={biometricButtonLabel}
+            isDisabled={
+              !biometricAvailable || loginMutation.isPending || biometricLoading
+            }
+            onPress={onBiometricAction}
+            testID="biometric-sign-in-button"
+            variant="outline"
+          >
+            {biometricLoading || loginMutation.isPending ? <Spinner /> : null}
+            <Button.Label>{biometricButtonLabel}</Button.Label>
+          </Button>
+          <Text className="text-center text-gray-500 text-sm">
+            {biometricHint}
+          </Text>
+          {biometricEnabled ? (
+            <LinkButton
+              className="self-center"
+              onPress={onRemoveBiometricSignIn}
+            >
+              <LinkButton.Label className="text-accent text-sm">
+                Remove saved biometric sign-in
+              </LinkButton.Label>
+            </LinkButton>
           ) : null}
         </View>
       </View>
