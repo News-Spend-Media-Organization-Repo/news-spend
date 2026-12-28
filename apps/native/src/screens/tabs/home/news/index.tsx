@@ -133,7 +133,7 @@ const SingleNews = () => {
       <ArticleBack onPress={goBack} />
       <SkeletonGroup className="flex-1" isLoading={!data}>
         <ScrollView
-          className="bg-white"
+          className="bg-background"
           contentContainerClassName="pb-4"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="always"

@@ -241,7 +241,7 @@ export async function ingestSource(
     collection: "opportunity-sources",
     id: sourceId,
   });
-  if (source.status !== "approved") {
+  if (source.status !== "approved" || source.sourceType === "website") {
     return 0;
   }
   const feed = record(await fetchPublicFeed(source.feedUrl));
@@ -315,6 +315,10 @@ export async function ingestSource(
       depth: 1,
     });
     const previous = existing.docs[0];
+    // A staff rejection outlives later imports of the same item.
+    if (previous?.reviewStatus === "rejected") {
+      continue;
+    }
     const previousSource =
       previous && typeof previous.source === "object" ? previous.source : null;
     const trust = { official: 3, verified: 2, unverified: 1 };
@@ -333,6 +337,7 @@ export async function ingestSource(
       canonicalUrl,
       category,
       categories: classifications,
+      reviewStatus: "not-required" as const,
       duplicateKey,
       kind:
         metadata.kind === "news" ? ("news" as const) : ("opportunity" as const),

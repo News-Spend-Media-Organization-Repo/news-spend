@@ -50,7 +50,7 @@ export const OUTCOME: Record<
 > = {
   in_progress: { label: "In progress", chip: "bg-s-500", text: "text-white" },
   draw_under_way: { label: "Drawing", chip: "bg-s-500", text: "text-white" },
-  won: { label: "Won", chip: "bg-p-400", text: "text-white" },
+  won: { label: "Won", chip: "bg-accent", text: "text-accent-foreground" },
   not_selected: {
     label: "Not selected",
     chip: "bg-gray-100",

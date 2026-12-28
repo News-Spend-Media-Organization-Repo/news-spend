@@ -46,11 +46,11 @@ export function NewsActionBar(props: NewsActionBarProps) {
       >
         {/* Comment input button */}
         <Pressable
-          className="mx-2 h-10 flex-3 flex-row items-center justify-around overflow-hidden rounded-[20px] bg-p-500 px-1.5 active:opacity-80"
+          className="mx-2 h-10 flex-3 flex-row items-center justify-around overflow-hidden rounded-[20px] bg-accent px-1.5 active:opacity-80"
           onPress={() => navigateToComments(true)}
         >
-          <Text className="text-background">Let's talk about it</Text>
-          <Icon color="white" name={PencilSimpleLineIcon} size={16} />
+          <Text className="text-accent-foreground">Let's talk about it</Text>
+          <Icon color="#111827" name={PencilSimpleLineIcon} size={16} />
         </Pressable>
 
         {/* Comment count */}

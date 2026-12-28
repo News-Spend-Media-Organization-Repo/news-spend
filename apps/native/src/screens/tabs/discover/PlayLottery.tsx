@@ -159,8 +159,8 @@ const PlayLottery = () => {
   return (
     <Screen className="" navigationBarButtonStyle="dark" statusBarStyle="light">
       <View className="mb-4 gap-4">
-        <View className="gap-2 bg-p-500 px-2 py-2">
-          <Text className="text-center text-lg text-p-50">
+        <View className="gap-2 bg-s-75 px-2 py-2">
+          <Text className="text-center text-lg text-p-500">
             Win Dream Points, airtime, data bundles, electronics, and other
             prizes
           </Text>

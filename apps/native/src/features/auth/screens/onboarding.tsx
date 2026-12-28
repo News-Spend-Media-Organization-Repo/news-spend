@@ -119,7 +119,7 @@ const Dot = ({ dotIndex, pageWidth, scrollX }: DotProps) => {
       className="h-2 overflow-hidden rounded-full bg-p-100"
       style={shellStyle}
     >
-      <Animated.View className="h-2 rounded-full bg-p-500" style={fillStyle} />
+      <Animated.View className="h-2 rounded-full bg-accent" style={fillStyle} />
     </Animated.View>
   );
 };
@@ -296,8 +296,10 @@ const Onboarding = () => {
         {/* No fade or slide on the CTA: the label swaps with the page, and the
             carousel plus the scroll-driven dots carry the transition. Any
             opacity reset here reads as a blink. */}
-        <Button className="bg-p-500" onPress={handlePrimary} size="lg">
-          <Button.Label className="text-p-50">{PAGES[index]?.cta}</Button.Label>
+        <Button className="bg-accent" onPress={handlePrimary} size="lg">
+          <Button.Label className="text-accent-foreground">
+            {PAGES[index]?.cta}
+          </Button.Label>
         </Button>
       </View>
     </Screen>

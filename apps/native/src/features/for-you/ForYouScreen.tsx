@@ -6,6 +6,7 @@ import type { StaticScreenProps } from "@react-navigation/native";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Crypto from "expo-crypto";
+import { Image } from "expo-image";
 import { BottomSheet } from "heroui-native/bottom-sheet";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -67,6 +68,71 @@ type Menu = {
   item: Item;
   kind: "feedback" | "report" | "reminder" | "source" | "tracking";
 } | null;
+const DAY_MS = 86_400_000;
+const isClosingSoon = (item: Item) =>
+  Boolean(item.deadline && Date.parse(item.deadline) - Date.now() < 7 * DAY_MS);
+const isNew = (item: Item) =>
+  Date.now() - Date.parse(item.publishedAt) < 3 * DAY_MS;
+const isTrending = (item: Item) => item.popularity > 1;
+function deadlineText(deadline: string): string {
+  const left = Date.parse(deadline) - Date.now();
+  if (left <= 0) {
+    return "Deadline Passed";
+  }
+  const date = new Date(deadline).toLocaleDateString();
+  const days = Math.floor(left / DAY_MS);
+  if (days > 14) {
+    return `Deadline: ${date}`;
+  }
+  const countdown = ["Closes today", "Closes tomorrow"][days];
+  return `${countdown ?? `Closes in ${days} days`} · ${date}`;
+}
+
+// For You has its own amber and navy look, taken from the approved prototype.
+const CHIP_ON = "rounded-full border border-[#F59E0B] bg-[#F59E0B] px-4 py-2";
+const CHIP_ON_TEXT = "font-semibold text-[#111827] text-sm";
+const DARK_PANEL = "gap-3 rounded-2xl border border-border bg-surface p-4";
+const DARK_CHIP = "rounded-full border border-border bg-background px-4 py-2";
+const DARK_CHIP_TEXT = "font-semibold text-foreground text-sm";
+
+const HOW_IT_WORKS = [
+  [
+    "Choose your interests",
+    "Jobs, scholarships, immigration, grants and more.",
+  ],
+  ["Fine-tune them", "Pick the areas and destinations you care about."],
+  [
+    "We find opportunities",
+    "From approved sources, checked before you see them.",
+  ],
+  ["It learns with you", "What you read, save and share shapes your feed."],
+  [
+    "Get reminders",
+    "We can remind you before a deadline or when to revisit an opportunity.",
+  ],
+] as const;
+
+function HowItWorks() {
+  return (
+    <View className={DARK_PANEL}>
+      <Text className="font-bold text-s-500 text-lg">How For You works</Text>
+      {HOW_IT_WORKS.map(([title, body], index) => (
+        <View className="flex-row gap-3" key={title}>
+          <View className="size-7 items-center justify-center rounded-full bg-[#F59E0B]">
+            <Text className="font-bold text-[#111827] text-sm">
+              {index + 1}
+            </Text>
+          </View>
+          <View className="flex-1">
+            <Text className="font-semibold text-foreground">{title}</Text>
+            <Text className="text-muted text-sm">{body}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const REPORT_REASONS = [
   "Expired opportunity",
   "Incorrect information",
@@ -106,11 +172,14 @@ function Action({
   return (
     <Button
       accessibilityLabel={label}
+      className="bg-[#F59E0B]"
       isDisabled={disabled}
       onPress={onPress}
       size="sm"
     >
-      <Button.Label>{label}</Button.Label>
+      <Button.Label className="font-semibold text-[#111827]">
+        {label}
+      </Button.Label>
     </Button>
   );
 }
@@ -132,13 +201,13 @@ function MenuRow({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 py-3 active:bg-p-500/10 disabled:opacity-50"
+      className="min-h-12 flex-row items-center gap-3 rounded-xl px-3 py-3 active:bg-[#F59E0B]/10 disabled:opacity-50"
       disabled={disabled}
       onPress={onPress}
     >
       {icon ? (
         <Icon
-          className={destructive ? "text-danger" : "text-p-500"}
+          className={destructive ? "text-danger" : "text-s-500"}
           name={icon}
           size={22}
           weight="bold"
@@ -168,7 +237,7 @@ function Shortcut({
       className="w-32 gap-2 rounded-xl border border-separator bg-surface p-3 active:opacity-70"
       onPress={onPress}
     >
-      <Icon className="text-p-500" name={icon} size={22} weight="bold" />
+      <Icon className="text-s-500" name={icon} size={22} weight="bold" />
       <Text className="font-semibold text-sm leading-tight" numberOfLines={2}>
         {label}
       </Text>
@@ -237,6 +306,11 @@ function ForYouExperience({
   if (menu && menu !== shownMenu) {
     setShownMenu(menu);
   }
+  const reminderHasFutureDeadline = Boolean(
+    shownMenu?.kind === "reminder" &&
+      shownMenu.item.deadline &&
+      Date.parse(shownMenu.item.deadline) > Date.now()
+  );
   const insets = useSafeAreaInsets();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -285,7 +359,7 @@ function ForYouExperience({
   });
   const insights = useQuery({
     ...orpc.forYou.insights.queryOptions(),
-    enabled: !guest && page === "insights",
+    enabled: !guest && (page === "insights" || page === "dna"),
   });
   const guidanceMutation = useMutation(orpc.forYou.guidance.mutationOptions());
   const currentProfile = draft ?? profile.data;
@@ -497,21 +571,53 @@ function ForYouExperience({
       "Notification preferences updated"
     );
   }
+  // A reminder lives on a saved item, so save first and then ask when.
+  function alertMe(item: Item) {
+    if (!requireAccount()) {
+      return;
+    }
+    run(async () => {
+      if (!savedIds.has(item.id)) {
+        await client.forYou.save({ id: item.id, saved: true });
+        await signal(item, "save");
+      }
+      setMenu({ item, kind: "reminder" });
+    });
+  }
   function card(item: Item) {
+    const hasFutureDeadline = Boolean(
+      item.deadline && Date.parse(item.deadline) > Date.now()
+    );
+    const deadlinePassed = Boolean(
+      item.deadline && Date.parse(item.deadline) <= Date.now()
+    );
     return (
       <View
         className="gap-3 rounded-2xl border border-separator bg-surface p-4"
         key={item.id}
       >
         <View className="flex-row items-center justify-between gap-2">
-          <Text className="flex-1 text-muted text-sm">
-            {label(item.category)} ·{" "}
-            {item.kind === "news" ? "News" : "Opportunity"}
-          </Text>
+          <View className="flex-1 flex-row flex-wrap items-center gap-2">
+            <Text className="rounded-md bg-[#EEF1F7] px-2 py-1 font-bold text-[#1F2937] text-xs uppercase">
+              {label(item.category)}
+            </Text>
+            {item.kind === "news" ? (
+              <Text className="rounded-full bg-[#E0E7FF] px-2 py-1 font-semibold text-[#3730A3] text-xs">
+                News
+              </Text>
+            ) : null}
+            {item.trust === "unverified" ? null : (
+              <Text className="rounded-full bg-[#DCFCE7] px-2 py-1 font-semibold text-[#166534] text-xs">
+                {item.trust === "official"
+                  ? "Official source"
+                  : "Verified source"}
+              </Text>
+            )}
+          </View>
           <Pressable
             accessibilityLabel={`Options for ${item.title}`}
             accessibilityRole="button"
-            className="-my-2 -mr-2 size-11 items-center justify-center rounded-full active:bg-p-500/10"
+            className="-my-2 -mr-2 size-11 items-center justify-center rounded-full active:bg-[#F59E0B]/10"
             onPress={() => setMenu({ item, kind: "feedback" })}
           >
             <Icon
@@ -531,18 +637,16 @@ function ForYouExperience({
         </Text>
         <Text numberOfLines={3}>{item.summary}</Text>
         {item.deadline ? (
-          <Text className="text-sm">
-            {Date.parse(item.deadline) <= Date.now()
-              ? "Deadline Passed"
-              : `Deadline: ${new Date(item.deadline).toLocaleDateString()}`}
+          <Text className="self-start rounded-full bg-s-75 px-3 py-1 font-semibold text-foreground text-sm">
+            {deadlineText(item.deadline)}
           </Text>
         ) : null}
         <Pressable
           accessibilityRole="button"
           onPress={() => setNotice(item.reason)}
         >
-          <Text className="text-muted text-sm">
-            Why you're seeing this · {item.reason}
+          <Text className="rounded-xl border border-s-200 bg-s-75 p-3 font-semibold text-foreground text-sm">
+            ✨ Why you're seeing this · {item.reason}
           </Text>
         </Pressable>
         {/* One primary path (open) as a quiet text action; save and share are
@@ -552,16 +656,37 @@ function ForYouExperience({
         <View className="flex-row items-center justify-between border-separator border-t pt-2">
           <Pressable
             accessibilityRole="button"
-            className="min-h-11 flex-row items-center gap-1 active:opacity-60"
+            className="min-h-11 flex-row items-center gap-1 rounded-xl bg-[#F59E0B] px-4 active:opacity-70"
             disabled={busy}
             onPress={() => openItem(item)}
           >
-            <Text className="font-semibold text-p-500">
+            <Text className="font-semibold text-foreground">
               {item.kind === "news" ? "Read more" : "View opportunity"}
             </Text>
-            <Icon className="text-p-500" name={CaretRightIcon} size={16} />
+            <Icon className="text-foreground" name={CaretRightIcon} size={16} />
           </Pressable>
           <View className="flex-row items-center">
+            {item.kind === "opportunity" ? (
+              <Pressable
+                accessibilityHint={
+                  hasFutureDeadline
+                    ? "Choose when to be reminded before the deadline."
+                    : deadlinePassed
+                      ? "This opportunity has closed."
+                      : "Choose when to be reminded to revisit this opportunity."
+                }
+                accessibilityLabel={`Alert me about ${item.title}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy || deadlinePassed }}
+                className="min-h-11 flex-row items-center gap-1 rounded-full px-2 active:bg-[#F59E0B]/10"
+                disabled={busy || deadlinePassed}
+                onPress={() => alertMe(item)}
+                testID={`alert-opportunity-${item.id}`}
+              >
+                <Icon className="text-s-500" name={BellIcon} size={20} />
+                <Text className="font-semibold text-sm">Alert me</Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityLabel={
                 savedIds.has(item.id)
@@ -573,12 +698,12 @@ function ForYouExperience({
                 selected: savedIds.has(item.id),
                 disabled: busy,
               }}
-              className="size-11 items-center justify-center rounded-full active:bg-p-500/10"
+              className="size-11 items-center justify-center rounded-full active:bg-[#F59E0B]/10"
               disabled={busy}
               onPress={() => toggleSave(item)}
             >
               <Icon
-                className="text-p-500"
+                className="text-s-500"
                 name={BookmarkSimpleIcon}
                 size={22}
                 weight={savedIds.has(item.id) ? "fill" : "bold"}
@@ -588,7 +713,7 @@ function ForYouExperience({
               accessibilityLabel={`Share ${item.title}`}
               accessibilityRole="button"
               accessibilityState={{ disabled: busy }}
-              className="size-11 items-center justify-center rounded-full active:bg-p-500/10"
+              className="size-11 items-center justify-center rounded-full active:bg-[#F59E0B]/10"
               disabled={busy}
               onPress={() =>
                 run(async () => {
@@ -602,7 +727,11 @@ function ForYouExperience({
                 })
               }
             >
-              <Icon className="text-p-500" name={ShareNetworkIcon} size={22} />
+              <Icon
+                className="text-s-500"
+                name={ShareNetworkIcon}
+                size={22}
+              />
             </Pressable>
           </View>
         </View>
@@ -620,8 +749,8 @@ function ForYouExperience({
     (page === "feed" ? feed.error : page === "detail" ? detail.error : null);
   const content = detail.data;
   return (
-    <Screen statusBarStyle="light">
-      <View className="flex-row items-center justify-between gap-2 bg-p-500 px-4 py-2 pt-safe-offset-1">
+    <Screen statusBarStyle="dark">
+      <View className="flex-row items-center justify-between gap-2 border-separator border-b bg-background px-4 py-2 pt-safe-offset-1">
         <Pressable
           accessibilityLabel={
             page === "feed" ? "Refresh For You" : "Back to For You"
@@ -639,9 +768,24 @@ function ForYouExperience({
         >
           <View className="flex-row items-center gap-2">
             {page === "feed" ? null : (
-              <Icon color="white" name={ArrowLeftIcon} size={24} />
+              <Icon
+                className="text-foreground"
+                name={ArrowLeftIcon}
+                size={24}
+              />
             )}
-            <Text className="font-bold text-lg text-white">For You</Text>
+            <Image
+              accessibilityLabel="NewsSpend"
+              contentFit="contain"
+              source={require("#/images/welcome-logo.png")}
+              style={{ width: 44, height: 44 }}
+            />
+            <View>
+              <Text className="font-bold text-foreground text-lg">For You</Text>
+              <Text className="text-muted text-xs">
+                Multi-source opportunity feed
+              </Text>
+            </View>
           </View>
         </Pressable>
         <Pressable
@@ -653,7 +797,7 @@ function ForYouExperience({
             }
           }}
         >
-          <Text className="text-white">Preferences</Text>
+          <Text className="font-semibold text-s-500">Preferences</Text>
         </Pressable>
       </View>
       <ScrollView
@@ -694,19 +838,22 @@ function ForYouExperience({
 
         {(page === "intro" || (page === "feed" && firstVisit)) &&
         currentProfile ? (
-          <View className="gap-4 rounded-2xl bg-surface p-5">
-            <Text className="font-bold text-2xl">
-              What are you interested in?
-            </Text>
-            <Text>
-              Choose what matters to you and we'll personalize your For You
-              feed.
-            </Text>
-            <Text>
-              Discover opportunities, news and useful information from trusted
-              sources.
-            </Text>
-            <Action label="Choose Interests" onPress={editInterests} />
+          <View className="gap-4">
+            <View className={DARK_PANEL}>
+              <Text className="font-bold text-2xl text-foreground">
+                What are you interested in?
+              </Text>
+              <Text className="text-muted">
+                Choose what matters to you and we'll personalize your For You
+                feed.
+              </Text>
+              <Text className="text-muted">
+                Discover opportunities, news and useful information from trusted
+                sources.
+              </Text>
+              <Action label="Choose Interests" onPress={editInterests} />
+            </View>
+            <HowItWorks />
           </View>
         ) : null}
 
@@ -715,7 +862,7 @@ function ForYouExperience({
             <Text>
               Choose what matters to you. You can change these at any time.
             </Text>
-            <View className="flex-row flex-wrap gap-2">
+            <View className={`${DARK_PANEL} flex-row flex-wrap`}>
               {catalog.data?.map((interest) => {
                 const selected = currentProfile.interests.includes(
                   interest.key
@@ -724,7 +871,7 @@ function ForYouExperience({
                   <Pressable
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: selected }}
-                    className={`rounded-xl border p-3 ${selected ? "border-p-500 bg-p-500" : "border-separator bg-surface"}`}
+                    className={selected ? CHIP_ON : DARK_CHIP}
                     key={interest.key}
                     onPress={() => {
                       const interests = selected
@@ -743,7 +890,7 @@ function ForYouExperience({
                       });
                     }}
                   >
-                    <Text className={selected ? "text-white" : ""}>
+                    <Text className={selected ? CHIP_ON_TEXT : DARK_CHIP_TEXT}>
                       {selected ? "✓ " : ""}
                       {interest.label}
                     </Text>
@@ -796,9 +943,11 @@ function ForYouExperience({
                   i.preferences.length
               )
               .map((interest) => (
-                <View className="gap-3" key={interest.key}>
-                  <Text className="font-bold text-lg">{interest.label}</Text>
-                  <Text>
+                <View className={DARK_PANEL} key={interest.key}>
+                  <Text className="font-bold text-s-500 text-lg">
+                    {interest.label}
+                  </Text>
+                  <Text className="text-foreground">
                     {interest.key === "immigration"
                       ? "Which destinations interest you?"
                       : interest.key === "jobs"
@@ -814,7 +963,7 @@ function ForYouExperience({
                         <Pressable
                           accessibilityRole="checkbox"
                           accessibilityState={{ checked: selected }}
-                          className={`rounded-full border px-3 py-2 ${selected ? "border-p-500 bg-p-500" : "border-separator"}`}
+                          className={selected ? CHIP_ON : DARK_CHIP}
                           key={preference}
                           onPress={() => {
                             if (
@@ -836,7 +985,9 @@ function ForYouExperience({
                             });
                           }}
                         >
-                          <Text className={selected ? "text-white" : ""}>
+                          <Text
+                            className={selected ? CHIP_ON_TEXT : DARK_CHIP_TEXT}
+                          >
                             {preference}
                           </Text>
                         </Pressable>
@@ -878,6 +1029,7 @@ function ForYouExperience({
                 />
               </View>
             ) : null}
+            {guest ? <HowItWorks /> : null}
             {/* Places to go, not things to do: quiet tiles in one scrolling row,
             so the feed below stays the loudest thing on the screen. The last
             tile peeks past the edge to say the row scrolls. */}
@@ -952,8 +1104,8 @@ function ForYouExperience({
                     accessibilityState={{ selected: active }}
                     className={
                       active
-                        ? "rounded-full border border-p-500 bg-p-500 px-4 py-1.5"
-                        : "rounded-full border border-gray-300 bg-white px-4 py-1.5"
+                        ? "rounded-full border border-[#F59E0B] bg-[#F59E0B] px-4 py-1.5"
+                        : "rounded-full border border-separator bg-surface px-4 py-1.5"
                     }
                     hitSlop={{ top: 6, bottom: 6 }}
                     key={interest.key}
@@ -966,8 +1118,8 @@ function ForYouExperience({
                     <Text
                       className={
                         active
-                          ? "font-semibold text-sm text-white"
-                          : "font-semibold text-gray-600 text-sm"
+                          ? "font-semibold text-[#111827] text-sm"
+                          : "font-semibold text-muted text-sm"
                       }
                     >
                       {interest.label}
@@ -1029,18 +1181,25 @@ function ForYouExperience({
                 filter: (i: Item) =>
                   !(
                     i.discovery ||
-                    (i.deadline &&
-                      Date.parse(i.deadline) - Date.now() < 7 * 86_400_000)
+                    isClosingSoon(i) ||
+                    isNew(i) ||
+                    isTrending(i)
                   ),
               },
               {
-                title: "Closing Soon",
+                title: "New Opportunities",
                 filter: (i: Item) =>
-                  !i.discovery &&
-                  Boolean(
-                    i.deadline &&
-                      Date.parse(i.deadline) - Date.now() < 7 * 86_400_000
-                  ),
+                  !(i.discovery || isClosingSoon(i)) && isNew(i),
+              },
+              {
+                title: "Trending",
+                filter: (i: Item) =>
+                  !(i.discovery || isClosingSoon(i) || isNew(i)) &&
+                  isTrending(i),
+              },
+              {
+                title: "Closing Soon",
+                filter: (i: Item) => !i.discovery && isClosingSoon(i),
               },
               {
                 title: "Explore Something New",
@@ -1050,7 +1209,9 @@ function ForYouExperience({
               const rows = items.filter(section.filter);
               return rows.length ? (
                 <View className="gap-4" key={section.title}>
-                  <Text className="font-bold text-xl">{section.title}</Text>
+                  <Text className="font-bold text-s-500 text-base uppercase">
+                    ✨ {section.title}
+                  </Text>
                   {rows.map(card)}
                 </View>
               ) : null;
@@ -1237,7 +1398,7 @@ function ForYouExperience({
                     <Text className="font-bold">{item.title}</Text>
                     <Text className="text-muted">{item.provider}</Text>
                     <Text numberOfLines={2}>{item.summary}</Text>
-                    <Text className="font-bold text-p-500">
+                    <Text className="font-bold text-s-500">
                       View opportunity
                     </Text>
                   </Pressable>
@@ -1328,23 +1489,64 @@ function ForYouExperience({
             <Text>
               This helps NewsSpend understand what opportunities matter to you.
             </Text>
-            <Text className="font-bold text-xl">Your Interests</Text>
-            <Text>
-              {profile.data?.interests.map(label).join(" · ") ||
-                "Choose interests to get started."}
-            </Text>
-            <Text className="font-bold text-xl">
-              What NewsSpend is Learning
-            </Text>
-            <Text>
+            <View className={DARK_PANEL}>
+              <Text className="font-bold text-muted text-xs uppercase">
+                Learned interactions
+              </Text>
+              <Text className="font-bold text-2xl text-s-500">
+                {insights.data?.activityCount ?? 0} Signals
+              </Text>
+            </View>
+            <View className={DARK_PANEL}>
+              <Text className="font-bold text-foreground text-lg">
+                Your Interests
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {profile.data?.interests.length ? (
+                  profile.data.interests.map((key) => (
+                    <Text
+                      className="rounded-lg border border-s-200 bg-s-75 px-3 py-1 font-semibold text-s-500 text-sm"
+                      key={key}
+                    >
+                      {label(key)}
+                    </Text>
+                  ))
+                ) : (
+                  <Text className="text-foreground">
+                    Choose interests to get started.
+                  </Text>
+                )}
+              </View>
+            </View>
+            <View className={DARK_PANEL}>
+              <Text className="font-bold text-foreground text-lg">
+                What NewsSpend is Learning
+              </Text>
+              <Text className="text-muted text-sm">
+                As you read, save and share, your feed adapts. Your selected
+                interests stay under your control.
+              </Text>
               {Object.entries(profile.data?.learned ?? {})
                 .filter(([, value]) => value > 0)
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 8)
-                .map(([name]) => label(name))
-                .join(" · ") ||
-                "As you explore, your interests can evolve. Your selected interests stay under your control."}
-            </Text>
+                .map(([name, value]) => (
+                  <View className="gap-1" key={name}>
+                    <Text className="font-semibold text-foreground">
+                      {label(name)}
+                    </Text>
+                    <View className="h-2 rounded-full bg-s-100">
+                      <View
+                        className="h-2 rounded-full bg-[#F59E0B]"
+                        // Learned scores are capped at 30.
+                        style={{
+                          width: `${Math.min(100, (value / 30) * 100)}%`,
+                        }}
+                      />
+                    </View>
+                  </View>
+                ))}
+            </View>
             <Action label="Edit Interests" onPress={editInterests} />
             <Action
               label="Manage Personalization"
@@ -1393,7 +1595,7 @@ function ForYouExperience({
               value={profile.data.notifications.opportunities}
             />
             <Toggle
-              label="Deadline reminders"
+              label="Opportunity reminders"
               onChange={(value) => updateNotification("deadlines", value)}
               value={profile.data.notifications.deadlines}
             />
@@ -1427,7 +1629,7 @@ function ForYouExperience({
               <Text>
                 {Date.parse(content.deadline) <= Date.now()
                   ? "Closed · Deadline Passed"
-                  : `Deadline: ${new Date(content.deadline).toLocaleString()}`}
+                  : deadlineText(content.deadline)}
               </Text>
             ) : null}
             <Text className="font-bold text-lg">Overview</Text>
@@ -1461,8 +1663,8 @@ function ForYouExperience({
               onPress={() => toggleSave(content)}
             />
             {savedIds.has(content.id) &&
-            content.deadline &&
-            Date.parse(content.deadline) > Date.now() ? (
+            content.kind === "opportunity" &&
+            (!content.deadline || Date.parse(content.deadline) > Date.now()) ? (
               <Action
                 label="Remind Me"
                 onPress={() =>
@@ -1549,7 +1751,7 @@ function ForYouExperience({
                     {shownMenu.kind === "report"
                       ? "Report Content"
                       : shownMenu.kind === "reminder"
-                        ? "Deadline Reminder"
+                        ? "Opportunity Reminder"
                         : shownMenu.kind === "source"
                           ? "You're leaving NewsSpend"
                           : shownMenu.kind === "tracking"
@@ -1640,8 +1842,11 @@ function ForYouExperience({
                 {shownMenu.kind === "reminder" ? (
                   <>
                     <Text className="px-3 pb-2 text-muted text-sm">
-                      Reminders use your notification preferences. Enable
-                      deadline reminders to receive alerts.
+                      {reminderHasFutureDeadline
+                        ? "Choose when to be reminded before the deadline."
+                        : "No deadline is listed. Choose when to revisit this opportunity."}{" "}
+                      Turn on Opportunity reminders in Preferences to receive
+                      the alert.
                     </Text>
                     {([1, 3, 7, null] as const).map((days) => (
                       <MenuRow
@@ -1652,20 +1857,32 @@ function ForYouExperience({
                         label={
                           days === null
                             ? "Remove Reminder"
-                            : `${days} day${days === 1 ? "" : "s"} before`
+                            : reminderHasFutureDeadline
+                              ? `${days} day${days === 1 ? "" : "s"} before`
+                              : `In ${days} day${days === 1 ? "" : "s"}`
                         }
                         onPress={() => {
                           const item = shownMenu.item;
                           setMenu(null);
+                          const reminderInput =
+                            days === null
+                              ? { reminderDays: null }
+                              : reminderHasFutureDeadline
+                                ? { reminderDays: days }
+                                : { reminderInDays: days };
+                          const notifications = profile.data?.notifications;
+                          const message = notifications?.paused
+                            ? "Reminder saved. Notifications are paused in Preferences."
+                            : notifications?.deadlines
+                              ? "Reminder saved."
+                              : "Reminder saved. Turn on Opportunity reminders in Preferences to receive it.";
                           run(
                             () =>
                               client.forYou.updateSaved({
                                 id: item.id,
-                                reminderDays: days,
+                                ...reminderInput,
                               }),
-                            days === null
-                              ? "Reminder removed"
-                              : "Reminder saved"
+                            days === null ? "Reminder removed." : message
                           );
                         }}
                       />

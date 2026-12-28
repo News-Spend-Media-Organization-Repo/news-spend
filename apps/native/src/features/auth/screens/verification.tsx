@@ -113,7 +113,7 @@ export default function Verification() {
           </Text>
           <Text className="text-center text-gray-500 text-lg">
             Please enter the verification code sent to{" "}
-            <Text className="text-black">{email ?? ""}</Text>
+            <Text className="text-foreground">{email ?? ""}</Text>
           </Text>
           <InputOTP
             className="justify-center"

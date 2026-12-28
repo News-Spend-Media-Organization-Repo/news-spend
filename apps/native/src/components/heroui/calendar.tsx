@@ -12,12 +12,12 @@ import { startOfMonth } from "date-fns/startOfMonth";
 import { startOfWeek } from "date-fns/startOfWeek";
 import { subMonths } from "date-fns/subMonths";
 import { cn } from "heroui-native/utils";
-import { CaretLeftIcon, CaretRightIcon } from "#/lib/icons";
 import type React from "react";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { tv } from "tailwind-variants";
 import { Text } from "#/components/heroui/text";
+import { CaretLeftIcon, CaretRightIcon } from "#/lib/icons";
 import { Icon } from "./icon";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -72,7 +72,7 @@ export type CalendarProps = {
 export const dayCircleVariants = tv({
   base: "h-9 w-9 items-center justify-center",
   variants: {
-    selected: { true: "bg-p-400" },
+    selected: { true: "bg-accent" },
     today: { true: "rounded-full border border-p-400" },
   },
   defaultVariants: { selected: false, today: false },
@@ -81,7 +81,7 @@ export const dayCircleVariants = tv({
 export const dayTextVariants = tv({
   base: "text-foreground text-sm",
   variants: {
-    selected: { true: "font-semibold text-white" },
+    selected: { true: "font-semibold text-accent-foreground" },
     today: { true: "font-semibold text-p-400" },
     outOfMonth: { true: "text-muted-foreground opacity-40" },
     disabled: { true: "text-muted-foreground opacity-30" },

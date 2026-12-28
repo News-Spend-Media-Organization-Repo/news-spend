@@ -71,7 +71,7 @@ type AnimatedTabBarProps = {
   renderLabel?: (ctx: LabelContext) => React.ReactNode;
 };
 
-const ACTIVE_LABEL_CLASS = "text-sm capitalize text-white";
+const ACTIVE_LABEL_CLASS = "text-sm capitalize text-p-500";
 const INACTIVE_LABEL_CLASS = "text-sm capitalize text-gray-500";
 
 export function AnimatedTabBar({
@@ -81,10 +81,10 @@ export function AnimatedTabBar({
   activeIndex,
   onTabPress,
   onLayout: onBarLayout,
-  backgroundColor = "#00223d",
+  backgroundColor = "#FEF3C7",
   activeColor,
   inactiveColor,
-  indicatorColor = "#ffffff",
+  indicatorColor = "#D97706",
   indicatorInset = 7.5,
   containerStyle,
   containerClassName,

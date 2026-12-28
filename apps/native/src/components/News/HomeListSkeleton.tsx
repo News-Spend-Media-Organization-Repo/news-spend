@@ -7,7 +7,7 @@ export default function HomeListSkeleton() {
 
   return (
     <ScrollView
-      className="bg-white"
+      className="bg-background"
       contentContainerClassName="gap-5 pt-[15px] pb-4"
       scrollEnabled={false}
     >

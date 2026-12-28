@@ -8,7 +8,7 @@ export default function LegalAgreement() {
   const navigation = useNavigation("Legal");
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ListGroup variant="transparent">
         <PressableFeedback
           animation={false}

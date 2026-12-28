@@ -460,6 +460,27 @@ const save = protectedNoGuestProcedure
   .input(idInput.extend({ saved: z.boolean() }))
   .handler(async ({ context, input }) => {
     const saveKey = `${context.user.id}:${input.id}`;
+    const existing = await context.payload.find({
+      collection: "saved-opportunities",
+      where: { saveKey: { equals: saveKey } },
+      limit: 1,
+    });
+    // Popularity is the number of readers saving an item; it drives Trending.
+    const countSave = async (step: number) => {
+      const doc = await context.payload.findByID({
+        collection: "opportunities",
+        id: input.id,
+        depth: 0,
+        disableErrors: true,
+      });
+      if (doc) {
+        await context.payload.update({
+          collection: "opportunities",
+          id: input.id,
+          data: { popularity: Math.max(0, (doc.popularity ?? 0) + step) },
+        });
+      }
+    };
     if (!input.saved) {
       await context.payload.delete({
         collection: "saved-opportunities",
@@ -470,14 +491,12 @@ const save = protectedNoGuestProcedure
           ],
         },
       });
+      if (existing.docs.length) {
+        await countSave(-1);
+      }
       return { saved: false };
     }
     await opportunityDoc(context.payload, input.id);
-    const existing = await context.payload.find({
-      collection: "saved-opportunities",
-      where: { saveKey: { equals: saveKey } },
-      limit: 1,
-    });
     if (!existing.docs.length) {
       await context.payload.create({
         collection: "saved-opportunities",
@@ -488,6 +507,7 @@ const save = protectedNoGuestProcedure
           status: "Interested",
         },
       });
+      await countSave(1);
     }
     return { saved: true };
   });
@@ -505,6 +525,9 @@ const updateSaved = protectedNoGuestProcedure
         ])
         .optional(),
       reminderDays: z
+        .union([z.literal(1), z.literal(3), z.literal(7), z.null()])
+        .optional(),
+      reminderInDays: z
         .union([z.literal(1), z.literal(3), z.literal(7), z.null()])
         .optional(),
     })
@@ -526,6 +549,11 @@ const updateSaved = protectedNoGuestProcedure
         message: "Save this opportunity first",
       });
     }
+    if (input.reminderDays !== undefined && input.reminderInDays !== undefined) {
+      throw new ORPCError("BAD_REQUEST", {
+        message: "Choose either a deadline reminder or a follow-up reminder",
+      });
+    }
     const doc = await opportunityDoc(context.payload, input.id);
     let reminderAt = saved.reminderAt;
     if (input.reminderDays !== undefined) {
@@ -545,13 +573,36 @@ const updateSaved = protectedNoGuestProcedure
           message: "Choose a reminder time before the deadline and after now",
         });
       }
+    } else if (input.reminderInDays !== undefined) {
+      if (
+        input.reminderInDays !== null &&
+        (doc.status !== "published" ||
+          (doc.deadline && Date.parse(doc.deadline) <= Date.now()))
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "This opportunity is no longer open for reminders",
+        });
+      }
+      reminderAt =
+        input.reminderInDays === null
+          ? null
+          : new Date(Date.now() + input.reminderInDays * 86_400_000).toISOString();
+      if (
+        input.reminderInDays !== null &&
+        (!reminderAt || Date.parse(reminderAt) <= Date.now())
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "Choose a follow-up reminder after now",
+        });
+      }
     }
     await context.payload.update({
       collection: "saved-opportunities",
       id: saved.id,
       data: {
         ...(input.status ? { status: input.status } : {}),
-        ...(input.reminderDays === undefined
+        ...(input.reminderDays === undefined &&
+        input.reminderInDays === undefined
           ? {}
           : { reminderAt, reminderSentAt: null }),
       },

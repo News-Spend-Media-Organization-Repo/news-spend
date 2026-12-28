@@ -232,7 +232,9 @@ function PrizeCard({
               rest open their record, so every card carries an affordance. */}
           {prize.claimable ? (
             <View className="rounded-full bg-s-400 px-3 py-1">
-              <Text className="font-semibold text-white text-xs">Claim</Text>
+              <Text className="font-semibold text-accent-foreground text-xs">
+                Claim
+              </Text>
             </View>
           ) : (
             <Icon

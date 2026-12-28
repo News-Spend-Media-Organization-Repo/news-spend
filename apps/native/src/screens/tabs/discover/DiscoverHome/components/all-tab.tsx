@@ -230,7 +230,7 @@ function SectionHeader({
   onPress?: () => void;
 }) {
   return (
-    <View className="flex-row items-center justify-between bg-white px-3 py-2">
+    <View className="flex-row items-center justify-between bg-background px-3 py-2">
       <Text className="font-bold text-lg">{title}</Text>
       {onPress ? (
         <PressableFeedback hitSlop={8} onPress={onPress}>

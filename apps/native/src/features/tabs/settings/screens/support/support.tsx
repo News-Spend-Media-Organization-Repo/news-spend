@@ -40,7 +40,7 @@ const Support = () => {
   const navigation = useNavigation();
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScrollView showsVerticalScrollIndicator={false}>
         <View className="items-center px-4 py-4">
           <Text className="font-semibold text-lg">

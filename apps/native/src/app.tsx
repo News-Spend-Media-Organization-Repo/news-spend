@@ -1,5 +1,6 @@
 import "./global.css";
 import "react-native-url-polyfill/auto";
+import { DarkTheme, DefaultTheme, type Theme } from "@react-navigation/native";
 import { useMMKVDevTools } from "@rozenite/mmkv-plugin";
 import { useReactNavigationDevTools } from "@rozenite/react-navigation-plugin";
 import { useTanStackQueryDevTools } from "@rozenite/tanstack-query-plugin";
@@ -9,13 +10,12 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { AppMetrics, Observe, ObserveRoot } from "expo-observe";
 import { ObserveNavigationProvider } from "expo-observe/integrations/react-navigation";
 import * as SplashScreen from "expo-splash-screen";
-import { type ReactNode, useCallback, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { Platform, StatusBar as RNStatusBar, View } from "react-native";
 import { initialWindowMetrics } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import { useSnapshot } from "valtio";
 import { UpgradeRequired } from "#/components/UpgradeRequired";
-import { navigationTheme } from "#/navigation/theme";
 import AppOpenAd from "./components/Ads/AppOpenAd";
 import GiveawayReward from "./components/dialogs/GiveawayReward";
 import useCachedResources from "./hooks/useCachedResources";
@@ -31,6 +31,7 @@ import {
   useNavigationPersistence,
 } from "./navigation/navigationUtils";
 import { Provider } from "./provider";
+import { appearanceState } from "./state/appearance";
 import { authState, hydrateAuth } from "./state/auth";
 import { runAfterStartup } from "./utils/afterStartup";
 import {
@@ -40,8 +41,6 @@ import {
 } from "./utils/clientPersister";
 import { SCREENSHOT_MODE } from "./utils/screenshotMode";
 import { storage } from "./utils/storage";
-
-Uniwind.setTheme("light");
 
 // HeroUINativeProvider feeds uniwind its insets via SafeAreaListener, which only
 // fires after the native view measures. Until then `rt.insets` is all zeroes and
@@ -111,6 +110,22 @@ function RestoredContent({
 }
 
 export function App() {
+  const { darkMode } = useSnapshot(appearanceState);
+  const navigationTheme = useMemo<Theme>(() => {
+    const baseTheme = darkMode ? DarkTheme : DefaultTheme;
+    return {
+      ...baseTheme,
+      colors: {
+        ...baseTheme.colors,
+        primary: darkMode ? "#FBBF24" : "#B45309",
+        background: darkMode ? "#111827" : "#FFFFFF",
+        card: darkMode ? "#1F2937" : "#FFFBEB",
+        border: darkMode ? "#374151" : "#E5E7EB",
+        text: darkMode ? "#F9FAFB" : "#111827",
+        notification: darkMode ? "#FBBF24" : "#B45309",
+      },
+    };
+  }, [darkMode]);
   useTanStackQueryDevTools(queryClient);
   useReactNavigationDevTools({ ref: navigationRef });
   useMMKVDevTools({

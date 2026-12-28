@@ -83,8 +83,8 @@ function CategoryChips({
               accessibilityState={{ selected: active }}
               className={
                 active
-                  ? "rounded-full bg-p-500 px-4 py-1.5"
-                  : "rounded-full border border-gray-300 bg-white px-4 py-1.5"
+                  ? "rounded-full bg-accent px-4 py-1.5"
+                  : "rounded-full border border-separator bg-surface px-4 py-1.5"
               }
               key={id ?? "all"}
               onPress={() => onSelect(id)}
@@ -92,8 +92,8 @@ function CategoryChips({
               <Text
                 className={
                   active
-                    ? "font-semibold text-sm text-white"
-                    : "font-semibold text-gray-600 text-sm"
+                    ? "font-semibold text-accent-foreground text-sm"
+                    : "font-semibold text-muted text-sm"
                 }
               >
                 {title}
@@ -179,14 +179,17 @@ function BrowseCategories({
         {categories.map((category) => (
           <Pressable
             accessibilityRole="button"
-            className="h-[52px] w-[48%] flex-row items-center justify-between rounded-lg bg-p-500 px-4"
+            className="h-[52px] w-[48%] flex-row items-center justify-between rounded-lg bg-accent px-4"
             key={category.id}
             onPress={() => onSelect(category)}
           >
-            <Text className="flex-1 font-bold text-white" numberOfLines={1}>
+            <Text
+              className="flex-1 font-bold text-accent-foreground"
+              numberOfLines={1}
+            >
               {category.title}
             </Text>
-            <Icon color="#fff" name={CaretRightIcon} size={16} />
+            <Icon className="text-foreground" name={CaretRightIcon} size={16} />
           </Pressable>
         ))}
       </View>
@@ -325,7 +328,7 @@ export default function SearchScreen() {
   );
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-background">
       {showResults ? (
         <View className="flex-1">
           <CategoryChips
@@ -343,10 +346,12 @@ export default function SearchScreen() {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                className="rounded-full bg-p-500 px-5 py-2"
+                className="rounded-full bg-accent px-5 py-2"
                 onPress={() => refetch()}
               >
-                <Text className="font-semibold text-white">Retry</Text>
+                <Text className="font-semibold text-accent-foreground">
+                  Retry
+                </Text>
               </Pressable>
             </View>
           ) : (

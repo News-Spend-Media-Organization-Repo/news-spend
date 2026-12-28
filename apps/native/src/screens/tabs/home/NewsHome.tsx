@@ -172,7 +172,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         contentContainerStyle={{ paddingHorizontal: BAR_PADDING }}
         inactiveColor={QUIET_TAB}
         indicatorStyle={{
-          backgroundColor: "#fff",
+          backgroundColor: "#D97706",
         }}
         pressColor="transparent"
         renderIndicator={(indicatorProps) => {
@@ -184,6 +184,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         scrollEnabled
         style={{
           backgroundColor: "#00223d",
+          height: 35,
         }}
         tabStyle={{
           width: "auto",
@@ -197,11 +198,11 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
 
   return (
     <>
-      {isFocused && <StatusBar style="light" />}
+      {isFocused && <StatusBar style="dark" />}
       <TabView
         commonOptions={{
           labelStyle: {
-            color: "#fff",
+            color: "#111827",
             fontSize: 14,
             fontFamily: "Inter-SemiBold",
             textTransform: "capitalize",
@@ -216,7 +217,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         onIndexChange={onIndexChange}
         pagerStyle={{ zIndex: -3 }}
         renderLazyPlaceholder={() => (
-          <View className="flex-1 items-center justify-center bg-white">
+          <View className="flex-1 items-center justify-center bg-background">
             <ActivityIndicator />
           </View>
         )}

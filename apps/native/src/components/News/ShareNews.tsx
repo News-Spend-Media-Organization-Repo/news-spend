@@ -122,12 +122,12 @@ export const ShareNews = ({
   return (
     <>
       <Button
-        className="size-12.5 rounded-full bg-p-500"
+        className="size-12.5 rounded-full bg-accent"
         onPress={() => setVisible(true)}
         style={{ elevation: 2, shadowColor: "rgba(0, 0, 0, 0.25)" }}
       >
         <Icon
-          color="white"
+          color="#111827"
           name={ShareNetworkIcon}
           size={28}
           weight="duotone"
@@ -161,11 +161,11 @@ export const ShareNews = ({
                 renderItem={({ item: { Icon: ItemIcon, ...item } }) => (
                   <View className="items-center gap-2" key={item.text}>
                     <Button
-                      className="size-12 bg-p-500 py-2"
+                      className="size-12 bg-accent py-2"
                       onPress={item.onPress}
                     >
                       <Icon
-                        color="white"
+                        color="#111827"
                         name={ItemIcon}
                         size={30}
                         weight="regular"

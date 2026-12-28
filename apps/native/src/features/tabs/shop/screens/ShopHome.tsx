@@ -64,7 +64,7 @@ function ShopHome() {
   useMarkInteractive(!allStoresPending);
 
   return (
-    <Screen className="bg-white" preset="fixed" statusBarStyle="light">
+    <Screen className="bg-background" preset="fixed" statusBarStyle="dark">
       <Tabs
         className="mx-2 flex-1 pt-4"
         onValueChange={setActiveTab}
@@ -72,7 +72,7 @@ function ShopHome() {
         variant="primary"
       >
         <Tabs.List className="w-full justify-between rounded-lg">
-          <Tabs.Indicator className="rounded-lg bg-p-400" />
+          <Tabs.Indicator className="rounded-lg bg-accent" />
           <Tabs.Trigger className="flex-1" value="allStores">
             {({ isSelected }) => (
               <Tabs.Label

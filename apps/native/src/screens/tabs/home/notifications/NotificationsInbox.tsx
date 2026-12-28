@@ -41,7 +41,7 @@ function Filters({
   onChange: (filter: InboxFilter) => void;
 }) {
   return (
-    <View className="flex-row gap-2 bg-white px-4 py-3">
+    <View className="flex-row gap-2 bg-background px-4 py-3">
       {FILTERS.map(({ label, value }) => {
         const selected = filter === value;
 
@@ -51,7 +51,9 @@ function Filters({
             accessibilityState={{ selected }}
             className={cn(
               "rounded-full border px-3 py-1.5",
-              selected ? "border-p-500 bg-p-500" : "border-gray-300 bg-white"
+              selected
+                ? "border-accent bg-accent"
+                : "border-separator bg-surface"
             )}
             key={value}
             onPress={() => onChange(value)}
@@ -59,7 +61,7 @@ function Filters({
             <Text
               className={cn(
                 "font-medium text-sm",
-                selected ? "text-white" : "text-gray-600"
+                selected ? "text-accent-foreground" : "text-muted"
               )}
             >
               {label}
@@ -168,7 +170,7 @@ export default function NotificationsInbox() {
     ({ item }: LegendListRenderItemProps<Row>) => {
       if (item.kind === "heading") {
         return (
-          <Text className="bg-white px-4 pt-4 pb-2 font-bold text-gray-500 text-xs uppercase">
+          <Text className="bg-background px-4 pt-4 pb-2 font-bold text-muted text-xs uppercase">
             {item.label}
           </Text>
         );
@@ -213,7 +215,7 @@ export default function NotificationsInbox() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-background">
       {userId ? (
         <>
           <Filters filter={filter} onChange={setFilter} />
@@ -243,7 +245,7 @@ export default function NotificationsInbox() {
         </>
       ) : (
         <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center text-base text-gray-600">
+          <Text className="text-center text-base text-muted">
             Sign in to see your notifications
           </Text>
         </View>

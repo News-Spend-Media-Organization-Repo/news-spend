@@ -44,7 +44,7 @@ const RootStackNavigator = createNativeStackNavigator({
     // header in the app is navy, so default to light icons. A screen that
     // needs a different style publishes it here via the shared `Screen`
     // component. Android keeps expo-status-bar.
-    ...(Platform.OS === "ios" ? { statusBarStyle: "light" as const } : {}),
+    ...(Platform.OS === "ios" ? { statusBarStyle: "dark" as const } : {}),
   },
   groups: {
     // First group, so it wins the initial route when its condition holds.

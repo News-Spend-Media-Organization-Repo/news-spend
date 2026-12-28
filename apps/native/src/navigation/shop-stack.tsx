@@ -24,7 +24,7 @@ export default createNativeStackNavigator({
         title: FOR_YOU_ENABLED ? "Shop" : "News Spend Media",
         animation: "slide_from_right",
         // Navy header, so the bar stays light (see home-stack).
-        statusBarStyle: "light",
+        statusBarStyle: "dark",
       },
     },
   },

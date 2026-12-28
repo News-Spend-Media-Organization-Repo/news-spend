@@ -61,7 +61,7 @@ const Advertise = () => {
   };
 
   return (
-    <Screen safeAreaEdges={["bottom"]} statusBarStyle="light">
+    <Screen safeAreaEdges={["bottom"]} statusBarStyle="dark">
       <KeyboardAwareScrollView
         bottomOffset={100}
         contentContainerClassName="gap-6 px-5 pt-5 pb-12"

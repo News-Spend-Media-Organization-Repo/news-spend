@@ -64,10 +64,13 @@ jest.mock("heroui-native", () => {
       Item: pass,
       ItemPrefix: pass,
       ItemContent: pass,
+      ItemDescription: ({ children }: { children: React.ReactNode }) => (
+        <Text>{children}</Text>
+      ),
       ItemTitle: ({ children }: { children: React.ReactNode }) => (
         <Text>{children}</Text>
       ),
-      ItemSuffix: () => null,
+      ItemSuffix: pass,
     }
   );
   return {
@@ -122,6 +125,7 @@ jest.mock("#/lib/icons", () => {
     HardDrivesIcon: icon,
     IdentificationBadgeIcon: icon,
     LockKeyIcon: icon,
+    MonitorIcon: icon,
     PhoneCallIcon: icon,
     ShareIcon: icon,
     StarIcon: icon,
@@ -147,6 +151,10 @@ jest.mock("#/state/auth", () => ({
     },
   },
   logout: jest.fn(),
+}));
+jest.mock("#/state/appearance", () => ({
+  appearanceState: { darkMode: false },
+  setDarkMode: jest.fn(),
 }));
 jest.mock("valtio", () => ({
   useSnapshot: (state: unknown) => state,
@@ -196,5 +204,18 @@ describe("SettingsHome", () => {
         }),
       })
     );
+  });
+
+  it("lets readers turn on dark mode", async () => {
+    await render(<SettingsHome />);
+
+    const darkModeSwitch = screen.getByRole("switch", { name: "Dark mode" });
+    expect(darkModeSwitch.props.accessibilityState.checked).toBe(false);
+
+    await fireEvent.press(darkModeSwitch);
+
+    expect(
+      jest.requireMock("#/state/appearance").setDarkMode
+    ).toHaveBeenCalledWith(true);
   });
 });

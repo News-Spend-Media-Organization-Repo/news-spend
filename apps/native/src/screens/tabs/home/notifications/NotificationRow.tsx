@@ -39,7 +39,7 @@ function typeStyle(type: InboxItem["type"]): TypeStyle {
     case "news":
       return {
         icon: NewspaperIcon,
-        color: "#00223D",
+        color: "#111827",
         background: "bg-p-500/10",
       };
     case "comment":

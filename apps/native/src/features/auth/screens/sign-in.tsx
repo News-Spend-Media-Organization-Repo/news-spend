@@ -174,7 +174,7 @@ export default function SignIn() {
                 className="self-end"
                 onPress={() => navigation.navigate("ForgotPassword")}
               >
-                <LinkButton.Label className="text-accent text-sm">
+                <LinkButton.Label className="text-s-500 text-sm">
                   Forgot password?
                 </LinkButton.Label>
               </LinkButton>
@@ -229,13 +229,13 @@ export default function SignIn() {
           By signing in, you agree to our{" "}
         </Text>
         <LinkButton onPress={() => navigation.navigate("TermsOfUse")}>
-          <LinkButton.Label className="text-accent text-xs underline">
+          <LinkButton.Label className="text-s-500 text-xs underline">
             Terms of Use
           </LinkButton.Label>
         </LinkButton>
         <Text className="text-center text-gray-500 text-xs"> and </Text>
         <LinkButton onPress={() => navigation.navigate("PrivacyPolicy")}>
-          <LinkButton.Label className="text-accent text-xs underline">
+          <LinkButton.Label className="text-s-500 text-xs underline">
             Privacy Policy
           </LinkButton.Label>
         </LinkButton>

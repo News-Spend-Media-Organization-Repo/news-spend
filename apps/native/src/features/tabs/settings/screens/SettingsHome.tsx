@@ -8,6 +8,7 @@ import { ListGroup } from "heroui-native/list-group";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Separator } from "heroui-native/separator";
 import { Spinner } from "heroui-native/spinner";
+import { Switch } from "heroui-native/switch";
 import { cn } from "heroui-native/utils";
 import { Fragment, useCallback, useState } from "react";
 import { Platform, ScrollView, View } from "react-native";
@@ -27,6 +28,7 @@ import {
   HardDrivesIcon,
   IdentificationBadgeIcon,
   LockKeyIcon,
+  MonitorIcon,
   PhoneCallIcon,
   ShareIcon,
   StarIcon,
@@ -37,6 +39,7 @@ import {
 } from "#/lib/icons";
 import { orpc } from "#/lib/orpc";
 import { openMyTicketsAction } from "#/navigation/openMyTickets";
+import { appearanceState, setDarkMode } from "#/state/appearance";
 import { authState, logout } from "#/state/auth";
 import { useEventsEnabled } from "#/state/feature-flags";
 import { useTabBarHeight } from "#/state/route-state";
@@ -152,6 +155,7 @@ function SettingsHome() {
   const insets = useSafeAreaInsets();
   const tabBarHeight = useTabBarHeight();
   const { user } = useSnapshot(authState);
+  const { darkMode } = useSnapshot(appearanceState);
   const isGuest = user?.isAnonymous === true;
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [rateSheetOpen, setRateSheetOpen] = useState(false);
@@ -197,7 +201,7 @@ function SettingsHome() {
   const buildNumber = Application.nativeBuildVersion ?? "1";
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle={darkMode ? "light" : "dark"}>
       <ScrollView
         contentContainerStyle={{
           // Clear the floating Sign In / Log Out CTA, which sits above the
@@ -250,6 +254,7 @@ type ListHeaderProps = {
 function ListHeader({ onPress }: ListHeaderProps) {
   const navigation = useNavigation();
   const { user } = useSnapshot(authState);
+  const { darkMode } = useSnapshot(appearanceState);
   const isGuest = user?.isAnonymous === true;
   const dangerColor = useThemeColor("danger");
   const eventsEnabled = useEventsEnabled();
@@ -331,6 +336,27 @@ function ListHeader({ onPress }: ListHeaderProps) {
       </Card>
 
       <ListGroup>
+        <ListGroup.Item>
+          <ListGroup.ItemPrefix>
+            <Icon name={MonitorIcon} size={22} />
+          </ListGroup.ItemPrefix>
+          <ListGroup.ItemContent>
+            <ListGroup.ItemTitle>Dark mode</ListGroup.ItemTitle>
+            <ListGroup.ItemDescription>
+              Use a darker look throughout NewsSpend
+            </ListGroup.ItemDescription>
+          </ListGroup.ItemContent>
+          <ListGroup.ItemSuffix>
+            <Switch
+              accessibilityLabel="Dark mode"
+              isSelected={darkMode}
+              onSelectedChange={setDarkMode}
+            >
+              <Switch.Thumb />
+            </Switch>
+          </ListGroup.ItemSuffix>
+        </ListGroup.Item>
+        <Separator className="mx-4" />
         {items.map((item, index) => (
           <Fragment key={item.title}>
             <PressableFeedback

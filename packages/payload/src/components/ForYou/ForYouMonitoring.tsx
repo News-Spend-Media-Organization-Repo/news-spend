@@ -168,6 +168,14 @@ export async function ForYouMonitoringView(
           </section>
 
           <section aria-label="For You editors" className="fy-links">
+            <Link
+              href={`${ADMIN_PATH}/collections/opportunities?where%5BreviewStatus%5D%5Bequals%5D=pending`}
+            >
+              AI review queue
+            </Link>
+            <Link href={`${ADMIN_PATH}/globals/opportunity-settings`}>
+              AI discovery settings
+            </Link>
             <Link href={`${ADMIN_PATH}/collections/opportunity-sources`}>
               Review sources and trust
             </Link>

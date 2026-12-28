@@ -258,12 +258,14 @@ describe("forYou API", () => {
       { context }
     );
     expect(payload.docs("saved-opportunities")).toHaveLength(1);
+    expect(payload.docs("opportunities")[0]?.popularity).toBe(1);
     await call(
       forYouRouter.save,
       { id: opportunityId, saved: false },
       { context }
     );
     expect(payload.docs("saved-opportunities")).toHaveLength(0);
+    expect(payload.docs("opportunities")[0]?.popularity).toBe(0);
   });
   it("does not let users remove somebody else's save", async () => {
     const { context, payload } = fixture();
@@ -310,6 +312,53 @@ describe("forYou API", () => {
     expect(Date.parse(payload.docs("saved-opportunities")[0]?.reminderAt)).toBe(
       Date.parse(opportunity.deadline) - 3 * 86_400_000
     );
+  });
+  it("sets a follow-up reminder when an opportunity has no deadline", async () => {
+    const { context, payload } = fixture();
+    const doc = payload.docs("opportunities")[0];
+    if (doc) {
+      doc.deadline = null;
+    }
+    await call(
+      forYouRouter.save,
+      { id: opportunityId, saved: true },
+      { context }
+    );
+    const before = Date.now();
+    await call(
+      forYouRouter.updateSaved,
+      { id: opportunityId, reminderInDays: 3 },
+      { context }
+    );
+    const reminderAt = Date.parse(
+      payload.docs("saved-opportunities")[0]?.reminderAt
+    );
+    expect(reminderAt).toBeGreaterThan(before + 2 * 86_400_000);
+    expect(reminderAt).toBeLessThan(before + 4 * 86_400_000);
+  });
+  it("rejects follow-up reminders for closed opportunities", async () => {
+    const { context, payload } = fixture();
+    const doc = payload.docs("opportunities")[0];
+    if (doc) {
+      doc.deadline = null;
+      doc.status = "expired";
+    }
+    await call(
+      forYouRouter.save,
+      { id: opportunityId, saved: true },
+      { context }
+    );
+    expect(
+      (
+        await expectError(
+          call(
+            forYouRouter.updateSaved,
+            { id: opportunityId, reminderInDays: 3 },
+            { context }
+          )
+        )
+      ).code
+    ).toBe("BAD_REQUEST");
   });
   it("queues content reports for review", async () => {
     const { context, payload } = fixture();

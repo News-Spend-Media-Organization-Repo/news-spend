@@ -143,7 +143,7 @@ function Profile() {
   };
 
   return (
-    <Screen safeAreaEdges={["bottom"]} statusBarStyle="light">
+    <Screen safeAreaEdges={["bottom"]} statusBarStyle="dark">
       <KeyboardAwareScrollView
         bottomOffset={40}
         contentContainerClassName="px-6 pt-5"

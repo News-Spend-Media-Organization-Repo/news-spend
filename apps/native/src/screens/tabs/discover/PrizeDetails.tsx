@@ -158,7 +158,12 @@ function PrizeDetails({
     <Screen className="gap-4 pb-safe">
       <View className="gap-4 px-4">
         <View className="items-center gap-2 py-2">
-          <Icon color="#00223d" name={PrizeIcon} size={44} weight="fill" />
+          <Icon
+            className="text-foreground"
+            name={PrizeIcon}
+            size={44}
+            weight="fill"
+          />
           <Text className="text-center font-semibold text-xl">
             {data.prizeName}
           </Text>

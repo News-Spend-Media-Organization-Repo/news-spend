@@ -159,7 +159,7 @@ const FAQs = () => {
   };
 
   return (
-    <Screen statusBarStyle="light">
+    <Screen statusBarStyle="dark">
       <ScrollView
         contentContainerClassName="gap-4 p-4"
         keyboardShouldPersistTaps="handled"
