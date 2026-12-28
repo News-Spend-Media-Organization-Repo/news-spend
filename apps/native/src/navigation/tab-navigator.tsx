@@ -9,9 +9,6 @@ import NewsStack from "./home-stack";
 
 import { TAB_PATHS } from "./tab-paths";
 
-// Dark navy backing the native bar (matches splash + p-500).
-const TAB_BAR_BACKGROUND = "#FFFFFF";
-
 export default createBottomTabNavigator({
   // No `tabBar` prop: with `implementation: "native"` that is what hides the
   // native UITabBarController / BottomNavigationView and renders a JS bar
@@ -117,17 +114,6 @@ export default createBottomTabNavigator({
   },
   screenOptions: {
     headerShown: false,
-    tabBarStyle: {
-      backgroundColor: TAB_BAR_BACKGROUND,
-    },
-    // iOS 26+ renders a light adaptive glass bar, so the active tab needs
-    // the darker amber there. Android uses a solid white bar.
-    tabBarActiveTintColor: Platform.select({
-      ios: "#B45309",
-      android: "#B45309",
-      default: "#B45309",
-    }),
-    tabBarInactiveTintColor: "#6B7280",
     // Android Material 3 pill behind the active icon.
     tabBarActiveIndicatorColor: "rgba(245,158,11,0.25)",
     tabBarRippleColor: "rgba(245,158,11,0.3)",

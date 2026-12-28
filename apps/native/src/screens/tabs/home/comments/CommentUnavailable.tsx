@@ -13,11 +13,11 @@ type BackArrowProps = { onBack: () => void };
 export const BackArrow = ({ onBack }: BackArrowProps) => (
   <Button
     accessibilityLabel="Go back"
-    className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-white/80"
+    className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-surface/80"
     onPress={onBack}
     variant="ghost"
   >
-    <ArrowLeftIcon color="#111827" size={20} />
+    <ArrowLeftIcon className="text-foreground" size={20} />
   </Button>
 );
 

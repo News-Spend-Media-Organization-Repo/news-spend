@@ -202,7 +202,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         onIndexChange={onIndexChange}
         pagerStyle={{ zIndex: -3 }}
         renderLazyPlaceholder={() => (
-          <View className="flex-1 items-center justify-center bg-white">
+          <View className="flex-1 items-center justify-center bg-background">
             <ActivityIndicator />
           </View>
         )}

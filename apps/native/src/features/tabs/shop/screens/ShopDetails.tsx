@@ -122,7 +122,7 @@ const ShopDetails = () => {
 
   const headerLeft = (
     <Button isIconOnly onPress={() => navigation.goBack()} variant="ghost">
-      <Icon color="#111827" name={ArrowLeftIcon} size={24} />
+      <Icon className="text-foreground" name={ArrowLeftIcon} size={24} />
     </Button>
   );
 

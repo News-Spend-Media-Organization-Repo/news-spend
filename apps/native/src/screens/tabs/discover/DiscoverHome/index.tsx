@@ -24,7 +24,7 @@ function DiscoverHeader() {
   }, [onOpen]);
 
   return (
-    <View className="flex-row gap-3 bg-white px-2 py-3">
+    <View className="flex-row gap-3 bg-background px-2 py-3">
       <PartnerAdDialog
         asChild
         onCountdownComplete={onCountdownComplete}

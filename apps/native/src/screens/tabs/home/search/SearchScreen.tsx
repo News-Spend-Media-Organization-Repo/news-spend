@@ -72,7 +72,7 @@ function SearchHeader({
             autoCapitalize="none"
             autoCorrect={false}
             autoFocus
-            className="h-[42px] rounded-full border-0 bg-white text-[16px] text-gray-900"
+            className="h-[42px] rounded-full border-0 bg-surface text-[16px] text-foreground"
             onSubmitEditing={onSubmit}
             placeholder="Search news"
           />
@@ -130,7 +130,7 @@ function CategoryChips({
               className={
                 active
                   ? "rounded-full bg-accent px-4 py-1.5"
-                  : "rounded-full border border-gray-300 bg-white px-4 py-1.5"
+                  : "rounded-full border border-separator bg-surface px-4 py-1.5"
               }
               key={id ?? "all"}
               onPress={() => onSelect(id)}
@@ -139,7 +139,7 @@ function CategoryChips({
                 className={
                   active
                     ? "font-semibold text-accent-foreground text-sm"
-                    : "font-semibold text-gray-600 text-sm"
+                    : "font-semibold text-muted text-sm"
                 }
               >
                 {title}
@@ -235,7 +235,7 @@ function BrowseCategories({
             >
               {category.title}
             </Text>
-            <Icon color="#111827" name={CaretRightIcon} size={16} />
+            <Icon className="text-foreground" name={CaretRightIcon} size={16} />
           </Pressable>
         ))}
       </View>
@@ -368,7 +368,7 @@ export default function SearchScreen() {
   );
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-background">
       <SearchHeader
         onCancel={goBack}
         onChangeQuery={setQuery}

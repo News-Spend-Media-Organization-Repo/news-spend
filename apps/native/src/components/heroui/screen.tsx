@@ -397,7 +397,9 @@ export function Screen(props: ScreenProps) {
    */
   const isFocused = useIsFocused();
 
-  const barStyle = statusBarStyle ?? (theme === "dark" ? "light" : "dark");
+  const barStyle = theme === "dark" ? "light" : (statusBarStyle ?? "dark");
+  const navigationStyle =
+    theme === "dark" ? "light" : (navigationBarButtonStyle ?? barStyle);
   usePublishIosStatusBarStyle(
     statusBarStyle === undefined ? undefined : barStyle,
     theme,
@@ -417,7 +419,7 @@ export function Screen(props: ScreenProps) {
 
   return (
     <View
-      className={cn("h-full w-full flex-1 bg-white", screenClassName)}
+      className={cn("h-full w-full flex-1 bg-background", screenClassName)}
       style={[
         $containerInsets,
         // backgroundColor prop now correctly overrides the bg-background class
@@ -425,7 +427,7 @@ export function Screen(props: ScreenProps) {
       ]}
     >
       {isFocused && <StatusBar style={barStyle} />}
-      <NavigationBar style={navigationBarButtonStyle ?? barStyle} />
+      <NavigationBar style={navigationStyle} />
 
       {shouldUseKeyboardAvoidingView ? (
         <KeyboardAvoidingView

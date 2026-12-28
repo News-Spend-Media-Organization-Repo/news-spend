@@ -119,11 +119,11 @@ const SingleNews = () => {
         statusBarStyle="auto"
       >
         <Button
-          className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-white/80"
+          className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-surface/80"
           onPress={goBack}
           variant="ghost"
         >
-          <ArrowLeftIcon color="#111827" size={20} />
+          <ArrowLeftIcon className="text-foreground" size={20} />
         </Button>
         <Text className="text-center">Failed to load news article</Text>
       </Screen>
@@ -137,15 +137,15 @@ const SingleNews = () => {
   return (
     <Screen navigationBarButtonStyle="dark" statusBarStyle="auto">
       <Button
-        className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-white/80"
+        className="absolute top-safe-offset-2 left-2.5 z-20 size-8 rounded-full bg-surface/80"
         onPress={goBack}
         variant="ghost"
       >
-        <ArrowLeftIcon color="#111827" size={20} />
+        <ArrowLeftIcon className="text-foreground" size={20} />
       </Button>
       <SkeletonGroup className="flex-1" isLoading={!data}>
         <ScrollView
-          className="bg-white"
+          className="bg-background"
           contentContainerClassName="pb-4"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="always"

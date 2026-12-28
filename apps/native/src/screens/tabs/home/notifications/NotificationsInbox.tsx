@@ -45,7 +45,7 @@ function InboxHeader({ onMarkAllRead }: { onMarkAllRead: () => void }) {
         hitSlop={8}
         onPress={goBack}
       >
-        <Icon color="#111827" name={CaretLeftIcon} size={24} />
+        <Icon className="text-foreground" name={CaretLeftIcon} size={24} />
       </Pressable>
 
       <Text className="flex-1 font-bold text-p-500 text-xl">Notifications</Text>
@@ -70,7 +70,7 @@ function Filters({
   onChange: (filter: InboxFilter) => void;
 }) {
   return (
-    <View className="flex-row gap-2 bg-white px-4 py-3">
+    <View className="flex-row gap-2 bg-background px-4 py-3">
       {FILTERS.map(({ label, value }) => {
         const selected = filter === value;
 
@@ -80,7 +80,9 @@ function Filters({
             accessibilityState={{ selected }}
             className={cn(
               "rounded-full border px-3 py-1.5",
-              selected ? "border-accent bg-accent" : "border-gray-300 bg-white"
+              selected
+                ? "border-accent bg-accent"
+                : "border-separator bg-surface"
             )}
             key={value}
             onPress={() => onChange(value)}
@@ -88,7 +90,7 @@ function Filters({
             <Text
               className={cn(
                 "font-medium text-sm",
-                selected ? "text-accent-foreground" : "text-gray-600"
+                selected ? "text-accent-foreground" : "text-muted"
               )}
             >
               {label}
@@ -196,7 +198,7 @@ export default function NotificationsInbox() {
     ({ item }: LegendListRenderItemProps<Row>) => {
       if (item.kind === "heading") {
         return (
-          <Text className="bg-white px-4 pt-4 pb-2 font-bold text-gray-500 text-xs uppercase">
+          <Text className="bg-background px-4 pt-4 pb-2 font-bold text-muted text-xs uppercase">
             {item.label}
           </Text>
         );
@@ -241,7 +243,7 @@ export default function NotificationsInbox() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-background">
       <InboxHeader onMarkAllRead={markSeen} />
 
       {userId ? (
@@ -270,7 +272,7 @@ export default function NotificationsInbox() {
         </>
       ) : (
         <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center text-base text-gray-600">
+          <Text className="text-center text-base text-muted">
             Sign in to see your notifications
           </Text>
         </View>

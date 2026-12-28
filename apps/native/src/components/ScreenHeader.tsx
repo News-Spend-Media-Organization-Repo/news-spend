@@ -31,7 +31,7 @@ const ScreenHeader = ({ title, left, right, className }: ScreenHeaderProps) => {
         onPress={goBack}
       >
         {left === undefined ? (
-          <Icon color="#111827" name={ArrowLeftIcon} size={24} />
+          <Icon className="text-foreground" name={ArrowLeftIcon} size={24} />
         ) : (
           left
         )}

@@ -91,9 +91,9 @@ function deadlineText(deadline: string): string {
 // For You has its own amber and navy look, taken from the approved prototype.
 const CHIP_ON = "rounded-full border border-[#F59E0B] bg-[#F59E0B] px-4 py-2";
 const CHIP_ON_TEXT = "font-semibold text-[#111827] text-sm";
-const DARK_PANEL = "gap-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-4";
-const DARK_CHIP = "rounded-full border border-[#E5E7EB] bg-white px-4 py-2";
-const DARK_CHIP_TEXT = "font-semibold text-[#111827] text-sm";
+const DARK_PANEL = "gap-3 rounded-2xl border border-border bg-surface p-4";
+const DARK_CHIP = "rounded-full border border-border bg-background px-4 py-2";
+const DARK_CHIP_TEXT = "font-semibold text-foreground text-sm";
 
 const HOW_IT_WORKS = [
   [
@@ -115,9 +115,7 @@ const HOW_IT_WORKS = [
 function HowItWorks() {
   return (
     <View className={DARK_PANEL}>
-      <Text className="font-bold text-[#B45309] text-lg">
-        How For You works
-      </Text>
+      <Text className="font-bold text-s-500 text-lg">How For You works</Text>
       {HOW_IT_WORKS.map(([title, body], index) => (
         <View className="flex-row gap-3" key={title}>
           <View className="size-7 items-center justify-center rounded-full bg-[#F59E0B]">
@@ -126,8 +124,8 @@ function HowItWorks() {
             </Text>
           </View>
           <View className="flex-1">
-            <Text className="font-semibold text-[#111827]">{title}</Text>
-            <Text className="text-[#4B5563] text-sm">{body}</Text>
+            <Text className="font-semibold text-foreground">{title}</Text>
+            <Text className="text-muted text-sm">{body}</Text>
           </View>
         </View>
       ))}
@@ -209,7 +207,7 @@ function MenuRow({
     >
       {icon ? (
         <Icon
-          className={destructive ? "text-danger" : "text-[#D97706]"}
+          className={destructive ? "text-danger" : "text-s-500"}
           name={icon}
           size={22}
           weight="bold"
@@ -239,7 +237,7 @@ function Shortcut({
       className="w-32 gap-2 rounded-xl border border-separator bg-surface p-3 active:opacity-70"
       onPress={onPress}
     >
-      <Icon className="text-[#D97706]" name={icon} size={22} weight="bold" />
+      <Icon className="text-s-500" name={icon} size={22} weight="bold" />
       <Text className="font-semibold text-sm leading-tight" numberOfLines={2}>
         {label}
       </Text>
@@ -639,7 +637,7 @@ function ForYouExperience({
         </Text>
         <Text numberOfLines={3}>{item.summary}</Text>
         {item.deadline ? (
-          <Text className="self-start rounded-full bg-[#FEF3C7] px-3 py-1 font-semibold text-[#92400E] text-sm">
+          <Text className="self-start rounded-full bg-s-75 px-3 py-1 font-semibold text-foreground text-sm">
             {deadlineText(item.deadline)}
           </Text>
         ) : null}
@@ -647,7 +645,7 @@ function ForYouExperience({
           accessibilityRole="button"
           onPress={() => setNotice(item.reason)}
         >
-          <Text className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 font-semibold text-[#78350F] text-sm">
+          <Text className="rounded-xl border border-s-200 bg-s-75 p-3 font-semibold text-foreground text-sm">
             ✨ Why you're seeing this · {item.reason}
           </Text>
         </Pressable>
@@ -662,10 +660,10 @@ function ForYouExperience({
             disabled={busy}
             onPress={() => openItem(item)}
           >
-            <Text className="font-semibold text-[#111827]">
+            <Text className="font-semibold text-foreground">
               {item.kind === "news" ? "Read more" : "View opportunity"}
             </Text>
-            <Icon className="text-[#111827]" name={CaretRightIcon} size={16} />
+            <Icon className="text-foreground" name={CaretRightIcon} size={16} />
           </Pressable>
           <View className="flex-row items-center">
             {item.kind === "opportunity" ? (
@@ -685,7 +683,7 @@ function ForYouExperience({
                 onPress={() => alertMe(item)}
                 testID={`alert-opportunity-${item.id}`}
               >
-                <Icon className="text-[#D97706]" name={BellIcon} size={20} />
+                <Icon className="text-s-500" name={BellIcon} size={20} />
                 <Text className="font-semibold text-sm">Alert me</Text>
               </Pressable>
             ) : null}
@@ -705,7 +703,7 @@ function ForYouExperience({
               onPress={() => toggleSave(item)}
             >
               <Icon
-                className="text-[#D97706]"
+                className="text-s-500"
                 name={BookmarkSimpleIcon}
                 size={22}
                 weight={savedIds.has(item.id) ? "fill" : "bold"}
@@ -730,7 +728,7 @@ function ForYouExperience({
               }
             >
               <Icon
-                className="text-[#D97706]"
+                className="text-s-500"
                 name={ShareNetworkIcon}
                 size={22}
               />
@@ -752,7 +750,7 @@ function ForYouExperience({
   const content = detail.data;
   return (
     <Screen statusBarStyle="dark">
-      <View className="flex-row items-center justify-between gap-2 border-[#E5E7EB] border-b bg-white px-4 py-2 pt-safe-offset-1">
+      <View className="flex-row items-center justify-between gap-2 border-separator border-b bg-background px-4 py-2 pt-safe-offset-1">
         <Pressable
           accessibilityLabel={
             page === "feed" ? "Refresh For You" : "Back to For You"
@@ -770,7 +768,11 @@ function ForYouExperience({
         >
           <View className="flex-row items-center gap-2">
             {page === "feed" ? null : (
-              <Icon color="#111827" name={ArrowLeftIcon} size={24} />
+              <Icon
+                className="text-foreground"
+                name={ArrowLeftIcon}
+                size={24}
+              />
             )}
             <Image
               accessibilityLabel="NewsSpend"
@@ -779,8 +781,8 @@ function ForYouExperience({
               style={{ width: 44, height: 44 }}
             />
             <View>
-              <Text className="font-bold text-[#111827] text-lg">For You</Text>
-              <Text className="text-[#6B7280] text-xs">
+              <Text className="font-bold text-foreground text-lg">For You</Text>
+              <Text className="text-muted text-xs">
                 Multi-source opportunity feed
               </Text>
             </View>
@@ -795,7 +797,7 @@ function ForYouExperience({
             }
           }}
         >
-          <Text className="font-semibold text-[#B45309]">Preferences</Text>
+          <Text className="font-semibold text-s-500">Preferences</Text>
         </Pressable>
       </View>
       <ScrollView
@@ -838,14 +840,14 @@ function ForYouExperience({
         currentProfile ? (
           <View className="gap-4">
             <View className={DARK_PANEL}>
-              <Text className="font-bold text-2xl text-[#111827]">
+              <Text className="font-bold text-2xl text-foreground">
                 What are you interested in?
               </Text>
-              <Text className="text-[#4B5563]">
+              <Text className="text-muted">
                 Choose what matters to you and we'll personalize your For You
                 feed.
               </Text>
-              <Text className="text-[#4B5563]">
+              <Text className="text-muted">
                 Discover opportunities, news and useful information from trusted
                 sources.
               </Text>
@@ -942,10 +944,10 @@ function ForYouExperience({
               )
               .map((interest) => (
                 <View className={DARK_PANEL} key={interest.key}>
-                  <Text className="font-bold text-[#B45309] text-lg">
+                  <Text className="font-bold text-s-500 text-lg">
                     {interest.label}
                   </Text>
-                  <Text className="text-[#111827]">
+                  <Text className="text-foreground">
                     {interest.key === "immigration"
                       ? "Which destinations interest you?"
                       : interest.key === "jobs"
@@ -1103,7 +1105,7 @@ function ForYouExperience({
                     className={
                       active
                         ? "rounded-full border border-[#F59E0B] bg-[#F59E0B] px-4 py-1.5"
-                        : "rounded-full border border-gray-300 bg-white px-4 py-1.5"
+                        : "rounded-full border border-separator bg-surface px-4 py-1.5"
                     }
                     hitSlop={{ top: 6, bottom: 6 }}
                     key={interest.key}
@@ -1117,7 +1119,7 @@ function ForYouExperience({
                       className={
                         active
                           ? "font-semibold text-[#111827] text-sm"
-                          : "font-semibold text-gray-600 text-sm"
+                          : "font-semibold text-muted text-sm"
                       }
                     >
                       {interest.label}
@@ -1207,7 +1209,7 @@ function ForYouExperience({
               const rows = items.filter(section.filter);
               return rows.length ? (
                 <View className="gap-4" key={section.title}>
-                  <Text className="font-bold text-[#D97706] text-base uppercase">
+                  <Text className="font-bold text-s-500 text-base uppercase">
                     ✨ {section.title}
                   </Text>
                   {rows.map(card)}
@@ -1396,7 +1398,7 @@ function ForYouExperience({
                     <Text className="font-bold">{item.title}</Text>
                     <Text className="text-muted">{item.provider}</Text>
                     <Text numberOfLines={2}>{item.summary}</Text>
-                    <Text className="font-bold text-[#D97706]">
+                    <Text className="font-bold text-s-500">
                       View opportunity
                     </Text>
                   </Pressable>
@@ -1488,39 +1490,39 @@ function ForYouExperience({
               This helps NewsSpend understand what opportunities matter to you.
             </Text>
             <View className={DARK_PANEL}>
-              <Text className="font-bold text-[#4B5563] text-xs uppercase">
+              <Text className="font-bold text-muted text-xs uppercase">
                 Learned interactions
               </Text>
-              <Text className="font-bold text-2xl text-[#B45309]">
+              <Text className="font-bold text-2xl text-s-500">
                 {insights.data?.activityCount ?? 0} Signals
               </Text>
             </View>
             <View className={DARK_PANEL}>
-              <Text className="font-bold text-[#111827] text-lg">
+              <Text className="font-bold text-foreground text-lg">
                 Your Interests
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {profile.data?.interests.length ? (
                   profile.data.interests.map((key) => (
                     <Text
-                      className="rounded-lg border border-[#FDE68A] bg-[#FEF3C7] px-3 py-1 font-semibold text-[#B45309] text-sm"
+                      className="rounded-lg border border-s-200 bg-s-75 px-3 py-1 font-semibold text-s-500 text-sm"
                       key={key}
                     >
                       {label(key)}
                     </Text>
                   ))
                 ) : (
-                  <Text className="text-[#111827]">
+                  <Text className="text-foreground">
                     Choose interests to get started.
                   </Text>
                 )}
               </View>
             </View>
             <View className={DARK_PANEL}>
-              <Text className="font-bold text-[#111827] text-lg">
+              <Text className="font-bold text-foreground text-lg">
                 What NewsSpend is Learning
               </Text>
-              <Text className="text-[#4B5563] text-sm">
+              <Text className="text-muted text-sm">
                 As you read, save and share, your feed adapts. Your selected
                 interests stay under your control.
               </Text>
@@ -1530,10 +1532,10 @@ function ForYouExperience({
                 .slice(0, 8)
                 .map(([name, value]) => (
                   <View className="gap-1" key={name}>
-                    <Text className="font-semibold text-[#111827]">
+                    <Text className="font-semibold text-foreground">
                       {label(name)}
                     </Text>
-                    <View className="h-2 rounded-full bg-[#FDE68A]">
+                    <View className="h-2 rounded-full bg-s-100">
                       <View
                         className="h-2 rounded-full bg-[#F59E0B]"
                         // Learned scores are capped at 30.

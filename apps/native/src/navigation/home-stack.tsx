@@ -49,7 +49,7 @@ const Header = ({ navigation }: NativeStackHeaderProps) => {
           source={require("#/images/welcome-logo.png")}
           style={{ width: 48, height: 48 }}
         />
-        <Text className="text-gray-600 text-xs">
+        <Text className="text-muted text-xs">
           {format(new Date(), "EEEE, d MMMM")}
         </Text>
       </View>
@@ -72,7 +72,7 @@ const Header = ({ navigation }: NativeStackHeaderProps) => {
         >
           <Icon color="#111827" name={BellIcon} size={20} />
           {unreadCount > 0 ? (
-            <View className="absolute -top-1 -right-1 size-4 items-center justify-center rounded-full border-2 border-white bg-orange-600">
+            <View className="absolute -top-1 -right-1 size-4 items-center justify-center rounded-full border-2 border-background bg-orange-600">
               <Text className="font-bold text-[9px] text-white">
                 {unreadCount > 9 ? "9+" : unreadCount}
               </Text>
@@ -101,10 +101,6 @@ export default createNativeStackNavigator({
         headerShown: true,
         animation: "slide_from_right",
         header: Header,
-        // The header is always navy, so the bar is always light. Leaving it to
-        // `auto` made it follow whichever `Screen` last mounted — dark icons on
-        // a dark bar after a light screen.
-        statusBarStyle: "dark",
       },
     },
     Search: {

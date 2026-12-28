@@ -6,6 +6,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { BottomSheet } from "heroui-native/bottom-sheet";
+import { useThemeColor } from "heroui-native/hooks";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { cn } from "heroui-native/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -110,6 +111,7 @@ export default function InAppBrowser({
 }: StaticScreenProps<InAppBrowserParams>) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const themeColor = useThemeColor("foreground");
   const {
     url: initialUrl,
     title,
@@ -312,7 +314,7 @@ export default function InAppBrowser({
               onPress={onLeftPress}
             >
               <Icon
-                color="#111827"
+                color={themeColor}
                 name={canGoBack ? ArrowLeftIcon : XIcon}
                 size={24}
               />
@@ -326,7 +328,7 @@ export default function InAppBrowser({
                 {title ?? domain}
               </Text>
               {title && domain ? (
-                <Text className="text-gray-600 text-xs" numberOfLines={1}>
+                <Text className="text-muted text-xs" numberOfLines={1}>
                   {domain}
                 </Text>
               ) : null}
@@ -341,7 +343,7 @@ export default function InAppBrowser({
                   hitSlop={20}
                   onPress={onClosePress}
                 >
-                  <Icon color="#111827" name={XIcon} size={22} />
+                  <Icon color={themeColor} name={XIcon} size={22} />
                 </PressableFeedback>
               ) : null}
 
@@ -353,7 +355,7 @@ export default function InAppBrowser({
                 onPress={() => setMenuOpen(true)}
               >
                 <Icon
-                  color="#111827"
+                  color={themeColor}
                   name={DotsThreeOutlineVerticalIcon}
                   size={20}
                 />
@@ -362,7 +364,7 @@ export default function InAppBrowser({
           </View>
 
           <View className="h-0.5 w-full bg-transparent">
-            <Animated.View className="h-full bg-white" style={progressStyle} />
+            <Animated.View className="h-full bg-accent" style={progressStyle} />
           </View>
         </View>
       )}

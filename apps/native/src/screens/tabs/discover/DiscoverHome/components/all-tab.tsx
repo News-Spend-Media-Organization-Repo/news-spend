@@ -214,7 +214,7 @@ const handleStartSurvey = (surveyUrl?: string) => {
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <View className="bg-white px-3 py-2">
+    <View className="bg-background px-3 py-2">
       <Text className="font-bold text-lg">{title}</Text>
     </View>
   );
