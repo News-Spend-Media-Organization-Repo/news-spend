@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/react-native";
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
+import { Platform } from "react-native";
 import { currentBuildEnvironment } from "#/utils/buildEnvironment";
 
 export let navigationIntegration: ReturnType<
@@ -34,6 +35,12 @@ export const initSentry = () => {
 
   Sentry.init({
     dsn: "https://da31e9a0b06dd748c0616a19b2d3d48e@o4507648362938368.ingest.de.sentry.io/4507648370212944",
+    /**
+     * Web only ever runs as a developer preview, so its errors are not ones
+     * users hit (NEWS-SPEND-MEDIA-G5/G6). Turned off here rather than by
+     * returning early: the navigator still needs `navigationIntegration`.
+     */
+    enabled: Platform.OS !== "web",
     enableLogs: true,
     integrations: [navigationIntegration],
     environment: currentBuildEnvironment(),
