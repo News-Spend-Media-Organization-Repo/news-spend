@@ -10,7 +10,7 @@ import {
   useForYouEnabled,
 } from "#/utils/featureFlags";
 import DiscoverStack from "./discover-stack";
-import { FloatingTabBar } from "./floating-tab-bar";
+import { FloatingTabBar, TAB_ACTIVE_AMBER } from "./floating-tab-bar";
 import NewsStack from "./home-stack";
 import SettingsStack from "./settings-stack";
 import ShopStack from "./shop-stack";
@@ -162,7 +162,7 @@ export default createBottomTabNavigator({
     },
     // iOS 26+ renders a light adaptive glass bar: the active tab needs a
     // dark tint to read on it.
-    tabBarActiveTintColor: TAB_BAR_BACKGROUND,
+    tabBarActiveTintColor: TAB_ACTIVE_AMBER,
     tabBarInactiveTintColor: "#9CA3AF",
   },
   initialRouteName: "Home",

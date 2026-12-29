@@ -338,13 +338,13 @@ function ForYouExperience({
     enabled: !guest,
   });
   const feed = useQuery({
-    queryKey: [...key, "feed", category, search],
+    queryKey: [...key, "feed-v3", category, search],
     queryFn: () =>
       client.forYou.feed({
         category: category || undefined,
         query: search,
         offset: 0,
-        limit: 20,
+        limit: 6,
       }),
   });
   const saves = useQuery({
@@ -649,11 +649,7 @@ function ForYouExperience({
             ✨ Why you're seeing this · {item.reason}
           </Text>
         </Pressable>
-        {/* One primary path (open) as a quiet text action; save and share are
-        secondary, so they sit as icon buttons in the app's navy, the way the
-        news action bar does it. Three filled buttons per card made every card
-        shout and every action equal. */}
-        <View className="flex-row items-center justify-between border-separator border-t pt-2">
+        <View className="flex-row flex-wrap items-center justify-between gap-1 border-separator border-t pt-2">
           <Pressable
             accessibilityRole="button"
             className="min-h-11 flex-row items-center gap-1 rounded-xl bg-[#F59E0B] px-4 active:opacity-70"
@@ -665,7 +661,7 @@ function ForYouExperience({
             </Text>
             <Icon className="text-foreground" name={CaretRightIcon} size={16} />
           </Pressable>
-          <View className="flex-row items-center">
+          <View className="flex-row flex-wrap items-center justify-end gap-1">
             {item.kind === "opportunity" ? (
               <Pressable
                 accessibilityHint={
@@ -690,17 +686,18 @@ function ForYouExperience({
             <Pressable
               accessibilityLabel={
                 savedIds.has(item.id)
-                  ? `Unsave ${item.title}`
-                  : `Save ${item.title}`
+                  ? `Remove ${item.title} from favorites`
+                  : `Add ${item.title} to favorites`
               }
               accessibilityRole="button"
               accessibilityState={{
                 selected: savedIds.has(item.id),
                 disabled: busy,
               }}
-              className="size-11 items-center justify-center rounded-full active:bg-[#F59E0B]/10"
+              className="min-h-11 flex-row items-center gap-1 rounded-full px-2 active:bg-[#F59E0B]/10"
               disabled={busy}
               onPress={() => toggleSave(item)}
+              testID={`favorite-opportunity-${item.id}`}
             >
               <Icon
                 className="text-s-500"
@@ -708,12 +705,15 @@ function ForYouExperience({
                 size={22}
                 weight={savedIds.has(item.id) ? "fill" : "bold"}
               />
+              <Text className="font-semibold text-sm">
+                {savedIds.has(item.id) ? "Favorited" : "Favorite"}
+              </Text>
             </Pressable>
             <Pressable
               accessibilityLabel={`Share ${item.title}`}
               accessibilityRole="button"
               accessibilityState={{ disabled: busy }}
-              className="size-11 items-center justify-center rounded-full active:bg-[#F59E0B]/10"
+              className="min-h-11 flex-row items-center gap-1 rounded-full px-2 active:bg-[#F59E0B]/10"
               disabled={busy}
               onPress={() =>
                 run(async () => {
@@ -726,12 +726,10 @@ function ForYouExperience({
                   }
                 })
               }
+              testID={`share-opportunity-${item.id}`}
             >
-              <Icon
-                className="text-s-500"
-                name={ShareNetworkIcon}
-                size={22}
-              />
+              <Icon className="text-s-500" name={ShareNetworkIcon} size={22} />
+              <Text className="font-semibold text-sm">Share</Text>
             </Pressable>
           </View>
         </View>
@@ -1227,7 +1225,7 @@ function ForYouExperience({
                     .fetchQuery({
                       queryKey: [
                         ...key,
-                        "feed-page",
+                        "feed-page-v3",
                         category,
                         search,
                         requestedOffset,
@@ -1237,7 +1235,7 @@ function ForYouExperience({
                           category: category || undefined,
                           query: search,
                           offset: requestedOffset,
-                          limit: 20,
+                          limit: 6,
                         }),
                     })
                     .then((result) => {

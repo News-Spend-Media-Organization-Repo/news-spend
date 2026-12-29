@@ -99,7 +99,7 @@ jest.mock("@tanstack/react-query", () => ({
           ? mockProfile()
           : name === "saves"
             ? []
-            : name === "feed"
+            : name.startsWith("feed")
               ? {
                   items: mockFeedItems,
                   nextOffset: null,
@@ -201,6 +201,31 @@ it("offers guests account creation without full personalization", async () => {
 it("keeps a useful empty state instead of a blank feed", async () => {
   await render(<ForYouScreen />);
   expect(screen.getByText("We're finding more for you")).toBeTruthy();
+});
+it("shows the requested actions on each opportunity card", async () => {
+  mockFeedItems = [
+    {
+      id: "opportunity-1",
+      title: "Technology Fellowship",
+      summary: "A practical training opportunity.",
+      category: "jobs",
+      kind: "opportunity",
+      provider: "Provider",
+      reason: "Matches your interests.",
+      trust: "official",
+    },
+  ];
+
+  await render(<ForYouScreen />);
+
+  expect(screen.getByText("View opportunity")).toBeTruthy();
+  expect(screen.getByText("Alert me")).toBeTruthy();
+  expect(screen.getByText("Favorite")).toBeTruthy();
+  expect(screen.getByText("Share")).toBeTruthy();
+  expect(
+    screen.getByTestId("alert-opportunity-opportunity-1").props
+      .accessibilityState.disabled
+  ).toBe(false);
 });
 it("schedules a follow-up alert when no deadline is listed", async () => {
   mockFeedItems = [
