@@ -27,7 +27,7 @@ jest.mock("#/state/home-tab-repeat-press", () => ({
 
 const FLAG = "EXPO_PUBLIC_FOR_YOU_ENABLED";
 
-function tabNames(flag: "1" | undefined) {
+function tabNames(flag: "0" | "1" | undefined) {
   const previous = process.env[FLAG];
   if (flag) {
     process.env[FLAG] = flag;
@@ -57,17 +57,17 @@ function tabNames(flag: "1" | undefined) {
 }
 
 describe("tab order", () => {
-  it("is Home, Discover, Shop, Me with the For You flag off", () => {
-    expect(tabNames(undefined)).toEqual(["Home", "Discover", "Shop", "Me"]);
-  });
-
-  it("is Home, Live, For You, Discover, More with the flag on", () => {
-    expect(tabNames("1")).toEqual([
+  it("defaults to Home, Live, For You, Discover, More", () => {
+    expect(tabNames(undefined)).toEqual([
       "Home",
       "Live",
       "ForYou",
       "Discover",
       "More",
     ]);
+  });
+
+  it("keeps Shop and Me as tabs only when explicitly disabled", () => {
+    expect(tabNames("0")).toEqual(["Home", "Discover", "Shop", "Me"]);
   });
 });

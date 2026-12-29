@@ -39,6 +39,7 @@ const ICONS: Record<string, ComponentType<IconProps>> = {
 };
 
 const NAVY = "#00233D";
+export const TAB_ACTIVE_AMBER = "#B45309";
 const BAR_HEIGHT = 64;
 const GAP_BELOW = 8;
 const PILL_INSET = 6;
@@ -117,7 +118,7 @@ export function FloatingTabBar({
           const selectable = options?.tabBarSelectionEnabled !== false;
           const label = options?.tabBarLabel ?? options?.title ?? route.name;
           const TabIcon = ICONS[route.name];
-          const color = focused ? "#FFFFFF" : "#B6C2CF";
+          const color = focused ? "#FFFFFF" : "#D7E3EC";
 
           const onPress = () => {
             const repeated = focused && selectable;
@@ -198,7 +199,7 @@ const styles = StyleSheet.create({
     top: PILL_INSET,
     bottom: PILL_INSET,
     borderRadius: (BAR_HEIGHT - PILL_INSET * 2) / 2,
-    backgroundColor: "rgba(255,255,255,0.16)",
+    backgroundColor: TAB_ACTIVE_AMBER,
   },
   item: {
     flex: 1,

@@ -1,0 +1,37 @@
+diff --git a/lib/module/native/NativeMaterialSymbolModule.js b/lib/module/native/NativeMaterialSymbolModule.js
+index 4adb534e0d2ce025aae8c7157079ecbce3bec513..3447c493006bc1d743909b61fa81744b26cef998 100644
+--- a/lib/module/native/NativeMaterialSymbolModule.js
++++ b/lib/module/native/NativeMaterialSymbolModule.js
+@@ -3,5 +3,11 @@
+ /* eslint-disable import-x/no-default-export */
+ 
+ import { TurboModuleRegistry } from 'react-native';
+-export default TurboModuleRegistry.getEnforcing('ReactNavigationMaterialSymbolModule');
++const nativeModule = TurboModuleRegistry.get('ReactNavigationMaterialSymbolModule');
++export default nativeModule ?? {
++  isAvailable: () => false,
++  getImageSource: () => {
++    throw new Error('Material symbols require a native build.');
++  },
++};
+ //# sourceMappingURL=NativeMaterialSymbolModule.js.map
+\ No newline at end of file
+diff --git a/src/native/NativeMaterialSymbolModule.ts b/src/native/NativeMaterialSymbolModule.ts
+index 6a4e8548bad645281f08738ea58657a361b4cf39..6ec901a5e0f7d9a6d6ac1f3ee01e6aad302ea1e1 100644
+--- a/src/native/NativeMaterialSymbolModule.ts
++++ b/src/native/NativeMaterialSymbolModule.ts
+@@ -17,6 +17,13 @@ export interface Spec extends TurboModule {
+   ): string;
+ }
+ 
+-export default TurboModuleRegistry.getEnforcing<Spec>(
++const nativeModule = TurboModuleRegistry.get<Spec>(
+   'ReactNavigationMaterialSymbolModule'
+ );
++
++export default nativeModule ?? {
++  isAvailable: () => false,
++  getImageSource: () => {
++    throw new Error('Material symbols require a native build.');
++  },
++};
