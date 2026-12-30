@@ -173,7 +173,7 @@ const TrendingNewsItem = ({ item, height }: { item: News; height: number }) => {
     <Pressable
       accessibilityLabel={storyLabel(item)}
       accessibilityRole="button"
-      className="overflow-hidden rounded-2xl bg-p-500"
+      className="overflow-hidden rounded-2xl bg-news-frame-bg"
       onPress={() => openStory(item)}
       style={{ height, width: ITEM_WIDTH }}
     >
@@ -190,13 +190,13 @@ const TrendingNewsItem = ({ item, height }: { item: News; height: number }) => {
       <View className="flex-1 justify-between px-4 pt-3 pb-3.5">
         <Text
           accessible={false}
-          className="font-bold text-[17px]/[22px] text-white"
+          className="font-bold text-[17px]/[22px] text-news-frame-fg"
           numberOfLines={2}
           style={{ minHeight: TITLE_HEIGHT * fontScale }}
         >
           {item.title}
         </Text>
-        <StoryFoot onNavy story={item} />
+        <StoryFoot onStoryFrame story={item} />
       </View>
     </Pressable>
   );

@@ -14,6 +14,10 @@
   --s-300: #f59e0b;
   --s-400: #d97706;
   --s-500: #b45309;
+
+  --news-frame-bg: #fbbf24;
+  --news-frame-fg: #111827;
+  --news-frame-muted: #374151;
   --gray-50: oklch(0.556 0 0);
 
   --radius: 0.5rem;
@@ -33,5 +37,8 @@
   --color-s-300: var(--s-300);
   --color-s-400: var(--s-400);
   --color-s-500: var(--s-500);
+  --color-news-frame-bg: var(--news-frame-bg);
+  --color-news-frame-fg: var(--news-frame-fg);
+  --color-news-frame-muted: var(--news-frame-muted);
   --color-gray-50: var(--gray-50);
 }

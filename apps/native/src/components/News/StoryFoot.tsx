@@ -35,7 +35,8 @@ export function PointsPill({
     <Text
       accessible={false}
       className={cn(
-        "shrink-0 overflow-hidden rounded-full px-2.5 py-0.5 font-semibold text-[13px] text-p-500",
+        "shrink-0 overflow-hidden rounded-full px-2.5 py-0.5 font-semibold text-[13px]",
+        strong ? "text-news-frame-fg" : "text-p-500",
         strong ? "bg-s-300" : "bg-s-75"
       )}
       numberOfLines={1}
@@ -56,11 +57,11 @@ const LINE = 24;
  */
 export function StoryFoot({
   story,
-  onNavy = false,
+  onStoryFrame = false,
   showCategory = true,
 }: {
   story: Story;
-  onNavy?: boolean;
+  onStoryFrame?: boolean;
   showCategory?: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
@@ -79,7 +80,7 @@ export function StoryFoot({
               accessible={false}
               className={cn(
                 "font-semibold text-[13px]",
-                onNavy ? "text-white/80" : "text-p-500"
+                onStoryFrame ? "text-news-frame-muted" : "text-p-500"
               )}
               numberOfLines={1}
             >
@@ -92,7 +93,7 @@ export function StoryFoot({
             accessible={false}
             className={cn(
               "text-[13px]",
-              onNavy ? "text-white/80" : "text-[#5C5C66]"
+              onStoryFrame ? "text-news-frame-muted" : "text-[#5C5C66]"
             )}
             numberOfLines={1}
           >
@@ -101,7 +102,7 @@ export function StoryFoot({
         </View>
       </View>
       {story.points ? (
-        <PointsPill label={`${story.points} points`} strong={onNavy} />
+        <PointsPill label={`${story.points} points`} strong={onStoryFrame} />
       ) : null}
     </View>
   );

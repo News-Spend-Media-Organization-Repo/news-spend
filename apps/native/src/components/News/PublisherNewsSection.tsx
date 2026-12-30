@@ -1,15 +1,14 @@
-import type { RouterOutputs } from "#/lib/orpc";
-import { useTheme } from "@react-navigation/native";
+import { useNavigation, useTheme } from "@react-navigation/native";
 import {
-  Alert,
   FlatList,
   Image,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { useCSSVariable } from "uniwind";
+import type { RouterOutputs } from "#/lib/orpc";
 
 type FeedDoc = RouterOutputs["news"]["feed"]["docs"][number];
 type PublisherNewsRow = Extract<FeedDoc, { _type: "publisherNews" }>;
@@ -29,18 +28,16 @@ function publishedDate(value: string | null): string | null {
   }).format(date);
 }
 
-function openStory(url: string) {
-  void Linking.openURL(url).catch(() => {
-    Alert.alert("Could not open article", "Please try again in a moment.");
-  });
-}
-
 export default function PublisherNewsSection({
   stories,
 }: {
   stories: PublisherStory[];
 }) {
+  const navigation = useNavigation();
   const { colors } = useTheme();
+  const frameBackground = useCSSVariable("--color-news-frame-bg");
+  const frameForeground = useCSSVariable("--color-news-frame-fg");
+  const frameMuted = useCSSVariable("--color-news-frame-muted");
   if (stories.length === 0) {
     return null;
   }
@@ -54,10 +51,10 @@ export default function PublisherNewsSection({
     card: {
       width: 288,
       gap: 8,
-      borderColor: colors.border,
+      borderColor: frameMuted,
       borderRadius: 12,
       borderWidth: 1,
-      backgroundColor: colors.card,
+      backgroundColor: frameBackground,
       padding: 16,
     },
     metadata: {
@@ -66,17 +63,17 @@ export default function PublisherNewsSection({
       justifyContent: "space-between",
       gap: 8,
     },
-    source: { color: colors.primary, fontSize: 12, fontWeight: "600" },
-    date: { color: colors.text, fontSize: 12, opacity: 0.72 },
-    headline: { color: colors.text, fontWeight: "600" },
-    summary: { color: colors.text, fontSize: 14, opacity: 0.8 },
+    source: { color: frameMuted, fontSize: 12, fontWeight: "600" },
+    date: { color: frameMuted, fontSize: 12 },
+    headline: { color: frameForeground, fontWeight: "600" },
+    summary: { color: frameForeground, fontSize: 14 },
     image: {
       width: "100%",
       height: 124,
       borderRadius: 8,
-      backgroundColor: colors.background,
+      backgroundColor: frameBackground,
     },
-    readMore: { color: colors.primary, fontSize: 12, fontWeight: "600" },
+    readMore: { color: frameMuted, fontSize: 12, fontWeight: "600" },
     separator: { width: 12 },
   });
 
@@ -85,8 +82,9 @@ export default function PublisherNewsSection({
       <View style={styles.header}>
         <Text style={styles.sectionTitle}>Publisher updates</Text>
         <Text style={styles.description}>
-          Live headlines from {publishers} publisher feeds. Stories open at
-          their original source.
+          Live headlines from {publishers} publisher
+          {publishers === 1 ? " feed" : " feeds"}. Articles stay inside
+          NewsSpend.
         </Text>
       </View>
       <FlatList
@@ -101,7 +99,13 @@ export default function PublisherNewsSection({
             <Pressable
               accessibilityLabel={`Open ${item.title} from ${item.source}`}
               accessibilityRole="button"
-              onPress={() => openStory(item.url)}
+              onPress={() =>
+                navigation.navigate("InAppBrowser", {
+                  url: item.url,
+                  title: item.title,
+                  confirmOnLeave: false,
+                })
+              }
               style={({ pressed }) => [
                 styles.card,
                 pressed ? { opacity: 0.84 } : null,
@@ -119,15 +123,15 @@ export default function PublisherNewsSection({
                 <Text style={styles.source}>{item.source}</Text>
                 {date ? <Text style={styles.date}>{date}</Text> : null}
               </View>
-              <Text style={styles.headline} numberOfLines={3}>
+              <Text numberOfLines={3} style={styles.headline}>
                 {item.title}
               </Text>
               {item.summary ? (
-                <Text style={styles.summary} numberOfLines={3}>
+                <Text numberOfLines={3} style={styles.summary}>
                   {item.summary}
                 </Text>
               ) : null}
-              <Text style={styles.readMore}>Read at source</Text>
+              <Text style={styles.readMore}>Read inside NewsSpend</Text>
             </Pressable>
           );
         }}

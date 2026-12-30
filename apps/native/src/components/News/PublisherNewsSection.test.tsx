@@ -1,18 +1,24 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import PublisherNewsSection from "./PublisherNewsSection";
 
+const mockNavigate = jest.fn();
+
 jest.mock("@react-navigation/native", () => ({
-  useTheme: () => ({
-    colors: {
-      text: "#171717",
-      primary: "#a35b00",
-      border: "#d4d4d8",
-      card: "#ffffff",
-    },
-  }),
+  useNavigation: () => ({ navigate: mockNavigate }),
+  useTheme: () => ({ colors: { text: "#171717" } }),
 }));
 
-it("shows source attribution and opens the original-publisher stories", async () => {
+jest.mock("uniwind", () => ({
+  useCSSVariable: (name: string) =>
+    ({
+      "--color-news-frame-bg": "#fbbf24",
+      "--color-news-frame-fg": "#111827",
+      "--color-news-frame-muted": "#374151",
+    })[name],
+}));
+
+it("shows source attribution and keeps publisher stories in NewsSpend", async () => {
+  mockNavigate.mockClear();
   await render(
     <PublisherNewsSection
       stories={[
@@ -30,14 +36,24 @@ it("shows source attribution and opens the original-publisher stories", async ()
   );
 
   expect(screen.getByText("Publisher updates")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Live headlines from 1 publisher feed. Articles stay inside NewsSpend."
+    )
+  ).toBeTruthy();
   expect(screen.getByText("Sahara Reporters")).toBeTruthy();
   expect(screen.getByText("Live publisher headline")).toBeTruthy();
   expect(
     screen.getByLabelText("Image for Live publisher headline")
   ).toBeTruthy();
-  expect(
-    screen.getByRole("button", {
-      name: "Open Live publisher headline from Sahara Reporters",
-    })
-  ).toBeTruthy();
+  const storyButton = screen.getByRole("button", {
+    name: "Open Live publisher headline from Sahara Reporters",
+  });
+  expect(storyButton).toBeTruthy();
+  fireEvent.press(storyButton);
+  expect(mockNavigate).toHaveBeenCalledWith("InAppBrowser", {
+    url: "https://saharareporters.com/story/1",
+    title: "Live publisher headline",
+    confirmOnLeave: false,
+  });
 });

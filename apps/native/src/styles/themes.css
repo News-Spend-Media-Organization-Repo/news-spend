@@ -15,6 +15,9 @@
       --s-300: #F59E0B;
       --s-400: #D97706;
       --s-500: #B45309;
+      --news-frame-bg: #FBBF24;
+      --news-frame-fg: #111827;
+      --news-frame-muted: #374151;
       --background: oklch(0.9702 0 0);
       --foreground: oklch(0.2103 0.0059 285.89);
       --surface: oklch(1 0 0);
@@ -67,6 +70,9 @@
       --s-300: #FBBF24;
       --s-400: #F59E0B;
       --s-500: #FCD34D;
+      --news-frame-bg: #FDE68A;
+      --news-frame-fg: #111827;
+      --news-frame-muted: #374151;
       --background: oklch(0.12 0.005 285.823);
       --foreground: oklch(0.9911 0 0);
       --surface: oklch(0.2103 0.0059 285.89);
