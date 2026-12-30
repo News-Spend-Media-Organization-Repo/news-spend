@@ -55,7 +55,7 @@ import {
   TRENDING_PUBLISHER_STORY_COUNT,
   type TrendingVisibility,
 } from "../trendingCarousel";
-import { rowsWithLine } from "./feedOrder";
+import { homeRowsWithoutCmsArticles, rowsWithLine } from "./feedOrder";
 import { buildLatestViewabilityPairs } from "./feedViewability";
 
 type FeedPage = RouterOutputs["news"]["feed"];
@@ -243,23 +243,23 @@ const Latest = memo(
       }
       // The server leaves events out while they are off. A feed saved before
       // that has them still, and their screens are gone.
-      const rows = flattenPages(news.pages, (page) => page.docs).filter(
-        (row) => eventsEnabled || !("_type" in row && row._type === "events")
+      const rows = homeRowsWithoutCmsArticles(
+        flattenPages(news.pages, (page) => page.docs),
+        eventsEnabled
       );
       return {
         rows,
-        bigIds: new Set(flattenPages(news.pages, (page) => page.bigIds)),
+        bigIds: new Set<string>(),
         lineIds: rowsWithLine(rows),
       };
     }, [news, eventsEnabled]);
     feedRowsRef.current = feed.rows;
-    const cmsTrending = news?.pages[0]?.trending ?? NO_STORIES;
+    const cmsTrending = NO_STORIES;
     const publisherNewsRow = feed.rows.find(
       (row): row is PublisherNewsRow =>
         "_type" in row && row._type === "publisherNews"
     );
     const publisherStories = publisherNewsRow?.data ?? [];
-    const usesPublisherTrendingFallback = cmsTrending.length === 0;
 
     // Tell the ad cache which ids are this feed's ad slots, in order, so a
     // rebuilt feed (new ids) finds the ads it already loaded. Done in
@@ -391,10 +391,7 @@ const Latest = memo(
         if ("_type" in item && item._type === "publisherNews") {
           return (
             <PublisherNewsSection
-              stories={publisherStoriesRemaining(
-                item.data,
-                usesPublisherTrendingFallback
-              )}
+              stories={publisherStoriesRemaining(item.data, true)}
             />
           );
         }
@@ -453,7 +450,7 @@ const Latest = memo(
         }
         return null;
       },
-      [getMediaRefCallback, usesPublisherTrendingFallback]
+      [getMediaRefCallback]
     );
 
     const FooterItem = useCallback(

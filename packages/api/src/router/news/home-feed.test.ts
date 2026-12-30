@@ -105,117 +105,14 @@ beforeEach(() => {
 });
 
 describe("newsRouter.feed", () => {
-  it("gives the carousel on the first page and keeps its stories out of the feed", async () => {
-    const { page } = setup();
+  it("hides all CMS articles and recommendations from Home", async () => {
+    const { page } = setup({ news: manyStories(40) });
     const first = await page();
 
-    expect(first.trending?.map(({ id }) => id)).toEqual([
-      "n0",
-      "n1",
-      "n2",
-      "n3",
-      "n4",
-      "n5",
-      "n6",
-    ]);
-    expect(storyIds(first)).toEqual(
-      Array.from({ length: 10 }, (_, i) => `n${i + 7}`)
-    );
-    expect((await page(first.nextCursor)).trending).toBeNull();
-  });
-
-  it("shows every story once, to the end", async () => {
-    const { page } = setup();
-    const seen: string[] = [];
-    let cursor: string | null = null;
-    let pages = 0;
-    do {
-      const next: Page = await page(cursor);
-      seen.push(...storyIds(next));
-      cursor = next.nextCursor;
-      pages += 1;
-    } while (cursor && pages < 10);
-
-    expect(seen).toEqual(Array.from({ length: 33 }, (_, i) => `n${i + 7}`));
-    expect(pages).toBe(4);
-  });
-
-  it("does not repeat a story when a new one is published mid-scroll", async () => {
-    const { payload, page } = setup();
-    const first = await page();
-    await payload.create({
-      collection: "news",
-      data: story(-1, {
-        createdAt: new Date().toISOString(),
-        publishedAt: new Date().toISOString(),
-      }) as never,
-    });
-    const second = await page(first.nextCursor);
-
-    expect(storyIds(second)[0]).toBe("n17");
-  });
-
-  it("does not lose or repeat stories published at the same moment", async () => {
-    const same = publishedAt(20);
-    const { page } = setup({
-      news: [
-        ...manyStories(7),
-        ...Array.from({ length: 25 }, (_, i) =>
-          story(100 + i, { publishedAt: same })
-        ),
-      ],
-    });
-    const first = await page();
-    const second = await page(first.nextCursor);
-    const third = await page(second.nextCursor);
-    const seen = [first, second, third].flatMap(storyIds);
-
-    expect(seen).toHaveLength(25);
-    expect(new Set(seen).size).toBe(25);
-    expect(third.nextCursor).toBeNull();
-  });
-
-  it("offers People are also reading stories that are nowhere else on the page", async () => {
-    const { page } = setup();
-    const first = await page();
-    const offered = rowOf(first, "relatedNews")?.data.map(({ id }) => id);
-
-    expect(offered).toEqual(["n17", "n18", "n19", "n20", "n21", "n22"]);
-  });
-
-  it("offers other stories each time, none of them from further up", async () => {
-    // The ranking puts the newest first, so by the second row most of it has
-    // already gone by in the feed.
-    const { page } = setup();
-    const seen: string[] = [];
-    const rows: string[][] = [];
-    let cursor: string | null = null;
-    for (let n = 0; n < 2; n += 1) {
-      const next: Page = await page(cursor);
-      seen.push(...(next.trending ?? []).map(({ id }) => id));
-      seen.push(...storyIds(next));
-      rows.push(
-        (rowOf(next, "relatedNews")?.data ?? []).map(({ id }) => id as string)
-      );
-      cursor = next.nextCursor;
-    }
-
-    expect(rows[1]).toEqual(["n27", "n28", "n29", "n30", "n31", "n32"]);
-    expect(rows.flat().filter((id, i, all) => all.indexOf(id) !== i)).toEqual(
-      []
-    );
-    expect(rows[1]?.filter((id) => seen.includes(id))).toEqual([]);
-  });
-
-  it("goes back to earlier stories once there is nothing new to offer", async () => {
-    const { page } = setup({ news: manyStories(27) });
-    const first = await page();
-    const second = await page(first.nextCursor);
-    const offered = rowOf(second, "relatedNews")?.data.map(({ id }) => id);
-
-    // Everything is in the carousel or on this page but n7 to n16, which the
-    // first page showed. None of those had been offered.
-    expect(offered).toEqual(["n7", "n8", "n9", "n10", "n11", "n12"]);
+    expect(first.trending).toEqual([]);
+    expect(storyIds(first)).toEqual([]);
+    expect(rowOf(first, "relatedNews")).toBeUndefined();
+    expect(first.nextCursor).toBeNull();
   });
 
   it("shows books without their task details, and only books", async () => {
@@ -243,11 +140,11 @@ describe("newsRouter.feed", () => {
     }).page(null, false);
 
     expect(rowOf(on, "books")).toBeDefined();
-    expect(rowOf(on, "relatedNews")).toBeDefined();
+    expect(rowOf(on, "relatedNews")).toBeUndefined();
     expect(rowOf(off, "books")).toBeUndefined();
     expect(rowOf(off, "relatedNews")).toBeUndefined();
-    // Trending has no switch.
-    expect(off.trending).toHaveLength(7);
+    // CMS stories are no longer part of Home's Trending carousel.
+    expect(off.trending).toEqual([]);
   });
 
   it("shows upcoming events by default and honors the admin switch", async () => {
@@ -305,41 +202,28 @@ describe("newsRouter.feed", () => {
     );
   });
 
-  it("hides CMS stories older than 24 hours but keeps publisher API items", async () => {
-    const staleAt = new Date(Date.now() - 25 * 3_600_000).toISOString();
-    const stale = story(0, {
-      id: "stale-cms",
-      createdAt: staleAt,
-      publishedAt: staleAt,
-    });
-    const staleApiItem = {
-      id: "newsapi-older-item",
+  it("keeps API headlines while excluding fresh CMS articles", async () => {
+    const oldApiDate = new Date(Date.now() - 48 * 3_600_000).toISOString();
+    const apiItem = {
+      id: "newsapi-owned-1",
       source: "Daily News",
-      title: "An older API headline",
-      summary: "This remains in the live API source row.",
-      url: "https://daily.example.com/older-story",
-      publishedAt: staleAt,
+      title: "An API headline",
+      summary: "This stays in the live API source row.",
+      url: "https://daily.example.com/api-story",
+      publishedAt: oldApiDate,
       imageUrl: null,
     };
     const result = await setup({
-      news: [...manyStories(8), stale],
-      newsApiItems: [staleApiItem],
+      news: manyStories(20),
+      newsApiItems: [apiItem],
     }).page();
 
-    expect(result.trending?.map(({ id }) => id)).toEqual([
-      "n0",
-      "n1",
-      "n2",
-      "n3",
-      "n4",
-      "n5",
-      "n6",
-    ]);
-    expect(storyIds(result)).toEqual(["n7"]);
-    expect(storyIds(result)).not.toContain("stale-cms");
+    expect(result.trending).toEqual([]);
+    expect(storyIds(result)).toEqual([]);
     expect(rowOf(result, "publisherNews")?.data).toContainEqual(
-      expect.objectContaining({ id: "newsapi-older-item" })
+      expect.objectContaining({ id: "newsapi-owned-1" })
     );
+    expect(result.nextCursor).toBeNull();
   });
 
   it("still loads when events cannot be reached or are too slow", async () => {
@@ -350,8 +234,8 @@ describe("newsRouter.feed", () => {
     for (const shows of [failing, silent]) {
       clearShowsCache();
       const first = await setup({ shows, settings }).page();
-      expect(storyIds(first)).toHaveLength(10);
-      expect(rowOf(first, "events")).toBeUndefined();
+      expect(storyIds(first)).toEqual([]);
+      expect(rowOf(first, "events")?.data).toEqual([]);
     }
   });
 
@@ -364,7 +248,7 @@ describe("newsRouter.feed", () => {
         ? Promise.reject(new Error("db down"))
         : find(args as never)) as never;
 
-    expect(storyIds(await page())).toHaveLength(10);
+    expect(storyIds(await page())).toEqual([]);
   });
 
   it("refuses a cursor it did not write", async () => {
@@ -376,7 +260,7 @@ describe("newsRouter.feed", () => {
   });
 
   it("takes the null the app's saved copy gives for the first page", async () => {
-    expect((await setup().page(null)).trending).toHaveLength(7);
+    expect((await setup().page(null)).trending).toEqual([]);
   });
 
   it("says when there are no stories at all", async () => {

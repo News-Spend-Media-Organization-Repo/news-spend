@@ -23,7 +23,7 @@ import {
   mergePublisherNewsResults,
   type PublisherNewsResult,
 } from "./publisher-feed";
-import { CAROUSEL_SIZE, trendingStories, unmetStories } from "./trending";
+import { CAROUSEL_SIZE } from "./trending";
 
 const STORIES_PER_PAGE = 10;
 /** Everyone on the same page within this long gets the same one. */
@@ -80,9 +80,6 @@ const cursorSchema = z.object({
 
 type Cursor = z.output<typeof cursorSchema>;
 
-const writeCursor = (cursor: Cursor) =>
-  Buffer.from(JSON.stringify(cursor)).toString("base64url");
-
 function readCursor(value: string): Cursor | null {
   try {
     const parsed = cursorSchema.safeParse(
@@ -102,24 +99,6 @@ export type HomeFeedPage = {
   trending: News[] | null;
   nextCursor: string | null;
 };
-
-const publishDate = (story: News) => new Date(story.publishedAt).toISOString();
-
-/** Only CMS articles published within the last day belong in Home. */
-function isFreshHomeCmsStory(
-  story: Pick<News, "publishedAt">,
-  now: Date
-): boolean {
-  const publishedAt =
-    typeof story.publishedAt === "string"
-      ? Date.parse(story.publishedAt)
-      : Number.NaN;
-  return (
-    Number.isFinite(publishedAt) &&
-    publishedAt >= now.getTime() - HOME_CMS_MAX_AGE_MS &&
-    publishedAt <= now.getTime()
-  );
-}
 
 /**
  * The stories after the ones already given. Follows the last story's date, not
@@ -277,7 +256,6 @@ function showEventsWithoutStories(
 
 type PageContent = {
   stories: News[];
-  more: boolean;
   ads: PartnerContent[];
   promos: PartnerContent[];
   books: PartnerContent[];
@@ -308,8 +286,8 @@ async function loadPageContent({
   publisherNewsFetcher: Context["publisherNewsFetcher"];
   newsApiFetcher: Context["newsApiFetcher"];
 }): Promise<PageContent> {
-  const [{ stories, more }, ads, promos, books, events, homeNews] =
-    await Promise.all([
+  const [{ stories }, ads, promos, books, events, homeNews] = await Promise.all(
+    [
       nextStories(payload, after, carousel, now),
       partnerPool("ads", () =>
         fetchPartnerContent({
@@ -336,9 +314,10 @@ async function loadPageContent({
         ? []
         : upcomingEvents(shows),
       loadHomeNews({ after, fresh, publisherNewsFetcher, newsApiFetcher }),
-    ]);
+    ]
+  );
 
-  return { stories, more, ads, promos, books, events, homeNews };
+  return { stories, ads, promos, books, events, homeNews };
 }
 
 async function buildPage(
@@ -356,11 +335,7 @@ async function buildPage(
   fresh: boolean
 ): Promise<HomeFeedPage> {
   const now = new Date();
-  const trending = after
-    ? null
-    : (await trendingStories(payload, CAROUSEL_SIZE)).filter((story) =>
-        isFreshHomeCmsStory(story, now)
-      );
+  const trending = after ? null : [];
   const carousel = after?.carousel ?? (trending ?? []).map((story) => story.id);
   const from =
     after?.progress ??
@@ -370,7 +345,7 @@ async function buildPage(
         : Math.floor(Date.now() / SEED_MS).toString(36)
     );
 
-  const { stories, more, ads, promos, books, events, homeNews } =
+  const { stories, ads, promos, books, events, homeNews } =
     await loadPageContent({
       payload,
       shows,
@@ -390,7 +365,7 @@ async function buildPage(
     );
   }
 
-  const { rows, bigIds, progress, relatedRows } = orderHomeFeed(
+  const { rows } = orderHomeFeed(
     {
       stories,
       events,
@@ -409,13 +384,11 @@ async function buildPage(
   );
   const homeRows = showEventsWithoutStories(
     rows,
-    stories,
+    [],
     events,
     settings.eventsAfter
   );
 
-  const last = stories.at(-1);
-  const before = last ? publishDate(last) : null;
   const publisherRows: HomeFeedRow[] = homeNews.items.length
     ? [
         {
@@ -426,45 +399,14 @@ async function buildPage(
         },
       ]
     : [];
-  let offered = after?.offered ?? [];
-  if (before) {
-    for (const row of relatedRows) {
-      row.data = (
-        await unmetStories({
-          payload,
-          onScreen: [...carousel, ...stories.map((story) => story.id)],
-          reachedBack: before,
-          offered,
-          forceRefresh: fresh,
-        })
-      ).filter((story) => isFreshHomeCmsStory(story, now));
-      offered = [...offered, ...row.data.map((story) => story.id)];
-    }
-  }
 
   return {
     docs: [...publisherRows, ...homeRows].filter(
-      (row) =>
-        !("_type" in row && row._type === "relatedNews") || row.data.length > 0
+      (row) => "_type" in row && row._type !== "relatedNews"
     ),
-    bigIds,
+    bigIds: [],
     trending,
-    nextCursor:
-      more && before
-        ? writeCursor({
-            before,
-            given: [
-              // Still the same moment as the page before, so add to its list.
-              ...(after?.before === before ? after.given : []),
-              ...stories
-                .filter((story) => publishDate(story) === before)
-                .map((story) => story.id),
-            ].slice(-MAX_GIVEN),
-            carousel,
-            offered: [...new Set(offered)].slice(-MAX_OFFERED),
-            progress,
-          })
-        : null,
+    nextCursor: null,
   };
 }
 
@@ -490,7 +432,7 @@ export async function homeFeedPage(
     .digest("base64url");
 
   return await withCache(
-    `news:feed:${name}`,
+    `news:feed:publisher-api-only-v1:${name}`,
     { ttl: PAGE_TTL_S, forceRefresh: fresh },
     () => buildPage(context, settings, after, fresh)
   );
