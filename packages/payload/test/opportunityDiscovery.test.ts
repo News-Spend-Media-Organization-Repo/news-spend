@@ -1,15 +1,19 @@
 import { describe, expect, it } from "bun:test";
+import type { Payload } from "payload";
 import {
   isSameOpportunity,
+  runDiscovery,
   titleSimilarity,
 } from "../src/opportunities/discovery/pipeline";
 import {
+  discoveryProvidersConfigured,
   extractionSchema,
   extractOpportunity,
   groundExtraction,
   missingKeys,
   type ProviderConfig,
   ProviderError,
+  providerSecretStatus,
   searchWeb,
 } from "../src/opportunities/discovery/providers";
 
@@ -148,6 +152,48 @@ describe("providers", () => {
       "GEMINI_API_KEY",
       "FIRECRAWL_API_KEY",
     ]);
+  });
+
+  it("exposes provider readiness without returning secret values", () => {
+    const env = {
+      GEMINI_API_KEY: "gemini-test-value",
+      TAVILY_API_KEY: "",
+      FIRECRAWL_API_KEY: "firecrawl-test-value",
+    };
+    const statuses = providerSecretStatus(env);
+    expect(statuses).toEqual([
+      { name: "Gemini", configured: true },
+      { name: "Tavily", configured: false },
+      { name: "Firecrawl", configured: true },
+    ]);
+    expect(discoveryProvidersConfigured(env)).toBe(false);
+    expect(JSON.stringify(statuses)).not.toContain("test-value");
+  });
+});
+
+describe("discovery schedule", () => {
+  it("does not run when the CMS setting is paused", async () => {
+    const payload = {
+      findGlobal: async () => ({ aiDiscoveryEnabled: false }),
+    } as unknown as Payload;
+    expect(await runDiscovery(payload)).toBeNull();
+  });
+
+  it("uses the six-hour default before starting another scheduled run", async () => {
+    let updates = 0;
+    const payload = {
+      findGlobal: async () => ({
+        aiDiscoveryEnabled: true,
+        lastDiscoveryAt: new Date(
+          Date.now() - 5 * 60 * 60 * 1000
+        ).toISOString(),
+      }),
+      updateGlobal: () => {
+        updates++;
+      },
+    } as unknown as Payload;
+    expect(await runDiscovery(payload)).toBeNull();
+    expect(updates).toBe(0);
   });
 });
 

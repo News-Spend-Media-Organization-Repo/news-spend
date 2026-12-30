@@ -4,7 +4,7 @@
   <h3 align="center">News Spend Media</h3>
 
   <p align="center">
-    A full-stack monorepo for the News Spend Media platform, featuring a content management system, native mobile app, and backend API server.
+    A cross-platform news app for reading publisher-attributed stories, exploring jobs, scholarships, grants and events, and sending reader reports. Editors manage the app through Payload CMS and its shared API.
   </p>
 </div>
 
@@ -35,7 +35,7 @@
 
 ## About The Project
 
-News Spend Media is a comprehensive platform for managing digital media content and user engagement. The monorepo architecture enables seamless sharing of business logic, types, and configuration across multiple applications.
+NewsSpend helps readers follow current news, discover useful opportunities, and safely share what they see. Its iOS and Android app uses publisher-linked news, a source-diverse For You feed, and reader reports; editors manage published content and discovery settings in Payload CMS. Shared API and package code keeps the app and CMS connected.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

@@ -14,21 +14,24 @@ import {
 } from "../src/lib/appSettings";
 
 describe("resolveFeatureFlags", () => {
-  test("keeps events off until someone turns them on", () => {
-    expect(resolveFeatureFlags(null)).toEqual({ events: false });
-    expect(resolveFeatureFlags({})).toEqual({ events: false });
+  test("keeps events on by default unless staff turn them off", () => {
+    expect(resolveFeatureFlags(null)).toEqual({ events: true });
+    expect(resolveFeatureFlags({})).toEqual({ events: true });
     expect(resolveFeatureFlags({ features: { events: null } })).toEqual({
-      events: false,
+      events: true,
     });
     expect(resolveFeatureFlags({ features: { events: true } })).toEqual({
       events: true,
+    });
+    expect(resolveFeatureFlags({ features: { events: false } })).toEqual({
+      events: false,
     });
   });
 });
 
 describe("resolveHomeFeed", () => {
   const usual = {
-    eventsAfter: null,
+    eventsAfter: 3,
     booksAfter: 9,
     relatedAfter: 6,
     promoVideos: true,

@@ -1,5 +1,6 @@
 import type { GlobalConfig } from "payload";
 import { adminOnly } from "../../access/hasRole";
+import { discoveryProvidersConfigured } from "../../opportunities/discovery/providers";
 import { canonicalize } from "../../opportunities/engine";
 
 export const OpportunitySettings: GlobalConfig = {
@@ -89,10 +90,10 @@ export const OpportunitySettings: GlobalConfig = {
             {
               name: "aiDiscoveryEnabled",
               type: "checkbox",
-              defaultValue: false,
+              defaultValue: discoveryProvidersConfigured(),
               admin: {
                 description:
-                  "Uses Tavily, Firecrawl and Gemini calls, which count against plan limits. Server secrets are required.",
+                  "Starts enabled only when Gemini, Tavily and Firecrawl server secrets are configured. Turn this off to pause scheduled discovery; secret values are never shown in the CMS.",
               },
             },
             {
@@ -114,10 +115,11 @@ export const OpportunitySettings: GlobalConfig = {
             {
               name: "autoPublishOfficial",
               type: "checkbox",
-              defaultValue: false,
+              label: "Auto-publish discoveries",
+              defaultValue: discoveryProvidersConfigured(),
               admin: {
                 description:
-                  "Publish without review only from approved official sources with no uncertain fields.",
+                  "Publish every valid, non-expired discovery immediately. Sources keep their actual trust level, and admins can still edit, pause or reject them in the CMS.",
               },
             },
             {

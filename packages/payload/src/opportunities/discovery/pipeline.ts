@@ -5,6 +5,7 @@ import { canonicalize } from "../engine";
 import { DEFAULT_INTERESTS } from "../model";
 import { OFFICIAL_SOURCES } from "./officialSources";
 import {
+  discoveryProvidersConfigured,
   type Extraction,
   extractOpportunity,
   missingKeys,
@@ -91,7 +92,7 @@ type Run = {
   sources: OpportunitySource[];
   known: Opportunity[];
   budget: number;
-  autoPublishOfficial: boolean;
+  autoPublishDiscoveries: boolean;
   report: DiscoveryReport;
 };
 
@@ -104,7 +105,10 @@ function isKnown(run: Run, url: string): boolean {
 const sourceHost = (source: OpportunitySource) =>
   new URL(source.feedUrl).hostname;
 
-/** Unknown domains are quarantined as pending sources until staff approve them. */
+const AUTO_PUBLISH_REVIEW_NOTE =
+  "Automatically approved for feed publication by the discovery setting. Ownership and trust remain unverified; admins can review, pause or reject this source.";
+
+/** Keep source trust unverified even when discovery is set to publish automatically. */
 async function sourceFor(
   run: Run,
   url: string,
@@ -114,6 +118,20 @@ async function sourceFor(
   const matches = run.sources.filter((s) => sourceHost(s) === hostname);
   const existing = matches.find((s) => s.status === "approved") ?? matches[0];
   if (existing) {
+    if (run.autoPublishDiscoveries && existing.status === "pending") {
+      const reviewNotes = [
+        existing.reviewNotes?.trim(),
+        AUTO_PUBLISH_REVIEW_NOTE,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const updated = (await run.payload.update({
+        collection: "opportunity-sources",
+        id: existing.id,
+        data: { status: "approved", reviewNotes },
+      })) as OpportunitySource;
+      Object.assign(existing, updated);
+    }
     return existing;
   }
   const created = (await run.payload.create({
@@ -123,9 +141,12 @@ async function sourceFor(
       feedUrl: canonicalize(origin),
       sourceType: "website",
       category,
-      status: "pending",
+      status: run.autoPublishDiscoveries ? "approved" : "pending",
       trust: "unverified",
       ownershipReview: "unreviewed",
+      ...(run.autoPublishDiscoveries
+        ? { reviewNotes: AUTO_PUBLISH_REVIEW_NOTE }
+        : {}),
     },
   })) as OpportunitySource;
   run.sources.push(created);
@@ -165,6 +186,8 @@ async function store(
     const promote =
       source.status === "approved" &&
       TRUST[source.trust] > TRUST[previous?.trust ?? "unverified"];
+    const publishExisting =
+      run.autoPublishDiscoveries && duplicate.reviewStatus !== "rejected";
     const others = new Set([...alternates(duplicate), url]);
     if (promote) {
       others.add(duplicate.canonicalUrl);
@@ -176,17 +199,20 @@ async function store(
       data: {
         alternateUrls: [...others].slice(0, 20),
         ...(promote ? { canonicalUrl: url, source: source.id } : {}),
+        ...(publishExisting
+          ? {
+              status: "published",
+              reviewStatus: "not-required",
+              publishedAt: new Date().toISOString(),
+            }
+          : {}),
       },
     })) as Opportunity;
     Object.assign(duplicate, updated);
     run.report.duplicates++;
     return;
   }
-  const publish =
-    run.autoPublishOfficial &&
-    source.status === "approved" &&
-    source.trust === "official" &&
-    found.uncertainFields.length === 0;
+  const publish = run.autoPublishDiscoveries && source.status === "approved";
   const categories = [category, ...found.otherCategories]
     .filter((key, i, all) => all.indexOf(key) === i)
     .filter((key) => run.categories.some((c) => c.key === key))
@@ -418,7 +444,9 @@ export async function runDiscovery(
   options: { config?: ProviderConfig; force?: boolean } = {}
 ): Promise<DiscoveryReport | null> {
   const settings = await payload.findGlobal({ slug: "opportunity-settings" });
-  if (!(settings.aiDiscoveryEnabled || options.force)) {
+  const missing = options.config ? [] : missingKeys();
+  const enabled = settings.aiDiscoveryEnabled ?? missing.length === 0;
+  if (!(enabled || options.force)) {
     return null;
   }
   const interval = (settings.discoveryIntervalHours ?? 6) * 3_600_000;
@@ -446,7 +474,6 @@ export async function runDiscovery(
     });
     return report;
   };
-  const missing = options.config ? [] : missingKeys();
   if (missing.length) {
     report.errors.push(`Add these server secrets: ${missing.join(", ")}`);
     return finish();
@@ -491,7 +518,8 @@ export async function runDiscovery(
     sources: sources.docs as OpportunitySource[],
     known: known.docs as Opportunity[],
     budget: settings.maxPagesPerRun ?? 10,
-    autoPublishOfficial: settings.autoPublishOfficial ?? false,
+    autoPublishDiscoveries:
+      settings.autoPublishOfficial ?? discoveryProvidersConfigured(),
     report,
   };
 

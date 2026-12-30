@@ -40,11 +40,11 @@ export type FeatureFlags = {
   events: boolean;
 };
 
-/** Every flag is off until someone turns it on. */
+/** Events are available by default unless staff explicitly turn them off. */
 export function resolveFeatureFlags(
   doc: AppSettingsDoc | undefined
 ): FeatureFlags {
-  return { events: doc?.features?.events === true };
+  return { events: doc?.features?.events !== false };
 }
 
 type Limits = { min: number; max: number; fallback: number };

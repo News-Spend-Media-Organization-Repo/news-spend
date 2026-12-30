@@ -58,6 +58,7 @@ function setup({
     payload,
     shows: shows as never,
     user: null as never,
+    publisherNewsFetcher: async () => ({ items: [], failures: [] }),
   });
   const page = (cursor?: string | null, forceRefresh = true) =>
     call(newsRouter.feed, { cursor, forceRefresh }, { context });
@@ -240,7 +241,7 @@ describe("newsRouter.feed", () => {
     expect(off.trending).toHaveLength(7);
   });
 
-  it("shows events still to come, soonest first, while events are on", async () => {
+  it("shows upcoming events by default and honors the admin switch", async () => {
     const shows = showsWith(() =>
       Promise.resolve(
         Response.json({
@@ -251,11 +252,11 @@ describe("newsRouter.feed", () => {
         })
       )
     );
-    const on = await setup({
+    const on = await setup({ shows }).page();
+    const off = await setup({
       shows,
-      settings: { features: { events: true } },
+      settings: { features: { events: false } },
     }).page();
-    const off = await setup({ shows }).page();
 
     expect(rowOf(on, "events")?.data.map(({ id }) => id)).toEqual([
       "soon",

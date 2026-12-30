@@ -1,6 +1,9 @@
-import type {
-  OpportunityProfile,
-  TrackingStatus,
+import {
+  FOR_YOU_PAGE_SIZE,
+  FOR_YOU_REFRESH_INTERVAL_MS,
+  MAX_FOR_YOU_RESULTS,
+  type OpportunityProfile,
+  type TrackingStatus,
 } from "@news-spend-media/payload/opportunities/model";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
@@ -103,7 +106,7 @@ const HOW_IT_WORKS = [
   ["Fine-tune them", "Pick the areas and destinations you care about."],
   [
     "We find opportunities",
-    "From approved sources, checked before you see them.",
+    "We extract details from linked pages. Confirm eligibility and deadlines with the source.",
   ],
   ["It learns with you", "What you read, save and share shapes your feed."],
   [
@@ -338,14 +341,17 @@ function ForYouExperience({
     enabled: !guest,
   });
   const feed = useQuery({
-    queryKey: [...key, "feed-v3", category, search],
+    queryKey: [...key, "feed-v4", category, search],
     queryFn: () =>
       client.forYou.feed({
         category: category || undefined,
         query: search,
         offset: 0,
-        limit: 6,
+        limit: FOR_YOU_PAGE_SIZE,
       }),
+    staleTime: FOR_YOU_REFRESH_INTERVAL_MS,
+    refetchInterval: page === "feed" ? FOR_YOU_REFRESH_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
   });
   const saves = useQuery({
     queryKey: [...key, "saves"],
@@ -606,7 +612,11 @@ function ForYouExperience({
                 News
               </Text>
             ) : null}
-            {item.trust === "unverified" ? null : (
+            {item.trust === "unverified" ? (
+              <Text className="rounded-full bg-[#FEF3C7] px-2 py-1 font-semibold text-[#92400E] text-xs">
+                Unverified source
+              </Text>
+            ) : (
               <Text className="rounded-full bg-[#DCFCE7] px-2 py-1 font-semibold text-[#166534] text-xs">
                 {item.trust === "official"
                   ? "Official source"
@@ -737,7 +747,10 @@ function ForYouExperience({
     );
   }
 
-  const items = [...(feed.data?.items ?? []), ...extraItems];
+  const items = [...(feed.data?.items ?? []), ...extraItems].slice(
+    0,
+    MAX_FOR_YOU_RESULTS
+  );
   const firstVisit =
     !guest && profile.isSuccess && profile.data.interests.length === 0;
   const loading = catalog.isPending || (!guest && profile.isPending);
@@ -780,8 +793,9 @@ function ForYouExperience({
             />
             <View>
               <Text className="font-bold text-foreground text-lg">For You</Text>
-              <Text className="text-muted text-xs">
-                Multi-source opportunity feed
+              <Text variant="caption">
+                Discover up to 20 opportunities, each from a different source.
+                Updated every 6 hours.
               </Text>
             </View>
           </View>
@@ -846,8 +860,8 @@ function ForYouExperience({
                 feed.
               </Text>
               <Text className="text-muted">
-                Discover opportunities, news and useful information from trusted
-                sources.
+                Discover opportunities and information from linked sources.
+                Check important details before applying.
               </Text>
               <Action label="Choose Interests" onPress={editInterests} />
             </View>
@@ -1159,7 +1173,7 @@ function ForYouExperience({
                 <Text>
                   {search || category
                     ? "Try another interest or clear your search."
-                    : "New opportunities will appear here when approved sources publish them."}
+                    : "New opportunities will appear here as they are discovered and published."}
                 </Text>
                 {search || category ? (
                   <Action
@@ -1214,7 +1228,9 @@ function ForYouExperience({
                 </View>
               ) : null;
             })}
-            {nextPageOffset !== null && nextPageOffset !== undefined ? (
+            {items.length < MAX_FOR_YOU_RESULTS &&
+            nextPageOffset !== null &&
+            nextPageOffset !== undefined ? (
               <Action
                 disabled={busy}
                 label="Load More"
@@ -1225,7 +1241,7 @@ function ForYouExperience({
                     .fetchQuery({
                       queryKey: [
                         ...key,
-                        "feed-page-v3",
+                        "feed-page-v4",
                         category,
                         search,
                         requestedOffset,
@@ -1235,7 +1251,7 @@ function ForYouExperience({
                           category: category || undefined,
                           query: search,
                           offset: requestedOffset,
-                          limit: 6,
+                          limit: FOR_YOU_PAGE_SIZE,
                         }),
                     })
                     .then((result) => {
@@ -1646,6 +1662,13 @@ function ForYouExperience({
                   : "Source"}{" "}
               · {new URL(content.canonicalUrl).hostname}
             </Text>
+            {content.trust === "unverified" ? (
+              <Text className="rounded-lg bg-[#FEF3C7] p-3 text-[#92400E]">
+                This source has not been verified by staff. Confirm the
+                deadline, eligibility and application details on the linked
+                page.
+              </Text>
+            ) : null}
             <Action
               label="Visit Official Source"
               onPress={() =>

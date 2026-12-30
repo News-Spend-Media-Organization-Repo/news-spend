@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/react-native";
 import { setVideoCacheSizeAsync } from "expo-video";
 import { useCallback, useEffect, useState } from "react";
+import { Platform } from "react-native";
 
 import { orpc } from "#/lib/orpc";
 import { storage } from "#/utils/storage";
@@ -36,11 +37,17 @@ export default function useCachedResources() {
       try {
         console.log("Loading resources and data");
 
-        // Set video cache size to 30MB. Not awaited before anything else: it
-        // is a native round trip whose result no startup path depends on.
-        setVideoCacheSizeAsync(30 * 1024 * 1024).catch((e) => {
-          console.warn("Failed setting video cache size", e);
-        });
+        // Video cache sizing is native-only; the web export can lack this
+        // native method and must not prevent the category request below.
+        if (Platform.OS !== "web") {
+          try {
+            setVideoCacheSizeAsync(30 * 1024 * 1024).catch((e) => {
+              console.warn("Failed setting video cache size", e);
+            });
+          } catch (e) {
+            console.warn("Failed setting video cache size", e);
+          }
+        }
 
         const hasLoadedCategories = storage.getBoolean("HAS_LOADED_CATEGORIES");
         console.log("Has loaded categories:", hasLoadedCategories);

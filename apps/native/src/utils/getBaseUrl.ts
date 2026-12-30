@@ -25,6 +25,11 @@ import Constants from "expo-constants";
 export const getBaseUrl = () => {
   const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "";
 
+  // Local Replit preview only: use the given server, never a guessed one.
+  if (process.env.EXPO_PUBLIC_PREVIEW && API_URL) {
+    return API_URL;
+  }
+
   if (!__DEV__) {
     if (!API_URL) {
       throw new Error(

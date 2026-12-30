@@ -38,4 +38,6 @@ export async function createContext({
   };
 }
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = Awaited<ReturnType<typeof createContext>> & {
+  publisherNewsFetcher?: typeof import("./router/news/publisher-feed").fetchPublisherNews;
+};

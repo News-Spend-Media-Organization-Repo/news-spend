@@ -3,6 +3,7 @@ import type { News, PartnerContent } from "@news-spend-media/payload/types";
 
 import type { ListedEvent } from "../events";
 import type { FeedItem, RelatedNewsItem } from "./content-builders";
+import type { PublisherNewsItem } from "./publisher-feed";
 import { hashSeed } from "./seeded-random";
 
 export type EventsRow = {
@@ -19,7 +20,14 @@ export type BooksRow = {
   data: PartnerContent[];
 };
 
-export type HomeFeedRow = FeedItem | EventsRow | BooksRow;
+export type PublisherNewsRow = {
+  _type: "publisherNews";
+  type: "publisherNews";
+  id: string;
+  data: PublisherNewsItem[];
+};
+
+export type HomeFeedRow = FeedItem | EventsRow | BooksRow | PublisherNewsRow;
 
 /** Where the feed had got to, so the next page carries on from there. */
 export type FeedProgress = {

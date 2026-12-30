@@ -6,7 +6,7 @@ import { NavigatorErrorBoundary } from "#/components/ErrorBoundaries/NavigatorEr
 import NewsHome from "#/screens/tabs/home/NewsHome";
 import NotificationsInbox from "#/screens/tabs/home/notifications/NotificationsInbox";
 import SearchScreen from "#/screens/tabs/home/search/SearchScreen";
-import { nativeHeaderOptions, tabRootHeaderOptions } from "./native-header";
+import { homeHeaderOptions, nativeHeaderOptions } from "./native-header";
 
 export default createNativeStackNavigator({
   layout: ({ children }) => (
@@ -22,13 +22,9 @@ export default createNativeStackNavigator({
         path: "news",
       },
       options: {
-        ...tabRootHeaderOptions(),
+        ...homeHeaderOptions,
         title: "News Spend Media",
         animation: "slide_from_right",
-        // The header is always navy, so the bar is always light. Leaving it to
-        // `auto` made it follow whichever `Screen` last mounted — dark icons on
-        // a dark bar after a light screen.
-        statusBarStyle: "light",
       },
     },
     Search: {

@@ -19,6 +19,10 @@ import * as Sentry from "@sentry/bun";
 import { eventsReturnLocation } from "./events-return";
 import { AccountDeletionPage } from "./pages/AccountDeletion";
 import { PrivacyPolicy } from "./pages/PrivacyPolicy";
+import {
+  PREVIEW_PUBLISHED_NEWS_PATHS,
+  proxyPreviewPublishedNews,
+} from "./preview-news-proxy";
 import { handlerErrorLog } from "./rejected-input";
 
 const logger = appLogger;
@@ -389,6 +393,35 @@ const server = Bun.serve({
         logResponse(req, res.status, Date.now() - start);
         return res;
       });
+    }
+
+    if (
+      process.env.APP_ENV === "local" &&
+      process.env.PREVIEW_USE_PUBLISHED_NEWS === "1" &&
+      req.method === "POST" &&
+      PREVIEW_PUBLISHED_NEWS_PATHS.has(url.pathname)
+    ) {
+      logRequest(req);
+      const previewNewsApiOrigin = process.env.PREVIEW_NEWS_API_ORIGIN;
+      if (!previewNewsApiOrigin) {
+        const res = withCors(
+          Response.json(
+            { error: "Published news is not configured for this preview." },
+            { status: 503 }
+          ),
+          origin
+        );
+        logResponse(req, res.status, Date.now() - start);
+        return res;
+      }
+
+      return proxyPreviewPublishedNews(req, previewNewsApiOrigin).then(
+        (upstream) => {
+          const res = withCors(upstream, origin);
+          logResponse(req, res.status, Date.now() - start);
+          return res;
+        }
+      );
     }
 
     if (url.pathname === "/rpc" || url.pathname.startsWith("/rpc/")) {

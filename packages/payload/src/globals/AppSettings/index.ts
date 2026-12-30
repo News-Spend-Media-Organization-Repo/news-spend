@@ -98,7 +98,7 @@ const AppSettings: GlobalConfig = {
           name: "events",
           label: "Events and event tickets",
           type: "checkbox",
-          defaultValue: false,
+          defaultValue: true,
           admin: {
             description:
               "Shows the Events tab in Points Mall and My event tickets. Turning this off also hides tickets people have already bought.",

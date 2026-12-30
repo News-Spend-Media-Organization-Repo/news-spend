@@ -8,6 +8,27 @@ export const REQUIRED_KEYS = [
   "FIRECRAWL_API_KEY",
 ] as const;
 
+const PROVIDERS = [
+  { name: "Gemini", key: "GEMINI_API_KEY" },
+  { name: "Tavily", key: "TAVILY_API_KEY" },
+  { name: "Firecrawl", key: "FIRECRAWL_API_KEY" },
+] as const;
+
+export function providerSecretStatus(
+  env: Record<string, string | undefined> = process.env
+): { name: string; configured: boolean }[] {
+  return PROVIDERS.map(({ name, key }) => ({
+    name,
+    configured: Boolean(env[key]),
+  }));
+}
+
+export function discoveryProvidersConfigured(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return providerSecretStatus(env).every((provider) => provider.configured);
+}
+
 export type ProviderConfig = {
   geminiKey: string;
   tavilyKey: string;

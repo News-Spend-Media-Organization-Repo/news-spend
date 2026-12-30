@@ -45,7 +45,7 @@ const getNamePrefix = () => {
   }
 };
 
-export default ({ config }: ConfigContext): ExpoConfig => {
+const appConfig = ({ config }: ConfigContext): ExpoConfig => {
   const packageSuffix = getPackageSuffix();
   const namePrefix = getNamePrefix();
 
@@ -118,4 +118,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       updatePriority: UPDATE_PRIORITY,
     },
   };
+};
+
+// Expo Go preview only: drop the store project's identity so the preview can
+// be served from this workspace's own Expo sign-in.
+export default (context: ConfigContext): ExpoConfig => {
+  const full = appConfig(context);
+  if (!process.env.EXPO_GO_PREVIEW) {
+    return full;
+  }
+  const { owner, updates, runtimeVersion, extra, android, ...rest } = full;
+  const { eas, ...otherExtra } = extra ?? {};
+  const { googleServicesFile, ...otherAndroid } = android ?? {};
+  return { ...rest, extra: otherExtra, android: otherAndroid };
 };

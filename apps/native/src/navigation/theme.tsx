@@ -6,7 +6,7 @@ import {
 import type { ReactNode } from "react";
 
 /**
- * `dark` because the headers are navy: it is what makes iOS draw their glass
+ * `dark` because most screen headers are navy: it makes iOS draw their glass
  * buttons dark, with white symbols. It leaves the screens themselves alone.
  */
 export const navigationTheme: Theme = {

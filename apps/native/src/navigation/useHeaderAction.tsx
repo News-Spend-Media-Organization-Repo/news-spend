@@ -57,14 +57,22 @@ function AndroidButtons({
 }) {
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
-      {buttons.map(({ label, color = "#fff", icon, badge }, index) => (
+      {buttons.map(({ label, color = "#fff", fill, icon, badge }, index) => (
         <Pressable
           accessibilityLabel={label}
           accessibilityRole="button"
           hitSlop={8}
           key={label}
           onPress={() => press(index)}
-          style={{ padding: 6 }}
+          style={{
+            alignItems: "center",
+            backgroundColor: fill,
+            borderRadius: fill ? 18 : undefined,
+            height: fill ? 36 : undefined,
+            justifyContent: "center",
+            padding: fill ? 4 : 6,
+            width: fill ? 36 : undefined,
+          }}
         >
           {icon ? (
             <Icon
@@ -104,8 +112,9 @@ const looks = (buttons: HeaderButton[] | undefined) =>
   );
 
 /**
- * Puts buttons in the phone's own header: glass ones on iOS 26 and later, plain
- * ones on Android. `left` replaces Back, so leave it out to keep Back.
+ * Puts buttons in the phone's own header: glass ones on iOS 26 and later,
+ * app-drawn controls on Android. `left` replaces Back, so leave it out to keep
+ * Back.
  */
 export function useHeaderButtons({
   left,

@@ -18,6 +18,10 @@ const mockGuidanceResult = {
 };
 let mockGuest = false;
 let mockInterests = ["jobs"];
+let mockFeedOptions: {
+  refetchInterval?: number | false;
+  staleTime?: number;
+} | null = null;
 let mockFeedItems: {
   id: string;
   title: string;
@@ -90,8 +94,19 @@ jest.mock("@tanstack/react-query", () => ({
       callbacks.onSuccess(mockGuidanceResult);
     },
   }),
-  useQuery: ({ queryKey }: { queryKey: string[] }) => {
+  useQuery: ({
+    queryKey,
+    refetchInterval,
+    staleTime,
+  }: {
+    queryKey: string[];
+    refetchInterval?: number | false;
+    staleTime?: number;
+  }) => {
     const name = queryKey[2];
+    if (name.startsWith("feed")) {
+      mockFeedOptions = { refetchInterval, staleTime };
+    }
     const data =
       name === "catalog"
         ? mockCatalog
@@ -183,6 +198,7 @@ jest.mock("#/components/heroui/button", () => {
 beforeEach(() => {
   mockGuest = false;
   mockInterests = ["jobs"];
+  mockFeedOptions = null;
   mockFeedItems = [];
   mockCatalog = [
     { key: "jobs", label: "Jobs", preferences: ["IT & Digital"] },
@@ -201,6 +217,18 @@ it("offers guests account creation without full personalization", async () => {
 it("keeps a useful empty state instead of a blank feed", async () => {
   await render(<ForYouScreen />);
   expect(screen.getByText("We're finding more for you")).toBeTruthy();
+});
+it("explains the 20-result feed and refreshes it every six hours", async () => {
+  await render(<ForYouScreen />);
+  expect(
+    screen.getByText(
+      "Discover up to 20 opportunities, each from a different source. Updated every 6 hours."
+    )
+  ).toBeTruthy();
+  expect(mockFeedOptions).toEqual({
+    refetchInterval: 6 * 60 * 60 * 1000,
+    staleTime: 6 * 60 * 60 * 1000,
+  });
 });
 it("shows the requested actions on each opportunity card", async () => {
   mockFeedItems = [
@@ -226,6 +254,24 @@ it("shows the requested actions on each opportunity card", async () => {
     screen.getByTestId("alert-opportunity-opportunity-1").props
       .accessibilityState.disabled
   ).toBe(false);
+});
+it("warns readers when a source is unverified", async () => {
+  mockFeedItems = [
+    {
+      id: "opportunity-unverified",
+      title: "New Fellowship",
+      summary: "A newly discovered opportunity.",
+      category: "jobs",
+      kind: "opportunity",
+      provider: "Provider",
+      reason: "Matches your interests.",
+      trust: "unverified",
+    },
+  ];
+
+  await render(<ForYouScreen />);
+
+  expect(screen.getByText("Unverified source")).toBeTruthy();
 });
 it("schedules a follow-up alert when no deadline is listed", async () => {
   mockFeedItems = [

@@ -6,6 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 import { Icon } from "#/components/heroui/icon";
 import { Text } from "#/components/heroui/text";
 import { ArrowLeftIcon } from "#/lib/icons";
+import { HomeHeaderTitle } from "./home-header-title";
 import { useSafeBack } from "./useSafeBack";
 
 function BackToHome() {
@@ -49,6 +50,17 @@ export const tabRootHeaderOptions = ({ pushed = false } = {}) => ({
   ...nativeHeaderOptions,
   headerLeft: pushed ? () => <BackToHome /> : undefined,
 });
+
+/** Home uses a yellow toolbar with dark controls for clear contrast. */
+export const homeHeaderOptions = {
+  ...tabRootHeaderOptions(),
+  headerStyle: { backgroundColor: "#FEF3C7" },
+  headerTintColor: "#111827",
+  headerTitleStyle: { fontFamily: "Inter-SemiBold", color: "#111827" },
+  headerTitle: () => <HomeHeaderTitle />,
+  headerTitleAlign: "left",
+  statusBarStyle: "dark",
+} as const satisfies NativeStackNavigationOptions;
 
 /** A title with a smaller line under it: centred on iOS, left on Android. */
 export function HeaderTitle({

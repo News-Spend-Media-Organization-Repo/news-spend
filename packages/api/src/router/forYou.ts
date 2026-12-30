@@ -12,6 +12,8 @@ import type {
 } from "@news-spend-media/payload/opportunities/model";
 import {
   DEFAULT_INTERESTS,
+  FOR_YOU_PAGE_SIZE,
+  MAX_FOR_YOU_RESULTS,
   readProfile,
 } from "@news-spend-media/payload/opportunities/model";
 import { opportunitySettings } from "@news-spend-media/payload/opportunities/settings";
@@ -187,11 +189,11 @@ const feedInput = z.object({
   category: z.string().max(100).optional(),
   query: z.string().max(120).default(""),
   offset: z.number().int().min(0).max(4999).default(0),
-  limit: z.number().int().min(1).max(30).default(20),
+  limit: z.number().int().min(1).max(30).default(FOR_YOU_PAGE_SIZE),
 });
 // The feed ranks up to `candidateLimit` populated docs (default 1,000, CMS
-// allows 5,000) on every call. 60/min comfortably covers paging at 20 items a
-// call plus category-chip and search refetches, while its own named bucket
+// allows 5,000) on every call. 60/min covers 20-item feed requests plus
+// category-chip and search refetches, while its own named bucket
 // keeps that cost from spending the shared public allowance.
 const feed = publicProcedure
   .use(
@@ -251,13 +253,38 @@ const feed = publicProcedure
       Date.now(),
       settings
     );
-    const items = ranked.slice(input.offset, input.offset + input.limit);
+    const sourceByOpportunityId = new Map(
+      result.docs.map((doc) => {
+        const source =
+          typeof doc.source === "object" ? doc.source.id : doc.source;
+        let sourceKey = source ? `source:${source}` : "";
+        if (!sourceKey) {
+          try {
+            sourceKey = `domain:${new URL(doc.canonicalUrl).hostname
+              .toLowerCase()
+              .replace(/^www\./, "")}`;
+          } catch {
+            sourceKey = `item:${doc.id}`;
+          }
+        }
+        return [doc.id, sourceKey] as const;
+      })
+    );
+    const seenSources = new Set<string>();
+    const diversified = ranked.filter((item) => {
+      const sourceKey = sourceByOpportunityId.get(item.id) ?? `item:${item.id}`;
+      if (seenSources.has(sourceKey)) {
+        return false;
+      }
+      seenSources.add(sourceKey);
+      return true;
+    });
+    const resultLimit = Math.min(diversified.length, MAX_FOR_YOU_RESULTS);
+    const pageEnd = Math.min(input.offset + input.limit, resultLimit);
+    const items = diversified.slice(input.offset, pageEnd);
     return {
       items,
-      nextOffset:
-        input.offset + input.limit < ranked.length
-          ? input.offset + input.limit
-          : null,
+      nextOffset: pageEnd < resultLimit ? pageEnd : null,
       guest: !userId,
       personalized: profile.personalized && profile.consent,
     };
@@ -549,7 +576,10 @@ const updateSaved = protectedNoGuestProcedure
         message: "Save this opportunity first",
       });
     }
-    if (input.reminderDays !== undefined && input.reminderInDays !== undefined) {
+    if (
+      input.reminderDays !== undefined &&
+      input.reminderInDays !== undefined
+    ) {
       throw new ORPCError("BAD_REQUEST", {
         message: "Choose either a deadline reminder or a follow-up reminder",
       });
@@ -586,7 +616,9 @@ const updateSaved = protectedNoGuestProcedure
       reminderAt =
         input.reminderInDays === null
           ? null
-          : new Date(Date.now() + input.reminderInDays * 86_400_000).toISOString();
+          : new Date(
+              Date.now() + input.reminderInDays * 86_400_000
+            ).toISOString();
       if (
         input.reminderInDays !== null &&
         (!reminderAt || Date.parse(reminderAt) <= Date.now())

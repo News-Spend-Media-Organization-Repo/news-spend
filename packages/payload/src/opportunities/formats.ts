@@ -5,6 +5,9 @@ export type FeedItem = {
   url: string;
   summary: string;
   date_published?: string;
+  image?: string;
+  banner_image?: string;
+  image_url?: string;
   tags?: string[];
   _newsspend?: Record<string, unknown>;
 };
@@ -44,6 +47,17 @@ function sameDomain(value: string, base: string): string | null {
   }
 }
 
+function safeImage(value: string, base: string): string | undefined {
+  try {
+    const url = new URL(value, base);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Reject XML entity declarations entirely; never resolve external entities. */
 function xmlFeed(body: string, base: string): ParsedFeed {
   if (/<!DOCTYPE|<!ENTITY/i.test(body)) {
@@ -73,16 +87,37 @@ function xmlFeed(body: string, base: string): ParsedFeed {
     if (!url) {
       continue;
     }
+    const description =
+      text("description") ||
+      text("summary") ||
+      text("content:encoded") ||
+      text("content");
+    const mediaImage = Array.from(entry.getElementsByTagName("media:content"))
+      .filter((node) => {
+        const type = node.getAttribute("type");
+        return !type || type.startsWith("image/");
+      })
+      .map((node) => node.getAttribute("url") || "")
+      .find(Boolean);
+    const thumbnailImage = entry
+      .getElementsByTagName("media:thumbnail")[0]
+      ?.getAttribute("url");
+    const enclosureImage = Array.from(entry.getElementsByTagName("enclosure"))
+      .filter((node) => node.getAttribute("type")?.startsWith("image/"))
+      .map((node) => node.getAttribute("url") || "")
+      .find(Boolean);
+    const embeddedImage = /<img\b[^>]*\bsrc=["']([^"']+)["']/i.exec(
+      description
+    )?.[1];
+    const image = [mediaImage, thumbnailImage, enclosureImage, embeddedImage]
+      .map((candidate) => (candidate ? safeImage(candidate, base) : undefined))
+      .find(Boolean);
     items.push({
       title: plain(text("title")),
       url,
-      summary: plain(
-        text("description") ||
-          text("summary") ||
-          text("content:encoded") ||
-          text("content")
-      ),
+      summary: plain(description),
       date_published: text("pubDate") || text("published") || text("updated"),
+      ...(image ? { image } : {}),
       tags: Array.from(entry.getElementsByTagName("category"))
         .map((node) => node.getAttribute("term") || node.textContent || "")
         .filter(Boolean),

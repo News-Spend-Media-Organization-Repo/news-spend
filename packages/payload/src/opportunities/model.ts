@@ -1,4 +1,8 @@
 /** Shared contracts. Keep this module free of server/native imports. */
+export const FOR_YOU_PAGE_SIZE = 20;
+export const MAX_FOR_YOU_RESULTS = 20;
+export const FOR_YOU_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 export const DEFAULT_INTERESTS = [
   {
     key: "jobs",

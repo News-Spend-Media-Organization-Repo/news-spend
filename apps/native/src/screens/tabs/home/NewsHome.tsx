@@ -24,8 +24,8 @@ import { useHomeHeader } from "#/navigation/useHomeHeader";
 import { onHomeTabRepeatPress } from "#/state/home-tab-repeat-press";
 import { setTabName } from "#/state/route-state";
 
-/** White at 70% over the navy bar: 8.5 to 1, where grey was 4.1. */
-const QUIET_TAB = "#b3bdc5";
+/** Muted brown remains readable on the pale yellow Home header. */
+const QUIET_TAB = "#6B5B33";
 /** Around each label, so a tab is easy to hit. */
 const TAB_PADDING = 4;
 /** The tab bar's own space around a label. */
@@ -46,11 +46,9 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
   useHomeHeader();
 
   /**
-   * The stack header above this screen is always navy, so the bar is always
-   * light. Declared here rather than in the navigator options: on iOS a mounted
-   * `expo-status-bar` from any other tab outranks `statusBarStyle`, and tabs
-   * stay mounted. Gated on focus so it stops fighting them when Home is not on
-   * screen.
+   * The yellow Home band needs dark status-bar icons. Declared here rather
+   * than only in navigator options: mounted tabs may otherwise override it.
+   * Gated on focus so it stops fighting them when Home is not on screen.
    */
   const isFocused = useIsFocused();
 
@@ -183,7 +181,7 @@ export default function NewsHome({ route }: StaticScreenProps<NewsHomeParams>) {
         }}
         scrollEnabled
         style={{
-          backgroundColor: "#00223d",
+          backgroundColor: "#FEF3C7",
           height: 35,
         }}
         tabStyle={{

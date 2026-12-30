@@ -11,12 +11,23 @@ jest.mock("#/components/heroui/icon", () => ({ Icon: () => null }));
 jest.mock("#/lib/icons", () => ({ ArrowLeftIcon: () => null }));
 
 import { useHeaderTitle } from "#/hooks/useNavigationHeader";
-import { nativeHeaderOptions } from "../native-header";
+import { homeHeaderOptions, nativeHeaderOptions } from "../native-header";
 
 const headerLeft = (canGoBack: boolean) =>
   nativeHeaderOptions.headerLeft({ canGoBack, tintColor: "#fff" });
 
 describe("native header", () => {
+  it("uses a yellow Home toolbar with dark controls and status bar", () => {
+    expect(homeHeaderOptions).toMatchObject({
+      headerStyle: { backgroundColor: "#FEF3C7" },
+      headerTintColor: "#111827",
+      headerTitleStyle: { color: "#111827" },
+      headerTitleAlign: "left",
+      statusBarStyle: "dark",
+    });
+    expect(homeHeaderOptions.headerTitle).toBeInstanceOf(Function);
+  });
+
   it("leaves Back to the phone when there is a screen underneath", () => {
     expect(headerLeft(true)).toBeUndefined();
   });

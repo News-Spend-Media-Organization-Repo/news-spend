@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { DEFAULT_PROFILE } from "@news-spend-media/payload/opportunities/model";
+import {
+  DEFAULT_INTERESTS,
+  DEFAULT_PROFILE,
+} from "@news-spend-media/payload/opportunities/model";
 import { call } from "@orpc/server";
 import { createFakePayload, expectError, mockContext } from "../test-utils";
 import { forYouRouter } from "./forYou";
@@ -21,11 +24,14 @@ const opportunity = {
   deadline: new Date(Date.now() + 30 * 86_400_000).toISOString(),
   source: { id: "source-1", status: "approved", trust: "official" },
 };
-function fixture(guest = false) {
+function fixture(
+  guest = false,
+  opportunities = [structuredClone(opportunity)]
+) {
   const payload = createFakePayload({
     collections: {
       users: [{ ...user, isAnonymous: guest }],
-      opportunities: [structuredClone(opportunity)],
+      opportunities: structuredClone(opportunities),
       "opportunity-profiles": [],
       "opportunity-events": [],
       "saved-opportunities": [],
@@ -58,6 +64,91 @@ describe("forYou API", () => {
       { context }
     );
     expect(result.items[0]?.id).toBe(opportunityId);
+  });
+  it("caps results at twenty across six-item pages", async () => {
+    const opportunities = Array.from({ length: 24 }, (_, index) => ({
+      ...structuredClone(opportunity),
+      id: `opportunity-${index}`,
+      title: `Opportunity ${index}`,
+      canonicalUrl: `https://example.org/opportunity-${index}`,
+      publishedAt: new Date(Date.now() - index * 1000).toISOString(),
+      source: {
+        id: `source-${index}`,
+        status: "approved",
+        trust: "official",
+      },
+    }));
+    const { context } = fixture(false, opportunities);
+    const items: { id: string }[] = [];
+    let offset = 0;
+
+    for (let pageNumber = 0; pageNumber < 4; pageNumber++) {
+      const result = await call(
+        forYouRouter.feed,
+        { offset, limit: 6 },
+        { context }
+      );
+      items.push(...result.items);
+      if (result.nextOffset === null) {
+        break;
+      }
+      offset = result.nextOffset;
+    }
+
+    expect(items).toHaveLength(20);
+    expect(new Set(items.map((item) => item.id)).size).toBe(20);
+    expect(
+      items.every((item) => opportunities.some((doc) => doc.id === item.id))
+    ).toBe(true);
+  });
+  it("loads all twenty distinct-source results on the first request", async () => {
+    const opportunities = Array.from({ length: 24 }, (_, index) => ({
+      ...structuredClone(opportunity),
+      id: `default-page-${index}`,
+      title: `Default page opportunity ${index}`,
+      canonicalUrl: `https://default-${index}.example/opportunity`,
+      publishedAt: new Date(Date.now() - index * 1000).toISOString(),
+      source: {
+        id: `default-source-${index}`,
+        title: `Default publisher ${index}`,
+        status: "approved",
+        trust: "official",
+      },
+    }));
+    const { context } = fixture(false, opportunities);
+    const result = await call(forYouRouter.feed, {}, { context });
+
+    expect(result.items).toHaveLength(20);
+    expect(result.nextOffset).toBeNull();
+    expect(new Set(result.items.map((item) => item.provider)).size).toBe(20);
+  });
+  it("shows each source once and labels the opportunity with its source", async () => {
+    const opportunities = Array.from({ length: 10 }, (_, index) => {
+      const sourceIndex = Math.floor(index / 2);
+      return {
+        ...structuredClone(opportunity),
+        id: `source-opportunity-${index}`,
+        title: `Opportunity ${index}`,
+        canonicalUrl: `https://publisher-${sourceIndex}.example/opportunity-${index}`,
+        publishedAt: new Date(Date.now() - index * 1000).toISOString(),
+        source: {
+          id: `source-${sourceIndex}`,
+          title: `Publisher ${sourceIndex}`,
+          status: "approved",
+          trust: "official",
+        },
+      };
+    });
+    const { context } = fixture(false, opportunities);
+    const result = await call(
+      forYouRouter.feed,
+      { offset: 0, limit: 20 },
+      { context }
+    );
+
+    expect(result.items).toHaveLength(5);
+    expect(result.nextOffset).toBeNull();
+    expect(new Set(result.items.map((item) => item.provider)).size).toBe(5);
   });
   it("returns an honest offline Live state until a stream is configured", async () => {
     const { context } = fixture(true);
@@ -169,11 +260,34 @@ describe("forYou API", () => {
     expect(result.suggestions).toHaveLength(0);
     expect(result.answer).toContain("No current opportunities");
   });
-  it("exposes all thirteen default categories", async () => {
+  it("exposes all thirteen default categories and 45 preferences", async () => {
     const { context } = fixture();
+    const catalog = await call(forYouRouter.catalog, undefined, { context });
+    expect(catalog).toHaveLength(13);
     expect(
-      await call(forYouRouter.catalog, undefined, { context })
-    ).toHaveLength(13);
+      catalog.reduce(
+        (total, interest) => total + interest.preferences.length,
+        0
+      )
+    ).toBe(45);
+  });
+  it("exposes every active preference from the CMS catalog", async () => {
+    const { context, payload } = fixture();
+    payload.docs("opportunity-interests").push(
+      ...DEFAULT_INTERESTS.map((interest, index) => ({
+        ...interest,
+        id: `interest-${index}`,
+        active: true,
+      }))
+    );
+    const catalog = await call(forYouRouter.catalog, undefined, { context });
+    expect(catalog).toHaveLength(13);
+    expect(
+      catalog.reduce(
+        (total, interest) => total + interest.preferences.length,
+        0
+      )
+    ).toBe(45);
   });
   it("rejects guest profile changes", async () => {
     const { context } = fixture(true);

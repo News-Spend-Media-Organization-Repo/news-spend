@@ -63,6 +63,14 @@ beforeAll(async () => {
   for (const collection of ["opportunities", "opportunity-sources"] as const) {
     await payload.delete({ collection, where: { id: { exists: true } } });
   }
+  await payload.updateGlobal({
+    slug: "opportunity-settings",
+    data: {
+      aiDiscoveryEnabled: false,
+      autoPublishOfficial: false,
+      discoveryIntervalHours: 6,
+    },
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -75,6 +83,10 @@ describe("discovery pipeline", () => {
   });
 
   it("holds new finds for review and merges the copy", async () => {
+    await payload.updateGlobal({
+      slug: "opportunity-settings",
+      data: { aiDiscoveryEnabled: true, autoPublishOfficial: false },
+    });
     const report = await runDiscovery(payload, { config, force: true });
     expect(report?.errors).toEqual([]);
     expect(report?.created).toBe(1);
@@ -106,10 +118,47 @@ describe("discovery pipeline", () => {
     expect((await all())[0]?.status).toBe("published");
   });
 
+  it("auto-publishes every discovery while keeping source trust unverified", async () => {
+    for (const collection of [
+      "opportunities",
+      "opportunity-sources",
+    ] as const) {
+      await payload.delete({ collection, where: { id: { exists: true } } });
+    }
+    await payload.updateGlobal({
+      slug: "opportunity-settings",
+      data: { aiDiscoveryEnabled: true, autoPublishOfficial: true },
+    });
+
+    const report = await runDiscovery(payload, { config, force: true });
+    const [item] = await all();
+    if (!item || typeof item.source !== "object") {
+      throw new Error("missing auto-published item or source");
+    }
+
+    expect(report?.created).toBe(1);
+    expect(item.status).toBe("published");
+    expect(item.reviewStatus).toBe("not-required");
+    expect(item.source.status).toBe("approved");
+    expect(item.source.trust).toBe("unverified");
+    expect(item.source.ownershipReview).toBe("unreviewed");
+    expect(item.source.reviewNotes).toContain(
+      "Ownership and trust remain unverified"
+    );
+  });
+
   it("does not queue closed finds", async () => {
     await payload.delete({
       collection: "opportunities",
       where: { id: { exists: true } },
+    });
+    await payload.delete({
+      collection: "opportunity-sources",
+      where: { id: { exists: true } },
+    });
+    await payload.updateGlobal({
+      slug: "opportunity-settings",
+      data: { aiDiscoveryEnabled: true, autoPublishOfficial: false },
     });
     const open = deadline;
     deadline = "2020-01-31";
@@ -118,9 +167,19 @@ describe("discovery pipeline", () => {
     deadline = open;
     await runDiscovery(payload, { config, force: true });
     const [item] = await all();
+    if (!item) {
+      throw new Error("missing open opportunity");
+    }
+    const sourceId =
+      typeof item.source === "object" ? item.source.id : item.source;
+    await payload.update({
+      collection: "opportunity-sources",
+      id: sourceId,
+      data: { status: "approved" },
+    });
     await payload.update({
       collection: "opportunities",
-      id: item?.id as string,
+      id: item.id,
       data: { reviewStatus: "approved" },
     });
   });

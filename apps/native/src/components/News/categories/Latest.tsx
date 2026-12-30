@@ -46,6 +46,7 @@ import { FeedMessage } from "../FeedMessage";
 import HomeListHeader from "../HomeListHeader";
 import HomeListSkeleton from "../HomeListSkeleton";
 import NewsItem from "../NewsItem";
+import PublisherNewsSection from "../PublisherNewsSection";
 import RelatedNews from "../RelatedNews";
 import {
   createTrendingVisibility,
@@ -108,6 +109,7 @@ const ROW_HEIGHTS: Record<string, number> = {
   gAd: 153,
   inHouse: 160,
   relatedNews: 345,
+  publisherNews: 370,
 };
 
 const rowType = (item: FeedItem): string | undefined => {
@@ -362,6 +364,9 @@ const Latest = memo(
         }
         if ("_type" in item && item._type === "books") {
           return <BooksSection books={item.data} />;
+        }
+        if ("_type" in item && item._type === "publisherNews") {
+          return <PublisherNewsSection stories={item.data} />;
         }
 
         const { bigIds, lineIds } = extraData ?? EMPTY_FEED;

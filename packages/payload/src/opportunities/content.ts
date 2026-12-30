@@ -14,7 +14,7 @@ export function contentFromDoc(doc: Opportunity): OpportunityContent {
     category: doc.category,
     kind: doc.kind,
     canonicalUrl: doc.canonicalUrl,
-    provider: doc.provider,
+    provider: source?.title || doc.provider,
     location: doc.location ?? "",
     preferences: Array.isArray(doc.preferences)
       ? doc.preferences.filter((p): p is string => typeof p === "string")

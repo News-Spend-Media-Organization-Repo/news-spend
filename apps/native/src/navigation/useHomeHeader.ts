@@ -34,11 +34,15 @@ export function useHomeHeader() {
     right: [
       {
         label: "Search",
+        color: "#111827",
+        fill: "#FBBF24",
         icon: { symbol: "magnifyingglass", android: MagnifyingGlassIcon },
         onPress: () => navigation.navigate("Search"),
       },
       {
         label: `Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`,
+        color: "#111827",
+        fill: "#FBBF24",
         icon: { symbol: "bell", android: BellIcon },
         badge: unreadCount,
         onPress: () => navigation.navigate("NotificationsInbox"),

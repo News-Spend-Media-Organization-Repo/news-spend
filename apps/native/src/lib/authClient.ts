@@ -69,7 +69,17 @@ export const authClient = createAuthClient({
   baseURL: getBaseUrl(),
   disableDefaultFetchPlugins: true,
   fetchOptions: {
-    customFetchImpl: fetchWithRetry,
+    // Local Replit preview only: Expo Go reports an exp:// address, which the
+    // server rejects, so present the app's own scheme.
+    customFetchImpl: process.env.EXPO_PUBLIC_PREVIEW
+      ? (input, init) => {
+          const headers = new Headers(init?.headers);
+          if (headers.has("expo-origin")) {
+            headers.set("expo-origin", "news-spend://");
+          }
+          return fetchWithRetry(input, { ...init, headers });
+        }
+      : fetchWithRetry,
     // Asks for codes the verification screen has boxes for; see #/lib/otp.
     headers: { [OTP_LENGTH_HEADER]: String(OTP_LENGTH) },
   },

@@ -16,12 +16,14 @@ import {
   orderHomeFeed,
   startOfFeed,
 } from "./home-feed-order";
+import { fetchPublisherNews } from "./publisher-feed";
 import { CAROUSEL_SIZE, trendingStories, unmetStories } from "./trending";
 
 const STORIES_PER_PAGE = 10;
 /** Everyone on the same page within this long gets the same one. */
 const PAGE_TTL_S = 90;
 const PARTNER_TTL_S = 5 * 60;
+const PUBLISHER_NEWS_TTL_S = 15 * 60;
 /**
  * How long the same ads and promos stay in the same places. Coming back from a
  * story must not change what is around it, or make Google load new ads.
@@ -190,7 +192,11 @@ async function upcomingEvents(shows: Context["shows"]): Promise<ListedEvent[]> {
 }
 
 async function buildPage(
-  { payload, shows }: Pick<Context, "payload" | "shows">,
+  {
+    payload,
+    shows,
+    publisherNewsFetcher,
+  }: Pick<Context, "payload" | "shows" | "publisherNewsFetcher">,
   settings: HomeFeedSettings,
   after: Cursor | null,
   fresh: boolean
@@ -205,33 +211,47 @@ async function buildPage(
         : Math.floor(Date.now() / SEED_MS).toString(36)
     );
 
-  const [{ stories, more }, ads, promos, books, events] = await Promise.all([
-    nextStories(payload, after, carousel),
-    partnerPool("ads", () =>
-      fetchPartnerContent({
-        payload,
-        placements: [ADS_PLACEMENT],
-        limit: PARTNER_POOL,
-      })
-    ),
-    settings.promoVideos
-      ? partnerPool("promos", () =>
-          fetchPromoMedia({ payload, limit: PARTNER_POOL })
-        )
-      : [],
-    settings.booksAfter === null || from.booksDone
-      ? []
-      : partnerPool("books", () =>
-          fetchPartnerContent({
-            payload,
-            placements: [BOOKS_PLACEMENT],
-            limit: PARTNER_POOL,
-          })
-        ),
-    settings.eventsAfter === null || from.eventsDone
-      ? []
-      : upcomingEvents(shows),
-  ]);
+  const [{ stories, more }, ads, promos, books, events, publisherNews] =
+    await Promise.all([
+      nextStories(payload, after, carousel),
+      partnerPool("ads", () =>
+        fetchPartnerContent({
+          payload,
+          placements: [ADS_PLACEMENT],
+          limit: PARTNER_POOL,
+        })
+      ),
+      settings.promoVideos
+        ? partnerPool("promos", () =>
+            fetchPromoMedia({ payload, limit: PARTNER_POOL })
+          )
+        : [],
+      settings.booksAfter === null || from.booksDone
+        ? []
+        : partnerPool("books", () =>
+            fetchPartnerContent({
+              payload,
+              placements: [BOOKS_PLACEMENT],
+              limit: PARTNER_POOL,
+            })
+          ),
+      settings.eventsAfter === null || from.eventsDone
+        ? []
+        : upcomingEvents(shows),
+      after
+        ? Promise.resolve({ items: [], failures: [] })
+        : withCache(
+            "news:publisher-feeds:v1",
+            { ttl: PUBLISHER_NEWS_TTL_S, forceRefresh: fresh },
+            () => (publisherNewsFetcher ?? fetchPublisherNews)()
+          ),
+    ]);
+  for (const failure of publisherNews.failures) {
+    payload.logger.warn(
+      { source: failure.source, error: failure.message },
+      "Publisher news feed unavailable"
+    );
+  }
 
   const { rows, bigIds, progress, relatedRows } = orderHomeFeed(
     {
@@ -253,6 +273,16 @@ async function buildPage(
 
   const last = stories.at(-1);
   const before = last ? publishDate(last) : null;
+  const publisherRows: HomeFeedRow[] = publisherNews.items.length
+    ? [
+        {
+          _type: "publisherNews",
+          type: "publisherNews",
+          id: "home-publisher-news",
+          data: publisherNews.items,
+        },
+      ]
+    : [];
   let offered = after?.offered ?? [];
   if (before) {
     for (const row of relatedRows) {
@@ -268,7 +298,7 @@ async function buildPage(
   }
 
   return {
-    docs: rows.filter(
+    docs: [...publisherRows, ...rows].filter(
       (row) =>
         !("_type" in row && row._type === "relatedNews") || row.data.length > 0
     ),
@@ -295,7 +325,7 @@ async function buildPage(
 
 /** One page of Home's feed, or null when the cursor is not one of ours. */
 export async function homeFeedPage(
-  context: Pick<Context, "payload" | "shows">,
+  context: Pick<Context, "payload" | "shows" | "publisherNewsFetcher">,
   { cursor, forceRefresh }: { cursor: string | null; forceRefresh: boolean }
 ): Promise<HomeFeedPage | null> {
   const after = cursor ? readCursor(cursor) : null;
