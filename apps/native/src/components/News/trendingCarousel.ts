@@ -11,6 +11,7 @@ export type TrendingVisibility = {
 export const FEED_PADDING_TOP = 15;
 
 export const TRENDING_AUTO_ADVANCE_MS = 5000;
+export const TRENDING_PUBLISHER_STORY_COUNT = 6;
 
 export const createTrendingVisibility = (): TrendingVisibility => ({
   visible: true,

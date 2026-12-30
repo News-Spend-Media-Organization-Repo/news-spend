@@ -39,6 +39,8 @@ const eventSchema = z.object({
   timestamp: z.string().optional(),
 });
 
+const PUBLISHER_ID_PREFIX = "publisher-";
+
 /**
  * Batch track events, called from the mobile analytics client.
  *
@@ -64,14 +66,23 @@ const track = publicProcedure
     const userId = context.user?.id ?? null;
 
     // Resolve all article IDs up front to validate they exist
-    const articleIds = [...new Set(events.map((e) => e.articleId))];
-    const articles = await payload.find({
-      collection: "news",
-      where: { id: { in: articleIds } },
-      limit: articleIds.length,
-      depth: 0,
-      select: {},
-    });
+    const articleIds = [
+      ...new Set(
+        events
+          .map((e) => e.articleId)
+          .filter((id) => !id.startsWith(PUBLISHER_ID_PREFIX))
+      ),
+    ];
+    const articles =
+      articleIds.length > 0
+        ? await payload.find({
+            collection: "news",
+            where: { id: { in: articleIds } },
+            limit: articleIds.length,
+            depth: 0,
+            select: {},
+          })
+        : { docs: [] };
 
     const validIds = new Set(articles.docs.map((a) => a.id));
     const accepted = events.filter((e) => validIds.has(e.articleId));

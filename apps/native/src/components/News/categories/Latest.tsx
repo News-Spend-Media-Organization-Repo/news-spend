@@ -46,10 +46,13 @@ import { FeedMessage } from "../FeedMessage";
 import HomeListHeader from "../HomeListHeader";
 import HomeListSkeleton from "../HomeListSkeleton";
 import NewsItem from "../NewsItem";
-import PublisherNewsSection from "../PublisherNewsSection";
+import PublisherNewsSection, {
+  type PublisherStory,
+} from "../PublisherNewsSection";
 import RelatedNews from "../RelatedNews";
 import {
   createTrendingVisibility,
+  TRENDING_PUBLISHER_STORY_COUNT,
   type TrendingVisibility,
 } from "../trendingCarousel";
 import { rowsWithLine } from "./feedOrder";
@@ -57,6 +60,7 @@ import { buildLatestViewabilityPairs } from "./feedViewability";
 
 type FeedPage = RouterOutputs["news"]["feed"];
 type FeedItem = FeedPage["docs"][number];
+type PublisherNewsRow = Extract<FeedItem, { _type: "publisherNews" }>;
 type HomeFeed = {
   rows: FeedItem[];
   /** Stories shown with their photo across the screen. */
@@ -74,18 +78,30 @@ const EMPTY_FEED: HomeFeed = {
   lineIds: new Set(),
 };
 
+function publisherStoriesRemaining(
+  stories: PublisherNewsRow["data"],
+  usedAsTrending: boolean
+) {
+  return usedAsTrending
+    ? stories.slice(TRENDING_PUBLISHER_STORY_COUNT)
+    : stories;
+}
+
 const MemoizedListHeader = memo(
   ({
     news,
+    publisherStories,
     specialCoverage,
     trendingVisibility,
   }: {
     news: News[];
+    publisherStories: PublisherStory[];
     specialCoverage: News[];
     trendingVisibility: RefObject<TrendingVisibility>;
   }) => (
     <HomeListHeader
       news={news}
+      publisherStories={publisherStories}
       specialCoverage={specialCoverage}
       trendingVisibility={trendingVisibility}
     />
@@ -237,6 +253,13 @@ const Latest = memo(
       };
     }, [news, eventsEnabled]);
     feedRowsRef.current = feed.rows;
+    const cmsTrending = news?.pages[0]?.trending ?? NO_STORIES;
+    const publisherNewsRow = feed.rows.find(
+      (row): row is PublisherNewsRow =>
+        "_type" in row && row._type === "publisherNews"
+    );
+    const publisherStories = publisherNewsRow?.data ?? [];
+    const usesPublisherTrendingFallback = cmsTrending.length === 0;
 
     // Tell the ad cache which ids are this feed's ad slots, in order, so a
     // rebuilt feed (new ids) finds the ads it already loaded. Done in
@@ -366,7 +389,14 @@ const Latest = memo(
           return <BooksSection books={item.data} />;
         }
         if ("_type" in item && item._type === "publisherNews") {
-          return <PublisherNewsSection stories={item.data} />;
+          return (
+            <PublisherNewsSection
+              stories={publisherStoriesRemaining(
+                item.data,
+                usesPublisherTrendingFallback
+              )}
+            />
+          );
         }
 
         const { bigIds, lineIds } = extraData ?? EMPTY_FEED;
@@ -423,7 +453,7 @@ const Latest = memo(
         }
         return null;
       },
-      [getMediaRefCallback]
+      [getMediaRefCallback, usesPublisherTrendingFallback]
     );
 
     const FooterItem = useCallback(
@@ -556,7 +586,8 @@ const Latest = memo(
           // With nothing loaded, the headings would stand over empty space.
           news ? (
             <MemoizedListHeader
-              news={news.pages[0]?.trending ?? NO_STORIES}
+              news={cmsTrending}
+              publisherStories={publisherStories}
               /**
                * Always empty: Special Coverage is video news, and video is
                * switched off server-side — the News collection offers only

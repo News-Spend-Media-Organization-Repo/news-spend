@@ -12,7 +12,7 @@ import type { RouterOutputs } from "#/lib/orpc";
 
 type FeedDoc = RouterOutputs["news"]["feed"]["docs"][number];
 type PublisherNewsRow = Extract<FeedDoc, { _type: "publisherNews" }>;
-type PublisherStory = PublisherNewsRow["data"][number];
+export type PublisherStory = PublisherNewsRow["data"][number];
 
 function publishedDate(value: string | null): string | null {
   if (!value) {

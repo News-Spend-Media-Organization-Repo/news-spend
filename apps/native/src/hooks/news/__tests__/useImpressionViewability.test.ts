@@ -64,7 +64,7 @@ describe("useImpressionViewability", () => {
     );
   });
 
-  it("ignores items that left view or carry no id", async () => {
+  it("ignores items that left view, carry no id, or are publisher records", async () => {
     const { result } = await renderHook(() =>
       useImpressionViewability("HomeTrending")
     );
@@ -74,6 +74,7 @@ describe("useImpressionViewability", () => {
         { index: 0, isViewable: false, item: { id: "a" } },
         { index: 1, isViewable: true, item: {} },
         { index: 2, isViewable: true, item: null },
+        { index: 3, isViewable: true, item: { id: "publisher-live-123" } },
       ],
     });
 

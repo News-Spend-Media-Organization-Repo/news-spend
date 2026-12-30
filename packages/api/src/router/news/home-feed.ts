@@ -17,19 +17,21 @@ import {
   orderHomeFeed,
   startOfFeed,
 } from "./home-feed-order";
+import { fetchNewsApiCached } from "./newsapi";
 import {
   fetchPublisherNews,
   mergePublisherNewsResults,
   type PublisherNewsResult,
 } from "./publisher-feed";
-import { fetchNewsApiCached } from "./newsapi";
 import { CAROUSEL_SIZE, trendingStories, unmetStories } from "./trending";
 
 const STORIES_PER_PAGE = 10;
 /** Everyone on the same page within this long gets the same one. */
 const PAGE_TTL_S = 90;
 const PARTNER_TTL_S = 5 * 60;
-const PUBLISHER_NEWS_TTL_S = 15 * 60;
+// Home checks every minute; keep publisher feeds fresh without polling sources
+// on every client request. Pull-to-refresh can still bypass this cache.
+const PUBLISHER_NEWS_TTL_S = 5 * 60;
 /**
  * How long the same ads and promos stay in the same places. Coming back from a
  * story must not change what is around it, or make Google load new ads.

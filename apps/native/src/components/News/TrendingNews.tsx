@@ -4,11 +4,12 @@ import {
   type LegendListRenderItemProps,
 } from "@legendapp/list/react-native";
 import type { News } from "@news-spend-media/payload/types";
-import { useIsFocused } from "@react-navigation/native";
+import { useIsFocused, useNavigation } from "@react-navigation/native";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import {
   Dimensions,
+  Image,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -20,13 +21,16 @@ import { ScrollView } from "react-native-gesture-handler";
 import { useImpressionViewability } from "#/hooks/news/useImpressionViewability";
 import { useMovesByItself } from "#/hooks/useMovesByItself";
 import { getImageData } from "#/utils/getImageData";
+import { shortTimeAgo } from "#/utils/shortTimeAgo";
 import { Text } from "../heroui/text";
 import { SizedImage } from "../SizedImage";
 import { ABOVE_CENTRE } from "./BigStory";
+import type { PublisherStory } from "./PublisherNewsSection";
 import { StoryFoot, storyLabel } from "./StoryFoot";
 import {
   nextTrendingIndex,
   TRENDING_AUTO_ADVANCE_MS,
+  TRENDING_PUBLISHER_STORY_COUNT,
   type TrendingDirection,
   type TrendingVisibility,
 } from "./trendingCarousel";
@@ -39,24 +43,51 @@ const GAP = 10;
 const PHOTO_HEIGHT = 168;
 /** Two lines of title and the line under them, at the usual text size. */
 const TEXT_HEIGHT = 100;
+const PUBLISHER_TEXT_HEIGHT = 148;
 const TITLE_HEIGHT = 44;
 const ITEM_WIDTH = Dimensions.get("window").width * 0.87;
 const FULL_SIZE = ITEM_WIDTH + GAP;
 
 const CustomScrollView = (props: ScrollViewProps) => <ScrollView {...props} />;
+type TrendingItem = News | PublisherStory;
+
+function publishedDate(value: string | null): string {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+  }).format(date);
+}
 
 export default function TrendingNews({
   news,
+  publisherStories = [],
   visibilityRef,
 }: {
   news: News[];
+  publisherStories?: PublisherStory[];
   visibilityRef?: RefObject<TrendingVisibility>;
 }) {
   const listRef = useRef<LegendListRef | null>(null);
   const focused = useIsFocused();
   const movesByItself = useMovesByItself();
   const { fontScale } = useWindowDimensions();
-  const height = PHOTO_HEIGHT + Math.ceil(TEXT_HEIGHT * Math.max(1, fontScale));
+  const stories: TrendingItem[] =
+    news.length > 0
+      ? news
+      : publisherStories.slice(0, TRENDING_PUBLISHER_STORY_COUNT);
+  const height =
+    PHOTO_HEIGHT +
+    Math.ceil(
+      (news.length > 0 ? TEXT_HEIGHT : PUBLISHER_TEXT_HEIGHT) *
+        Math.max(1, fontScale)
+    );
   const indexRef = useRef(0);
   const directionRef = useRef<TrendingDirection>(1);
   const draggingRef = useRef(false);
@@ -64,13 +95,16 @@ export default function TrendingNews({
   const restartAutoAdvanceRef = useRef<() => void>(() => {
     // Replaced once the interval effect mounts.
   });
-  const count = news.length;
+  const count = stories.length;
   const viewabilityConfigCallbackPairs =
     useImpressionViewability("HomeTrending");
   const renderItem = useCallback(
-    ({ item }: LegendListRenderItemProps<News>) => (
-      <TrendingNewsItem height={height} item={item} />
-    ),
+    ({ item }: LegendListRenderItemProps<TrendingItem>) =>
+      "source" in item ? (
+        <PublisherTrendingNewsItem height={height} item={item} />
+      ) : (
+        <TrendingNewsItem height={height} item={item} />
+      ),
     [height]
   );
 
@@ -139,10 +173,23 @@ export default function TrendingNews({
     [count]
   );
 
+  if (count === 0) {
+    return (
+      <View
+        className="mx-4 justify-center rounded-2xl bg-news-frame-bg px-5"
+        style={{ height: PHOTO_HEIGHT + TEXT_HEIGHT }}
+      >
+        <Text className="font-semibold text-news-frame-fg">
+          No current headlines are available. Check back shortly.
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <LegendList
       contentContainerStyle={{ gap: GAP, paddingHorizontal: EDGE }}
-      data={news}
+      data={stories}
       decelerationRate="fast"
       estimatedItemSize={ITEM_WIDTH}
       horizontal
@@ -159,10 +206,97 @@ export default function TrendingNews({
       snapToAlignment="start"
       snapToInterval={FULL_SIZE}
       style={{ height }}
-      viewabilityConfigCallbackPairs={viewabilityConfigCallbackPairs}
+      // Publisher records use synthetic ids; only CMS UUIDs belong in news
+      // impression analytics.
+      viewabilityConfigCallbackPairs={
+        news.length > 0 ? viewabilityConfigCallbackPairs : undefined
+      }
     />
   );
 }
+
+const PublisherTrendingNewsItem = ({
+  item,
+  height,
+}: {
+  item: PublisherStory;
+  height: number;
+}) => {
+  const navigation = useNavigation("NewsHome");
+  const dateAndAge = [
+    publishedDate(item.publishedAt),
+    shortTimeAgo(item.publishedAt),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <Pressable
+      accessibilityLabel={`Open ${item.title} from ${item.source}`}
+      accessibilityRole="button"
+      className="overflow-hidden rounded-2xl bg-news-frame-bg"
+      onPress={() =>
+        navigation.navigate("InAppBrowser", {
+          url: item.url,
+          title: item.title,
+          confirmOnLeave: false,
+        })
+      }
+      style={{ height, width: ITEM_WIDTH }}
+    >
+      {item.imageUrl ? (
+        <Image
+          accessibilityLabel={`Image for ${item.title}`}
+          resizeMode="cover"
+          source={{ uri: item.imageUrl }}
+          style={{ height: PHOTO_HEIGHT, width: "100%" }}
+        />
+      ) : (
+        <View
+          className="bg-s-75"
+          style={{ height: PHOTO_HEIGHT, width: "100%" }}
+        />
+      )}
+      <View className="flex-1 justify-between gap-2 px-4 pt-3 pb-3.5">
+        <View className="gap-1.5">
+          <View className="flex-row items-center justify-between gap-2">
+            <Text
+              className="shrink font-semibold text-[12px] text-news-frame-muted"
+              numberOfLines={1}
+            >
+              {item.source}
+            </Text>
+            {dateAndAge ? (
+              <Text
+                className="shrink-0 text-[12px] text-news-frame-muted"
+                numberOfLines={1}
+              >
+                {dateAndAge}
+              </Text>
+            ) : null}
+          </View>
+          <Text
+            className="font-bold text-[17px]/[22px] text-news-frame-fg"
+            numberOfLines={2}
+          >
+            {item.title}
+          </Text>
+          {item.summary ? (
+            <Text
+              className="text-[13px]/[18px] text-news-frame-muted"
+              numberOfLines={2}
+            >
+              {item.summary}
+            </Text>
+          ) : null}
+        </View>
+        <Text className="font-semibold text-[12px] text-news-frame-muted">
+          Read inside NewsSpend
+        </Text>
+      </View>
+    </Pressable>
+  );
+};
 
 const TrendingNewsItem = ({ item, height }: { item: News; height: number }) => {
   const { url, fallbackUrl, blurhash } = getImageData(item?.image, "mobile");

@@ -56,7 +56,13 @@ export function useImpressionViewability(screen: string) {
       viewabilityConfig: IMPRESSION_VIEWABILITY_CONFIG,
       onViewableItemsChanged: ({ changed }: { changed: ImpressionToken[] }) => {
         for (const token of changed) {
-          if (token.isViewable && token.item?.id) {
+          // Publisher feed cards have synthetic ids, not CMS UUIDs. They
+          // cannot be recorded by the CMS-backed news analytics endpoint.
+          if (
+            token.isViewable &&
+            token.item?.id &&
+            !token.item.id.startsWith("publisher-")
+          ) {
             trackRef.current(
               { id: token.item.id, slug: token.item.slug },
               token.index,

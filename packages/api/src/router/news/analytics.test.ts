@@ -82,6 +82,39 @@ describe("newsAnalyticsRouter.track", () => {
     expect(result.dropped).toBe(1);
   });
 
+  it("drops synthetic publisher IDs before querying the UUID-backed news table", async () => {
+    const payload = createFakePayload({
+      collections: {
+        news: [],
+      },
+    });
+    const drizzle = stubDrizzle(payload, []);
+    const ctx = mockContext({ payload });
+
+    const result = await call(
+      newsAnalyticsRouter.track,
+      {
+        events: [
+          {
+            articleId: "publisher-live-123",
+            event: "impression",
+            sessionId: "sess-1",
+            deviceId: "device-1",
+          },
+        ],
+      },
+      { context: ctx }
+    );
+
+    expect(result).toEqual({
+      inserted: 0,
+      duplicates: 0,
+      failed: 0,
+      dropped: 1,
+    });
+    expect(drizzle.queries).toHaveLength(0);
+  });
+
   it("returns correct shape with multiple events", async () => {
     const payload = createFakePayload({
       collections: {
