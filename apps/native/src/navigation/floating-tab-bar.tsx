@@ -121,6 +121,14 @@ export function FloatingTabBar({
           const color = focused ? "#FFFFFF" : "#D7E3EC";
 
           const onPress = () => {
+            if (route.name === "More") {
+              // More is intentionally not a selectable tab. Open its root-stack
+              // sheet directly so Android's custom bar does not rely on a
+              // tabPress listener for a tab that never dispatches selection.
+              navigation.dispatch(CommonActions.navigate("MoreSheet"));
+              return;
+            }
+
             const repeated = focused && selectable;
             const event = navigation.emit({
               type: "tabPress",

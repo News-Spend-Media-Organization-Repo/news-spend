@@ -22,7 +22,7 @@ const emit = jest.fn(() => ({ defaultPrevented: false }));
 const dispatch = jest.fn();
 
 const props = (index = 0, options: Record<string, object> = {}) => {
-  const routes = ["Home", "Discover", "Shop", "Me"].map((name) => ({
+  const routes = ["Home", "Discover", "Shop", "Me", "More"].map((name) => ({
     key: `${name}-key`,
     name,
   }));
@@ -91,6 +91,23 @@ describe("floating tab bar", () => {
 
     expect(emit).toHaveBeenCalledTimes(1);
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("opens the More sheet from the non-selectable More button", async () => {
+    await render(
+      <FloatingTabBar
+        {...props(0, { More: { tabBarSelectionEnabled: false } })}
+      />
+    );
+    await fireEvent.press(screen.getByRole("tab", { name: "More" }));
+
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "NAVIGATE",
+        payload: expect.objectContaining({ name: "MoreSheet" }),
+      })
+    );
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it("tells lists how much room to leave", async () => {
