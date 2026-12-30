@@ -32,6 +32,7 @@ const PARTNER_TTL_S = 5 * 60;
 // Home checks every minute; keep publisher feeds fresh without polling sources
 // on every client request. Pull-to-refresh can still bypass this cache.
 const PUBLISHER_NEWS_TTL_S = 5 * 60;
+const HOME_CMS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /**
  * How long the same ads and promos stay in the same places. Coming back from a
  * story must not change what is around it, or make Google load new ads.
@@ -104,6 +105,22 @@ export type HomeFeedPage = {
 
 const publishDate = (story: News) => new Date(story.publishedAt).toISOString();
 
+/** Only CMS articles published within the last day belong in Home. */
+function isFreshHomeCmsStory(
+  story: Pick<News, "publishedAt">,
+  now: Date
+): boolean {
+  const publishedAt =
+    typeof story.publishedAt === "string"
+      ? Date.parse(story.publishedAt)
+      : Number.NaN;
+  return (
+    Number.isFinite(publishedAt) &&
+    publishedAt >= now.getTime() - HOME_CMS_MAX_AGE_MS &&
+    publishedAt <= now.getTime()
+  );
+}
+
 /**
  * The stories after the ones already given. Follows the last story's date, not
  * a page number, so one published meanwhile does not push a story the reader
@@ -112,11 +129,20 @@ const publishDate = (story: News) => new Date(story.publishedAt).toISOString();
 async function nextStories(
   payload: Context["payload"],
   after: Cursor | null,
-  carousel: string[]
+  carousel: string[],
+  now: Date
 ): Promise<{ stories: News[]; more: boolean }> {
   const and: Where[] = [
     { type: { equals: "article" } },
     { _status: { equals: "published" } },
+    {
+      publishedAt: {
+        greater_than_equal: new Date(
+          now.getTime() - HOME_CMS_MAX_AGE_MS
+        ).toISOString(),
+      },
+    },
+    { publishedAt: { less_than_equal: now.toISOString() } },
   ];
   if (carousel.length > 0) {
     and.push({ id: { not_in: carousel } });
@@ -267,6 +293,7 @@ async function loadPageContent({
   carousel,
   fresh,
   from,
+  now,
   publisherNewsFetcher,
   newsApiFetcher,
 }: {
@@ -277,12 +304,13 @@ async function loadPageContent({
   carousel: string[];
   fresh: boolean;
   from: FeedProgress;
+  now: Date;
   publisherNewsFetcher: Context["publisherNewsFetcher"];
   newsApiFetcher: Context["newsApiFetcher"];
 }): Promise<PageContent> {
   const [{ stories, more }, ads, promos, books, events, homeNews] =
     await Promise.all([
-      nextStories(payload, after, carousel),
+      nextStories(payload, after, carousel, now),
       partnerPool("ads", () =>
         fetchPartnerContent({
           payload,
@@ -327,7 +355,12 @@ async function buildPage(
   after: Cursor | null,
   fresh: boolean
 ): Promise<HomeFeedPage> {
-  const trending = after ? null : await trendingStories(payload, CAROUSEL_SIZE);
+  const now = new Date();
+  const trending = after
+    ? null
+    : (await trendingStories(payload, CAROUSEL_SIZE)).filter((story) =>
+        isFreshHomeCmsStory(story, now)
+      );
   const carousel = after?.carousel ?? (trending ?? []).map((story) => story.id);
   const from =
     after?.progress ??
@@ -346,6 +379,7 @@ async function buildPage(
       carousel,
       fresh,
       from,
+      now,
       publisherNewsFetcher,
       newsApiFetcher,
     });
@@ -395,13 +429,15 @@ async function buildPage(
   let offered = after?.offered ?? [];
   if (before) {
     for (const row of relatedRows) {
-      row.data = await unmetStories({
-        payload,
-        onScreen: [...carousel, ...stories.map((story) => story.id)],
-        reachedBack: before,
-        offered,
-        forceRefresh: fresh,
-      });
+      row.data = (
+        await unmetStories({
+          payload,
+          onScreen: [...carousel, ...stories.map((story) => story.id)],
+          reachedBack: before,
+          offered,
+          forceRefresh: fresh,
+        })
+      ).filter((story) => isFreshHomeCmsStory(story, now));
       offered = [...offered, ...row.data.map((story) => story.id)];
     }
   }

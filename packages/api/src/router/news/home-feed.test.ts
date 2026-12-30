@@ -8,9 +8,9 @@ import { newsRouter } from ".";
 
 type Doc = Record<string, unknown>;
 
-/** Number 0 is the newest, one hour apart. */
+/** Number 0 is the newest, thirty minutes apart. */
 const publishedAt = (index: number) =>
-  new Date(Date.UTC(2026, 5, 30) - index * 3_600_000).toISOString();
+  new Date(Date.now() - index * 1_800_000).toISOString();
 
 const story = (index: number, overrides: Doc = {}): Doc => ({
   id: `n${index}`,
@@ -145,7 +145,10 @@ describe("newsRouter.feed", () => {
     const first = await page();
     await payload.create({
       collection: "news",
-      data: story(-1) as never,
+      data: story(-1, {
+        createdAt: new Date().toISOString(),
+        publishedAt: new Date().toISOString(),
+      }) as never,
     });
     const second = await page(first.nextCursor);
 
@@ -299,6 +302,43 @@ describe("newsRouter.feed", () => {
         title: "A live Nigeria headline",
         imageUrl: "https://images.example.com/story.jpg",
       })
+    );
+  });
+
+  it("hides CMS stories older than 24 hours but keeps publisher API items", async () => {
+    const staleAt = new Date(Date.now() - 25 * 3_600_000).toISOString();
+    const stale = story(0, {
+      id: "stale-cms",
+      createdAt: staleAt,
+      publishedAt: staleAt,
+    });
+    const staleApiItem = {
+      id: "newsapi-older-item",
+      source: "Daily News",
+      title: "An older API headline",
+      summary: "This remains in the live API source row.",
+      url: "https://daily.example.com/older-story",
+      publishedAt: staleAt,
+      imageUrl: null,
+    };
+    const result = await setup({
+      news: [...manyStories(8), stale],
+      newsApiItems: [staleApiItem],
+    }).page();
+
+    expect(result.trending?.map(({ id }) => id)).toEqual([
+      "n0",
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5",
+      "n6",
+    ]);
+    expect(storyIds(result)).toEqual(["n7"]);
+    expect(storyIds(result)).not.toContain("stale-cms");
+    expect(rowOf(result, "publisherNews")?.data).toContainEqual(
+      expect.objectContaining({ id: "newsapi-older-item" })
     );
   });
 
