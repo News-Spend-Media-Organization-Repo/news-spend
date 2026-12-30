@@ -106,15 +106,23 @@ function EventsSection({ events }: { events: EventRowEvent[] }) {
       }
       title="Upcoming events"
     >
-      <ScrollView
-        contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {events.map((event) => (
-          <EventCard event={event} key={event.id} />
-        ))}
-      </ScrollView>
+      {events.length > 0 ? (
+        <ScrollView
+          contentContainerStyle={{ gap: 10, paddingHorizontal: 16 }}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+        >
+          {events.map((event) => (
+            <EventCard event={event} key={event.id} />
+          ))}
+        </ScrollView>
+      ) : (
+        <View className="px-4 pb-2">
+          <Text className="text-muted text-sm">
+            No upcoming events are available right now.
+          </Text>
+        </View>
+      )}
     </FeedSection>
   );
 }

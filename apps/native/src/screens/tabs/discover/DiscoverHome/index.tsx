@@ -135,6 +135,11 @@ function DiscoverHome({ route }: StaticScreenProps<DiscoverHomeParams>) {
               onSeeAllEvents={() => tabsRef.current?.jumpToTab("events")}
             />
           </Tabs.Tab>
+          {eventsEnabled ? (
+            <Tabs.Tab label="Events" name="events">
+              <EventsScreen />
+            </Tabs.Tab>
+          ) : null}
           <Tabs.Tab label="Apps" name="apps">
             <AppTab />
           </Tabs.Tab>
@@ -147,11 +152,6 @@ function DiscoverHome({ route }: StaticScreenProps<DiscoverHomeParams>) {
           <Tabs.Tab label="Surveys" name="surveys">
             <SurveyTab />
           </Tabs.Tab>
-          {eventsEnabled ? (
-            <Tabs.Tab label="Events" name="events">
-              <EventsScreen />
-            </Tabs.Tab>
-          ) : null}
         </Tabs.Container>
       </TabBarHeightProvider>
     </Screen>

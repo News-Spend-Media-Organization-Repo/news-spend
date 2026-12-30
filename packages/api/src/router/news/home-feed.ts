@@ -11,12 +11,18 @@ import { readHomeFeedSettings } from "../appSettings";
 import { type ListedEvent, listedEvents } from "../events";
 import { fetchPartnerContent, fetchPromoMedia } from "./content-fetchers";
 import {
+  type FeedProgress,
   type HomeFeedRow,
   inTurn,
   orderHomeFeed,
   startOfFeed,
 } from "./home-feed-order";
-import { fetchPublisherNews } from "./publisher-feed";
+import {
+  fetchPublisherNews,
+  mergePublisherNewsResults,
+  type PublisherNewsResult,
+} from "./publisher-feed";
+import { fetchNewsApiCached } from "./newsapi";
 import { CAROUSEL_SIZE, trendingStories, unmetStories } from "./trending";
 
 const STORIES_PER_PAGE = 10;
@@ -191,27 +197,88 @@ async function upcomingEvents(shows: Context["shows"]): Promise<ListedEvent[]> {
   }
 }
 
-async function buildPage(
-  {
-    payload,
-    shows,
-    publisherNewsFetcher,
-  }: Pick<Context, "payload" | "shows" | "publisherNewsFetcher">,
-  settings: HomeFeedSettings,
-  after: Cursor | null,
-  fresh: boolean
-): Promise<HomeFeedPage> {
-  const trending = after ? null : await trendingStories(payload, CAROUSEL_SIZE);
-  const carousel = after?.carousel ?? (trending ?? []).map((story) => story.id);
-  const from =
-    after?.progress ??
-    startOfFeed(
-      fresh
-        ? randomUUID().slice(0, 8)
-        : Math.floor(Date.now() / SEED_MS).toString(36)
-    );
+async function loadHomeNews({
+  after,
+  fresh,
+  publisherNewsFetcher,
+  newsApiFetcher,
+}: {
+  after: Cursor | null;
+  fresh: boolean;
+  publisherNewsFetcher: Context["publisherNewsFetcher"];
+  newsApiFetcher: Context["newsApiFetcher"];
+}): Promise<PublisherNewsResult> {
+  if (after) {
+    return { items: [], failures: [] };
+  }
 
-  const [{ stories, more }, ads, promos, books, events, publisherNews] =
+  const [publisherNews, newsApi] = await Promise.all([
+    withCache(
+      "news:publisher-feeds:v1",
+      { ttl: PUBLISHER_NEWS_TTL_S, forceRefresh: fresh },
+      () => (publisherNewsFetcher ?? fetchPublisherNews)()
+    ),
+    newsApiFetcher ? newsApiFetcher() : fetchNewsApiCached(),
+  ]);
+
+  return mergePublisherNewsResults(publisherNews, newsApi);
+}
+
+function showEventsWithoutStories(
+  rows: HomeFeedRow[],
+  stories: News[],
+  events: ListedEvent[],
+  eventsAfter: number | null
+): HomeFeedRow[] {
+  const alreadyHasEvents = rows.some(
+    (row) => "_type" in row && row._type === "events"
+  );
+  if (stories.length > 0 || eventsAfter === null || alreadyHasEvents) {
+    return rows;
+  }
+  return [
+    {
+      _type: "events",
+      type: "events",
+      id: "home-events",
+      data: events,
+    },
+    ...rows,
+  ];
+}
+
+type PageContent = {
+  stories: News[];
+  more: boolean;
+  ads: PartnerContent[];
+  promos: PartnerContent[];
+  books: PartnerContent[];
+  events: ListedEvent[];
+  homeNews: PublisherNewsResult;
+};
+
+async function loadPageContent({
+  payload,
+  shows,
+  settings,
+  after,
+  carousel,
+  fresh,
+  from,
+  publisherNewsFetcher,
+  newsApiFetcher,
+}: {
+  payload: Context["payload"];
+  shows: Context["shows"];
+  settings: HomeFeedSettings;
+  after: Cursor | null;
+  carousel: string[];
+  fresh: boolean;
+  from: FeedProgress;
+  publisherNewsFetcher: Context["publisherNewsFetcher"];
+  newsApiFetcher: Context["newsApiFetcher"];
+}): Promise<PageContent> {
+  const [{ stories, more }, ads, promos, books, events, homeNews] =
     await Promise.all([
       nextStories(payload, after, carousel),
       partnerPool("ads", () =>
@@ -238,18 +305,52 @@ async function buildPage(
       settings.eventsAfter === null || from.eventsDone
         ? []
         : upcomingEvents(shows),
-      after
-        ? Promise.resolve({ items: [], failures: [] })
-        : withCache(
-            "news:publisher-feeds:v1",
-            { ttl: PUBLISHER_NEWS_TTL_S, forceRefresh: fresh },
-            () => (publisherNewsFetcher ?? fetchPublisherNews)()
-          ),
+      loadHomeNews({ after, fresh, publisherNewsFetcher, newsApiFetcher }),
     ]);
-  for (const failure of publisherNews.failures) {
+
+  return { stories, more, ads, promos, books, events, homeNews };
+}
+
+async function buildPage(
+  {
+    payload,
+    shows,
+    publisherNewsFetcher,
+    newsApiFetcher,
+  }: Pick<
+    Context,
+    "payload" | "shows" | "publisherNewsFetcher" | "newsApiFetcher"
+  >,
+  settings: HomeFeedSettings,
+  after: Cursor | null,
+  fresh: boolean
+): Promise<HomeFeedPage> {
+  const trending = after ? null : await trendingStories(payload, CAROUSEL_SIZE);
+  const carousel = after?.carousel ?? (trending ?? []).map((story) => story.id);
+  const from =
+    after?.progress ??
+    startOfFeed(
+      fresh
+        ? randomUUID().slice(0, 8)
+        : Math.floor(Date.now() / SEED_MS).toString(36)
+    );
+
+  const { stories, more, ads, promos, books, events, homeNews } =
+    await loadPageContent({
+      payload,
+      shows,
+      settings,
+      after,
+      carousel,
+      fresh,
+      from,
+      publisherNewsFetcher,
+      newsApiFetcher,
+    });
+  for (const failure of homeNews.failures) {
     payload.logger.warn(
       { source: failure.source, error: failure.message },
-      "Publisher news feed unavailable"
+      "Home news source unavailable"
     );
   }
 
@@ -270,16 +371,22 @@ async function buildPage(
     settings,
     from
   );
+  const homeRows = showEventsWithoutStories(
+    rows,
+    stories,
+    events,
+    settings.eventsAfter
+  );
 
   const last = stories.at(-1);
   const before = last ? publishDate(last) : null;
-  const publisherRows: HomeFeedRow[] = publisherNews.items.length
+  const publisherRows: HomeFeedRow[] = homeNews.items.length
     ? [
         {
           _type: "publisherNews",
           type: "publisherNews",
           id: "home-publisher-news",
-          data: publisherNews.items,
+          data: homeNews.items,
         },
       ]
     : [];
@@ -298,7 +405,7 @@ async function buildPage(
   }
 
   return {
-    docs: [...publisherRows, ...rows].filter(
+    docs: [...publisherRows, ...homeRows].filter(
       (row) =>
         !("_type" in row && row._type === "relatedNews") || row.data.length > 0
     ),
@@ -325,7 +432,10 @@ async function buildPage(
 
 /** One page of Home's feed, or null when the cursor is not one of ours. */
 export async function homeFeedPage(
-  context: Pick<Context, "payload" | "shows" | "publisherNewsFetcher">,
+  context: Pick<
+    Context,
+    "payload" | "shows" | "publisherNewsFetcher" | "newsApiFetcher"
+  >,
   { cursor, forceRefresh }: { cursor: string | null; forceRefresh: boolean }
 ): Promise<HomeFeedPage | null> {
   const after = cursor ? readCursor(cursor) : null;

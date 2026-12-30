@@ -59,6 +59,55 @@ export type PublisherNewsResult = {
   failures: PublisherFeedFailure[];
 };
 
+const TRAILING_SLASH_RE = /\/$/;
+
+function canonicalArticleUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    for (const key of url.searchParams.keys()) {
+      if (
+        key.toLowerCase().startsWith("utm_") ||
+        ["fbclid", "gclid"].includes(key.toLowerCase())
+      ) {
+        url.searchParams.delete(key);
+      }
+    }
+    return url.href.replace(TRAILING_SLASH_RE, "");
+  } catch {
+    return value.trim();
+  }
+}
+
+/** Combines live publisher feeds and the API without showing duplicate links. */
+export function mergePublisherNewsResults(
+  ...results: PublisherNewsResult[]
+): PublisherNewsResult {
+  const seen = new Set<string>();
+  const items = results
+    .flatMap(({ items }) => items)
+    .filter((item) => {
+      const url = canonicalArticleUrl(item.url);
+      if (!url || seen.has(url)) {
+        return false;
+      }
+      seen.add(url);
+      return true;
+    })
+    .sort((a, b) => {
+      if (!a.publishedAt) {
+        return 1;
+      }
+      if (!b.publishedAt) {
+        return -1;
+      }
+      return Date.parse(b.publishedAt) - Date.parse(a.publishedAt);
+    })
+    .slice(0, MAX_PUBLISHER_ITEMS);
+
+  return { items, failures: results.flatMap(({ failures }) => failures) };
+}
+
 type FeedFetcher = (
   input: string | Request | URL,
   init?: RequestInit

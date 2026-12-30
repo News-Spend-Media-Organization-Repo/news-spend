@@ -41,11 +41,13 @@ function setup({
   partners = [],
   settings,
   shows = null,
+  newsApiItems = [],
 }: {
   news?: Doc[];
   partners?: Doc[];
   settings?: Doc;
   shows?: unknown;
+  newsApiItems?: Doc[];
 } = {}) {
   const payload = createFakePayload({
     collections: {
@@ -59,6 +61,10 @@ function setup({
     shows: shows as never,
     user: null as never,
     publisherNewsFetcher: async () => ({ items: [], failures: [] }),
+    newsApiFetcher: async () => ({
+      items: newsApiItems as never,
+      failures: [],
+    }),
   });
   const page = (cursor?: string | null, forceRefresh = true) =>
     call(newsRouter.feed, { cursor, forceRefresh }, { context });
@@ -265,6 +271,37 @@ describe("newsRouter.feed", () => {
     expect(rowOf(off, "events")).toBeUndefined();
   });
 
+  it("keeps the Events feature visible when Home has no local news", async () => {
+    const page = await setup({ news: [] }).page();
+
+    expect(rowOf(page, "events")?.data).toEqual([]);
+  });
+
+  it("shows live NewsAPI articles in Home alongside publisher feeds", async () => {
+    const result = await setup({
+      newsApiItems: [
+        {
+          id: "newsapi-1",
+          source: "Daily News",
+          title: "A live Nigeria headline",
+          summary: "A live summary.",
+          url: "https://daily.example.com/story",
+          publishedAt: "2026-12-30T10:00:00.000Z",
+          imageUrl: "https://images.example.com/story.jpg",
+        },
+      ],
+    }).page();
+
+    expect(rowOf(result, "publisherNews")?.data).toContainEqual(
+      expect.objectContaining({
+        id: "newsapi-1",
+        source: "Daily News",
+        title: "A live Nigeria headline",
+        imageUrl: "https://images.example.com/story.jpg",
+      })
+    );
+  });
+
   it("still loads when events cannot be reached or are too slow", async () => {
     const settings = { features: { events: true } };
     const failing = showsWith(() => Promise.reject(new Error("down")));
@@ -305,7 +342,8 @@ describe("newsRouter.feed", () => {
   it("says when there are no stories at all", async () => {
     const empty = await setup({ news: [] }).page();
 
-    expect(empty.docs).toEqual([]);
+    expect(storyIds(empty)).toEqual([]);
+    expect(rowOf(empty, "events")?.data).toEqual([]);
     expect(empty.nextCursor).toBeNull();
   });
 });

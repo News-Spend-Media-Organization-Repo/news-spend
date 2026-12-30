@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 const mockHandleClick = jest.fn();
 const mockNavigate = jest.fn();
 const mockTrackDiscover = jest.fn();
+const LAGOS_JAZZ_LABEL = /Lagos Jazz Night/;
 
 jest.mock("#/hooks/usePartnerClick", () => ({
   usePartnerClick: () => ({ handleClick: mockHandleClick }),
@@ -67,7 +68,7 @@ describe("BooksSection", () => {
 describe("EventsSection", () => {
   it("opens the event and records it as opened from Home", async () => {
     await render(<EventsSection events={[event]} />);
-    await fireEvent.press(screen.getByLabelText(/Lagos Jazz Night/));
+    await fireEvent.press(screen.getByLabelText(LAGOS_JAZZ_LABEL));
 
     expect(mockNavigate).toHaveBeenCalledWith("EventDetail", { id: "e1" });
     expect(mockTrackDiscover).toHaveBeenCalledWith({
@@ -86,6 +87,15 @@ describe("EventsSection", () => {
       screen: "DiscoverHome",
       params: { section: "events" },
     });
+  });
+
+  it("shows a real empty state when no upcoming events are available", async () => {
+    await render(<EventsSection events={[]} />);
+
+    expect(
+      screen.getByText("No upcoming events are available right now.")
+    ).toBeTruthy();
+    expect(screen.getByLabelText("See all upcoming events")).toBeTruthy();
   });
 });
 
